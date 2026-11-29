@@ -16,6 +16,7 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 |---|---|---|
 | “Did that test or tool call fail?” | History → Failures → Search session | Supported failure flags/exit codes, input payload, result and following reply |
 | “Why was this child spawned?” | Agent tree → child → Inspect messages & provenance | Recorded spawn instructions/result, linked child trace and reply excerpts |
+| “What did the parent do after this child's answer?” | Child answer → Find parent follow-up | Matching Codex agent-message return and following parent actions, with provenance |
 | “Which session is receiving updates?” | New activity (2 min) → Live activity | Newly observed messages and tool events, including child-source activity |
 | “Why is the agent repeating work?” | Tools or Context changes → Search session | Repeated requests/results and supported compaction markers to investigate |
 | “How do I report a confusing trace?” | Record provenance → Export redacted evidence | Source positions and structural evidence with payloads and paths omitted |

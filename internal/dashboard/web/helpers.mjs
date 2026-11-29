@@ -94,6 +94,16 @@ export function linkedChildren(sessions, parent, result) {
   return [...children];
 }
 
+export function parentFollowupTarget(sessions, child, answer) {
+  if (child?.agent !== 'codex') return {reason:'Parent follow-up matching currently supports Codex agent-message returns. Other return formats are unavailable.'};
+  if (!answer?.answer_hash) return {reason:'Parent follow-up matching needs a complete captured answer. Start with --include-content; incomplete records cannot be matched.'};
+  const parents = sessions.filter(s => s.agent === child.agent && s.session_id === child.context?.parent_thread_id && s.id !== child.id);
+  if (parents.length !== 1) return {reason:parents.length ? 'Multiple parent sources have this identity; no unique parent can be selected.' : 'Parent source is not available in observed sessions.'};
+  const copies = sessions.filter(s => s.agent === child.agent && s.session_id === child.session_id);
+  if (!child.session_id || copies.length !== 1) return {reason:'Child identity is missing or has multiple sources; no unique child can be selected.'};
+  return {parent:parents[0], query:{child:child.id, answer:answer.answer_hash}};
+}
+
 // Group IDs collect related sources; only an unambiguous parent ID nests them.
 // The endpoint bounds this to 100 nodes. Never silently invent an edge.
 export function agentForest(sessions) {

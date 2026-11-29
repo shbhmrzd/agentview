@@ -25,9 +25,12 @@ type historyRead struct {
 	scanned       int
 	page          int
 	last          historyPage
+	followup      *parentFollowup
 	touched       time.Time // guarded by Server.historyMu
 }
 type historyQuery struct {
+	Child     string `json:"child,omitempty"`
+	Answer    string `json:"answer,omitempty"`
 	Text      string `json:"text,omitempty"`
 	Kind      string `json:"kind,omitempty"`
 	Call      string `json:"call,omitempty"`
@@ -35,9 +38,12 @@ type historyQuery struct {
 }
 
 func (q historyQuery) active() bool {
-	return q.Text != "" || q.Kind != "" && q.Kind != "all" || q.Call != "" || q.AfterCall != ""
+	return q.Child != "" || q.Answer != "" || q.Text != "" || q.Kind != "" && q.Kind != "all" || q.Call != "" || q.AfterCall != ""
 }
 func (q historyQuery) matches(e observe.Event) bool {
+	if q.Answer != "" && (e.Kind != "message.assistant" || answerHash(e) != q.Answer) {
+		return false
+	}
 	if q.Call != "" && e.ToolCallID != q.Call {
 		return false
 	}
@@ -140,10 +146,19 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		}
 		page = n
 	}
-	query := historyQuery{Text: strings.ToLower(strings.TrimSpace(r.URL.Query().Get("query"))), Kind: r.URL.Query().Get("kind"), Call: r.URL.Query().Get("call"), AfterCall: r.URL.Query().Get("after_call")}
-	if len(query.Text)+len(query.Kind)+len(query.Call)+len(query.AfterCall) > 8192 {
+	query := historyQuery{Child: r.URL.Query().Get("child"), Answer: r.URL.Query().Get("answer"), Text: strings.ToLower(strings.TrimSpace(r.URL.Query().Get("query"))), Kind: r.URL.Query().Get("kind"), Call: r.URL.Query().Get("call"), AfterCall: r.URL.Query().Get("after_call")}
+	if len(query.Child)+len(query.Answer)+len(query.Text)+len(query.Kind)+len(query.Call)+len(query.AfterCall) > 8192 {
 		writeAPIError(w, 400, "invalid_query", "Search parameters exceed the supported limit.", "refresh")
 		return
+	}
+	var followup *parentFollowup
+	if key == "" && query.Child != "" {
+		var err error
+		followup, err = s.newParentFollowup(session, query)
+		if err != nil {
+			writeAPIError(w, 400, "followup_unavailable", err.Error(), "refresh")
+			return
+		}
 	}
 	switch query.Kind {
 	case "", "all", "message.", "tool.", "turn.", "context.", "coordination", "failures", "tool.requested", "tool.result":
@@ -200,7 +215,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 			return
 		}
 		key = rand.Text()
-		h = &historyRead{id: session.ID, pager: pager, query: query}
+		h = &historyRead{id: session.ID, pager: pager, query: query, followup: followup}
 		s.histories[key] = h
 	}
 	if h == nil || h.id != session.ID {
@@ -259,10 +274,15 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		h.buffer = h.buffer[1:]
 		processed++
 		h.scanned++
+		role := ""
+		if h.followup != nil {
+			role = h.followup.match(e)
+		}
 		if entry, ok := displayEvent(e); ok {
-			if !h.query.matches(e) {
+			if h.followup != nil && role == "" || h.followup == nil && !h.query.matches(e) {
 				continue
 			}
+			entry.FollowupRole = role
 			entry.Content, entry.Clipped = e.Content, e.ContentClipped
 			result.Events = append(result.Events, entry)
 			bytes += len(entry.Content)

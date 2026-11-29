@@ -1,4 +1,4 @@
-import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren} from './helpers.mjs';
+import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, parentFollowupTarget} from './helpers.mjs';
 import {createTour} from './tour.mjs';
 import {groupConversations, visibleConversations, conversationActivity, shortID} from './conversations.mjs';
 
@@ -98,6 +98,7 @@ function provenance(e) {
 }
 
 function appendEvidence(pane, e, parent = session()) {
+  if (e.kind === 'message.assistant' && parent?.context?.parent_thread_id) appendParentFollowup(pane, parent, e);
   if (e.request) {
     const request=element('details','paired-request'); request.dataset.key = `paired:${parent?.id}:${e.id || e.sequence}`;
     request.append(element('summary','','Matched input payload'),element('pre','',e.request.captured ? prettyContent(e.request.content) : 'Content hidden'),provenance(e.request));
@@ -125,6 +126,12 @@ function appendEvidence(pane, e, parent = session()) {
   for (const child of related) { const b=element('button','agent-node','Open linked child →');b.onclick=()=>navigateAgent(child.id);pane.append(b); }
   if ((e.related_agent_ids?.length || e.related_agent_paths?.length) && !related.length) pane.append(element('p','tree-caution','Spawn returned a child reference, but no unique child source with this parent is available.'));
 
+}
+
+function appendParentFollowup(pane, child, answer) {
+  const target = parentFollowupTarget(snapshot.sessions, child, answer);
+  if (target.parent) pane.append(evidenceButton('Find parent follow-up', target.parent, target.query));
+  else pane.append(element('p', 'tree-caution', target.reason));
 }
 
 function renderSources() {
@@ -259,8 +266,25 @@ function renderTimeline(force = false) {
     $('view-note').textContent = `Activity observed since ${new Date(snapshot.started_at).toLocaleTimeString()} · latest ${entries.length} retained events. New files include their existing records; source replacements start a fresh timeline.`;
   }
   if (mode === 'history' && historyError) { const error=element('p','tree-caution',historyError);error.setAttribute('role','alert');pane.append(error); }
-  if (!entries.length) pane.append(element('p', 'muted', $('event-type').value !== 'all' || $('trace-search').value ? 'No events match these trace filters.' : mode === 'history' ? (!currentHistory ? (historyError ? 'Use Refresh history to retry.' : 'Loading conversation…') : currentHistory.error ? 'Use Refresh history to retry.' : 'No displayable events on this page. Continue with Next page when available.') : 'Waiting for new activity. Send a message in your agent to see updates here. Earlier messages are available under History.'));
+  const followupQuery = mode === 'history' && (currentHistory?.query?.child ? currentHistory.query : historyQuery.child ? historyQuery : null);
+  if (followupQuery) {
+    const info = element('div', 'parent-followup');
+    info.append(element('h3', '', 'Parent follow-up'), element('p', 'muted', 'The matching child answer and up to three following parent actions. This is chronology, not proof the parent used the answer.'));
+    const matching = element('details', 'provenance');
+    matching.append(element('summary', '', 'Matching and coverage'), element('p', '', 'Matches the recorded sender, recipient and exact full answer in a Codex agent-message return. Stops at another incoming message, turn boundary, compaction or unreadable record; there may be no following action. Identical answers can match multiple returns, so no unique emission is inferred.'));
+    info.append(matching);
+    const child = snapshot.sessions.find(s => s.id === followupQuery.child);
+    if (child) info.append(evidenceButton('Back to child answer', child, {answer:followupQuery.answer}));
+    pane.append(info);
+  }
+  if (!entries.length) pane.append(element('p', 'muted', followupQuery && currentHistory && !historyLoading && !historyError ? 'No matching child return or continuation on this page. Missing, transformed, split or unsupported returns cannot be linked. Continue with Next page when available; an empty completed search does not prove the parent ignored the answer.' : $('event-type').value !== 'all' || $('trace-search').value ? 'No events match these trace filters.' : mode === 'history' ? (!currentHistory ? (historyError ? 'Use Refresh history to retry.' : 'Loading conversation…') : currentHistory.error ? 'Use Refresh history to retry.' : 'No displayable events on this page. Continue with Next page when available.') : 'Waiting for new activity. Send a message in your agent to see updates here. Earlier messages are available under History.'));
   for (const [index, e] of entries.entries()) {
+    if (e.followup_role) pane.append(element('div', 'payload-label', e.followup_role === 'child_return' ? 'Matching child answer recorded in parent source' : 'Following parent activity · chronology only'));
+    if (e.followup_role === 'child_return') {
+      const card = element('details', 'tool tool-result child-return'); card.dataset.key = `return:${selected}:${e.id}`;
+      card.append(element('summary', '', `Child answer recorded in parent · ${eventTime(e)}`), element('pre', 'tree-content', e.content));
+      appendEvidence(card, e); card.append(provenance(e)); pane.append(card); continue;
+    }
     if (e.kind.startsWith('turn.')) { pane.append(element('div', 'turn', `${e.kind.replace('turn.', 'Turn ')} · ${eventTime(e)}`)); continue; }
     if (e.kind.startsWith('tool.')) {
       const details = element('details', `tool ${e.kind === 'tool.requested' ? 'tool-request' : 'tool-result'} ${e.error ? 'error' : ''}`);
@@ -405,6 +429,7 @@ function renderAgentTree(pane, expansion) {
     for (const link of links) { const card=element('details','tool');card.dataset.key=`spawn:${s.id}:${link.result.id}`;card.append(element('summary','','Recorded spawn request & result'),element('pre','',link.result.captured ? prettyContent(link.result.content) : 'Content hidden'));appendEvidence(card,link.result,parent);information.append(card); }
     if (parent && !links.length) information.append(element('p','tree-caution','Spawn call/result is not linked to this child in retained evidence. The first request above is not a verified spawn instruction.'));
     body.append(information);
+    if (s.context?.parent_thread_id) appendParentFollowup(body, s, overview.latest_reply);
     const open = element('button', 'tree-open', 'Open trace →');
     open.addEventListener('click', () => { mode = 'history'; navigateAgent(s.id); }); body.append(open); details.append(body); item.append(details);
     if (node.children.length) {
