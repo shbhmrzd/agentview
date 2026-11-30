@@ -22,6 +22,31 @@ func TestParentFollowupEvidenceAndBoundaries(t *testing.T) {
 		want bool
 	}{
 		{"exact return", func(*observe.Event) {}, true},
+		{"native final return wrapper", func(e *observe.Event) {
+			e.Content = "Message Type: FINAL_ANSWER\nTask name: parent\nSender: child\nPayload:\nanswer"
+		}, true},
+		{"wrapper sender mismatch", func(e *observe.Event) {
+			e.Content = "Message Type: FINAL_ANSWER\nTask name: parent\nSender: sibling\nPayload:\nanswer"
+		}, false},
+		{"wrapper recipient mismatch", func(e *observe.Event) {
+			e.Content = "Message Type: FINAL_ANSWER\nTask name: other\nSender: child\nPayload:\nanswer"
+		}, false},
+		{"unanchored wrapper", func(e *observe.Event) {
+			e.Content = "quoted: Message Type: FINAL_ANSWER\nTask name: parent\nSender: child\nPayload:\nanswer"
+		}, false},
+		{"unknown wrapper type", func(e *observe.Event) {
+			e.Content = "Message Type: MESSAGE\nTask name: parent\nSender: child\nPayload:\nanswer"
+		}, false},
+		{"wrapper preserves whitespace", func(e *observe.Event) {
+			e.Content = "Message Type: FINAL_ANSWER\nTask name: parent\nSender: child\nPayload:\nanswer\n"
+		}, false},
+		{"nested wrapper", func(e *observe.Event) {
+			e.Content = strings.Repeat("Message Type: FINAL_ANSWER\nTask name: parent\nSender: child\nPayload:\n", 2) + "answer"
+		}, false},
+		{"partial wrapper", func(e *observe.Event) {
+			e.Content = "Message Type: FINAL_ANSWER\nTask name: parent\nSender: child\nPayload:\nanswer"
+			e.PartialRecord = true
+		}, false},
 		{"task path", func(e *observe.Event) { e.Communication.Author = "/root/review" }, true},
 		{"other child", func(e *observe.Event) { e.Communication.Author = "sibling" }, false},
 		{"wrong recipient", func(e *observe.Event) { e.Communication.Recipient = "other" }, false},
@@ -67,6 +92,42 @@ func TestParentFollowupEvidenceAndBoundaries(t *testing.T) {
 		if f.match(observe.Event{SessionID: "parent", Kind: "message.assistant"}) != "" {
 			t.Fatal("unbounded continuation")
 		}
+	}
+}
+
+func TestParentFollowupCanonicalTaskPathWithoutRootPath(t *testing.T) {
+	s := &Server{Store: NewStore(true), options: Options{IncludeContent: true}}
+	parent := observe.Event{Agent: "codex", SessionID: "parent", Source: observe.Source{Path: "parent-source", Generation: 1}}
+	child := observe.Event{Agent: "codex", SessionID: "child", Source: observe.Source{Path: "child-source", Generation: 1}, AgentContext: observe.AgentContext{ParentThreadID: "parent", AgentPath: "/root/review"}}
+	s.Store.Apply(parent)
+	s.Store.Apply(child)
+	p, _, _ := s.Store.Session(sourceID("codex", "parent-source"))
+	answer := "first line\nPayload:\nlast line"
+	q := historyQuery{Child: sourceID("codex", "child-source"), Answer: answerHash(observe.Event{ContentCaptured: true, Content: answer})}
+	f, err := s.newParentFollowup(p, q)
+	if err != nil || f.parentPath != "/root" {
+		t.Fatalf("missing scoped parent task path: %+v %v", f, err)
+	}
+	e := observe.Event{SessionID: "parent", Kind: "agent.message", ContentCaptured: true, Content: "Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/review\nPayload:\n" + answer, Communication: &observe.Communication{Author: "/root/review", Recipient: "/root"}}
+	if f.match(e) != "child_return" {
+		t.Fatal("native wrapped return not matched")
+	}
+	for _, taskPath := range []string{"relative/review", "/root/../review", "/root//review", "/"} {
+		child.AgentContext.AgentPath = taskPath
+		s.Store.Apply(child)
+		f, err = s.newParentFollowup(p, q)
+		if err != nil || f.parentPath != "" {
+			t.Fatalf("derived a parent from noncanonical path %q: %+v %v", taskPath, f, err)
+		}
+	}
+	child.AgentContext.AgentPath = "/root/review"
+	s.Store.Apply(child)
+	sibling := child
+	sibling.SessionID, sibling.Source.Path = "sibling", "sibling-source"
+	s.Store.Apply(sibling)
+	f, err = s.newParentFollowup(p, q)
+	if err != nil || f.childPath != "" || f.parentPath != "" || f.match(e) != "" {
+		t.Fatalf("ambiguous task path produced a link: %+v %v", f, err)
 	}
 }
 

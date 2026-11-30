@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/shbhmrzd/agentview/internal/observe"
@@ -58,11 +59,36 @@ func (s *Server) newParentFollowup(parent Session, q historyQuery) (*parentFollo
 	if parents != 1 || children != 1 {
 		return nil, fmt.Errorf("Parent or child identity has multiple observed sources; no unique follow-up link can be selected.")
 	}
-	path := child.Context.AgentPath
+	childPath := child.Context.AgentPath
 	if paths != 1 {
-		path = "" // Native IDs remain usable when a task path is ambiguous.
+		childPath = "" // Native IDs remain usable when a task path is ambiguous.
 	}
-	return &parentFollowup{parentID: parent.SessionID, parentPath: parent.Context.AgentPath, childID: child.SessionID, childPath: path, hash: strings.ToLower(q.Answer)}, nil
+	parentPath := parent.Context.AgentPath
+	// Native CLI root metadata can omit agent_path while its child records both
+	// an explicit parent_thread_id and a canonical task path. Resolve the path
+	// only inside this uniquely identified parent source, never across families.
+	if parentPath == "" && childPath != "" && strings.HasPrefix(childPath, "/") && path.Clean(childPath) == childPath && childPath != "/" {
+		parentPath = path.Dir(childPath)
+	}
+	return &parentFollowup{parentID: parent.SessionID, parentPath: parentPath, childID: child.SessionID, childPath: childPath, hash: strings.ToLower(q.Answer)}, nil
+}
+
+func (f *parentFollowup) matchesAnswer(e observe.Event) bool {
+	if answerHash(e) == f.hash {
+		return true
+	}
+	// Codex CLI 0.149.0 wraps native final returns. Require the complete anchored
+	// header to agree with the structured envelope; never search arbitrary prose
+	// for a Payload marker, trim the answer, or unwrap recursively. Keep the raw
+	// return intact for display/provenance and fingerprint only its exact payload.
+	c := e.Communication
+	prefix := "Message Type: FINAL_ANSWER\nTask name: " + c.Recipient + "\nSender: " + c.Author + "\nPayload:\n"
+	payload, ok := strings.CutPrefix(e.Content, prefix)
+	if !ok {
+		return false
+	}
+	e.Content = payload
+	return answerHash(e) == f.hash
 }
 
 func (f *parentFollowup) match(e observe.Event) string {
@@ -73,7 +99,7 @@ func (f *parentFollowup) match(e observe.Event) string {
 		f.remaining = 0 // An intervening incoming message ends the prior window.
 		c := e.Communication
 		if c != nil && (c.Author == f.childID || f.childPath != "" && c.Author == f.childPath) &&
-			(c.Recipient == f.parentID || f.parentPath != "" && c.Recipient == f.parentPath) && answerHash(e) == f.hash {
+			(c.Recipient == f.parentID || f.parentPath != "" && c.Recipient == f.parentPath) && f.matchesAnswer(e) {
 			f.remaining = 3
 			return "child_return"
 		}

@@ -271,7 +271,7 @@ function renderTimeline(force = false) {
     const info = element('div', 'parent-followup');
     info.append(element('h3', '', 'Parent follow-up'), element('p', 'muted', 'The matching child answer and up to three following parent actions. This is chronology, not proof the parent used the answer.'));
     const matching = element('details', 'provenance');
-    matching.append(element('summary', '', 'Matching and coverage'), element('p', '', 'Matches the recorded sender, recipient and exact full answer in a Codex agent-message return. Stops at another incoming message, turn boundary, compaction or unreadable record; there may be no following action. Identical answers can match multiple returns, so no unique emission is inferred.'));
+    matching.append(element('summary', '', 'Matching and coverage'), element('p', '', 'Matches the recorded sender, recipient and exact full answer in a Codex agent-message return. For a supported FINAL_ANSWER wrapper, its header must agree with the recorded participants and its payload must match exactly; the original return remains visible. Stops at another incoming message, turn boundary, compaction or unreadable record; there may be no following action. Identical answers can match multiple returns, so no unique emission is inferred.'));
     info.append(matching);
     const child = snapshot.sessions.find(s => s.id === followupQuery.child);
     if (child) info.append(evidenceButton('Back to child answer', child, {answer:followupQuery.answer}));
@@ -510,7 +510,12 @@ function evidenceButton(label, source, query) {
 }
 function searchSession(query, id = selected) {
   if (!id) return;
-  if (id !== selected) { selected=id; detailedSession=null; currentLive=[]; currentTree=null; currentHistory=null; previousPages=[]; forwardPages=[]; }
+  if (id !== selected) {
+    // Evidence links can cross sources hidden by the current inventory filter.
+    // Reveal the destination before rendering, which otherwise reselects a row.
+    provider='all'; $('window').value='all'; $('search').value='';
+    selected=id; detailedSession=null; currentLive=[]; currentTree=null; currentHistory=null; previousPages=[]; forwardPages=[];
+  }
   historyQuery = query; mode = 'history';
   $('event-type').value='all'; $('trace-search').value='';
   renderList(); loadHistory();
