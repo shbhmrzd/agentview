@@ -10,6 +10,9 @@ import (
 )
 
 type Event struct {
+	// Decoded Claude completion evidence used while scanning history. The
+	// original message/result remains Content; do not export a second payload.
+	AgentReturn       *AgentReturn  `json:"-"`
 	Call              *CallEvidence `json:"correlation,omitempty"`
 	PrecedingCalls    []string      `json:"preceding_calls,omitempty"`
 	EvidenceGap       string        `json:"evidence_gap,omitempty"`
@@ -62,6 +65,12 @@ type Event struct {
 	ContentCaptured   bool           `json:"content_captured"`
 	Content           string         `json:"content,omitempty"`
 	Detail            string         `json:"detail,omitempty"`
+}
+
+type AgentReturn struct {
+	Status  string
+	Content string
+	CallID  string // Set only for a native background task notification.
 }
 
 // Normalizer owns attachment context; provider decoders own native semantics.

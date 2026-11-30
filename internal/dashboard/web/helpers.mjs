@@ -95,11 +95,13 @@ export function linkedChildren(sessions, parent, result) {
 }
 
 export function parentFollowupTarget(sessions, child, answer) {
-  if (child?.agent !== 'codex') return {reason:'Parent follow-up matching currently supports Codex agent-message returns. Other return formats are unavailable.'};
+  if (!['codex','claude'].includes(child?.agent)) return {reason:'Parent follow-up matching supports Codex agent messages and Claude foreground/background returns. Other return formats are unavailable.'};
   if (!answer?.answer_hash) return {reason:'Parent follow-up matching needs a complete captured answer. Start with --include-content; incomplete records cannot be matched.'};
-  const parents = sessions.filter(s => s.agent === child.agent && s.session_id === child.context?.parent_thread_id && s.id !== child.id);
+  const claude = child.agent === 'claude';
+  if (claude && (!child.context?.agent_id || child.parent_evidence !== 'Claude transcript directory layout')) return {reason:'Claude follow-up needs a native child agent ID and its owning parent transcript.'};
+  const parents = sessions.filter(s => s.agent === child.agent && s.session_id === child.context?.parent_thread_id && s.id !== child.id && (!claude || (!s.context?.agent_id && !s.context?.parent_thread_id)));
   if (parents.length !== 1) return {reason:parents.length ? 'Multiple parent sources have this identity; no unique parent can be selected.' : 'Parent source is not available in observed sessions.'};
-  const copies = sessions.filter(s => s.agent === child.agent && s.session_id === child.session_id);
+  const copies = sessions.filter(s => s.agent === child.agent && (claude ? s.context?.agent_id === child.context.agent_id && s.context?.parent_thread_id === child.context.parent_thread_id : s.session_id === child.session_id));
   if (!child.session_id || copies.length !== 1) return {reason:'Child identity is missing or has multiple sources; no unique child can be selected.'};
   return {parent:parents[0], query:{child:child.id, answer:answer.answer_hash}};
 }

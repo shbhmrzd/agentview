@@ -13,7 +13,20 @@ test('parent follow-up links require captured answers and unique provider-scoped
   assert.match(parentFollowupTarget([child,other],child,answer).reason,/not available/);
   assert.match(parentFollowupTarget([root,child,{...root,id:'copy'}],child,answer).reason,/Multiple parent/);
   assert.match(parentFollowupTarget([root,child,{...child,id:'copy'}],child,answer).reason,/multiple sources/);
-  assert.match(parentFollowupTarget([root,child],{...child,agent:'claude'},answer).reason,/Other return formats/);
+  assert.match(parentFollowupTarget([root,child],{...child,agent:'copilot'},answer).reason,/Other return formats/);
+});
+
+test('Claude follow-up uses a native child agent ID within its owning family, including shared session IDs', () => {
+  const answer = {answer_hash:'a'.repeat(64)};
+  const parent = {...root, agent:'claude'};
+  const reviewer = {...child, agent:'claude', session_id:'root', parent_evidence:'Claude transcript directory layout', context:{agent_id:'reviewer',parent_thread_id:'root'}};
+  const sibling = {...reviewer, id:'sibling', context:{...reviewer.context,agent_id:'sibling'}};
+  const elsewhere = {...reviewer, id:'elsewhere', context:{...reviewer.context,parent_thread_id:'elsewhere'}};
+  assert.deepEqual(parentFollowupTarget([parent,reviewer,sibling,elsewhere],reviewer,answer), {parent,query:{child:reviewer.id,answer:answer.answer_hash}});
+  assert.match(parentFollowupTarget([parent,reviewer,{...reviewer,id:'copy'}],reviewer,answer).reason,/multiple sources/);
+  assert.match(parentFollowupTarget([parent,{...parent,id:'copy'},reviewer],reviewer,answer).reason,/Multiple parent/);
+  assert.match(parentFollowupTarget([parent,reviewer],{...reviewer,context:{parent_thread_id:'root'}},answer).reason,/native child agent ID/);
+  assert.match(parentFollowupTarget([parent,reviewer],{...reviewer,parent_evidence:''},answer).reason,/owning parent/);
 });
 
 test('filters recent file activity without interpreting process liveness', () => {

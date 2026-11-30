@@ -271,7 +271,7 @@ function renderTimeline(force = false) {
     const info = element('div', 'parent-followup');
     info.append(element('h3', '', 'Parent follow-up'), element('p', 'muted', 'The matching child answer and up to three following parent actions. This is chronology, not proof the parent used the answer.'));
     const matching = element('details', 'provenance');
-    matching.append(element('summary', '', 'Matching and coverage'), element('p', '', 'Matches the recorded sender, recipient and exact full answer in a Codex agent-message return. For a supported FINAL_ANSWER wrapper, its header must agree with the recorded participants and its payload must match exactly; the original return remains visible. Stops at another incoming message, turn boundary, compaction or unreadable record; there may be no following action. Identical answers can match multiple returns, so no unique emission is inferred.'));
+    matching.append(element('summary', '', 'Matching and coverage'), element('p', '', 'Matches the exact full answer and recorded child identity in a Codex agent message or a Claude foreground/background return. Codex FINAL_ANSWER headers must agree with the recorded participants. Claude foreground returns require a paired Agent/Task call and agreement between completion metadata and returned text. Background returns require a native completion notification linked to a previously paired launch for that child; launch acknowledgements and user-written lookalikes are not answers. The original return remains visible. Stops at another incoming message, turn boundary, compaction or unreadable record; there may be no following action. Identical answers can match multiple returns, so no unique emission is inferred.'));
     info.append(matching);
     const child = snapshot.sessions.find(s => s.id === followupQuery.child);
     if (child) info.append(evidenceButton('Back to child answer', child, {answer:followupQuery.answer}));
@@ -282,7 +282,7 @@ function renderTimeline(force = false) {
     if (e.followup_role) pane.append(element('div', 'payload-label', e.followup_role === 'child_return' ? 'Matching child answer recorded in parent source' : 'Following parent activity · chronology only'));
     if (e.followup_role === 'child_return') {
       const card = element('details', 'tool tool-result child-return'); card.dataset.key = `return:${selected}:${e.id}`;
-      card.append(element('summary', '', `Child answer recorded in parent · ${eventTime(e)}`), element('pre', 'tree-content', e.content));
+      card.append(element('summary', '', `Child answer recorded in parent · ${eventTime(e)}`), element('pre', 'tree-content', e.kind === 'tool.result' ? prettyContent(e.content) : e.content));
       appendEvidence(card, e); card.append(provenance(e)); pane.append(card); continue;
     }
     if (e.kind.startsWith('turn.')) { pane.append(element('div', 'turn', `${e.kind.replace('turn.', 'Turn ')} · ${eventTime(e)}`)); continue; }
