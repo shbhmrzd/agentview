@@ -1,10 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, agentForest, linkedChildren} from '../../internal/dashboard/web/helpers.mjs';
+import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, agentForest, linkedChildren, parentFollowupTarget} from '../../internal/dashboard/web/helpers.mjs';
 
 const root = {id:'a',agent:'codex',session_id:'root',group_id:'group',project:'agentview',last_activity:'2026-01-01T12:00:00Z',context:{}};
 const child = {id:'b',agent:'codex',session_id:'child',group_id:'group',project:'agentview',last_activity:root.last_activity,context:{parent_thread_id:'root',agent_path:'/root/reviewer',name:'Reviewer'}};
 const other = {id:'c',agent:'claude',session_id:'root',group_id:'group',project:'unrelated',last_activity:'2020-01-01T00:00:00Z',context:{}};
+
+test('parent follow-up links require captured answers and unique provider-scoped identities', () => {
+  const answer = {answer_hash:'a'.repeat(64)};
+  assert.deepEqual(parentFollowupTarget([root,child,other],child,answer), {parent:root,query:{child:'b',answer:answer.answer_hash}});
+  assert.match(parentFollowupTarget([root,child],child,{}).reason,/complete captured answer/);
+  assert.match(parentFollowupTarget([child,other],child,answer).reason,/not available/);
+  assert.match(parentFollowupTarget([root,child,{...root,id:'copy'}],child,answer).reason,/Multiple parent/);
+  assert.match(parentFollowupTarget([root,child,{...child,id:'copy'}],child,answer).reason,/multiple sources/);
+  assert.match(parentFollowupTarget([root,child],{...child,agent:'copilot'},answer).reason,/Other return formats/);
+});
+
+test('Claude follow-up uses a native child agent ID within its owning family, including shared session IDs', () => {
+  const answer = {answer_hash:'a'.repeat(64)};
+  const parent = {...root, agent:'claude'};
+  const reviewer = {...child, agent:'claude', session_id:'root', parent_evidence:'Claude transcript directory layout', context:{agent_id:'reviewer',parent_thread_id:'root'}};
+  const sibling = {...reviewer, id:'sibling', context:{...reviewer.context,agent_id:'sibling'}};
+  const elsewhere = {...reviewer, id:'elsewhere', context:{...reviewer.context,parent_thread_id:'elsewhere'}};
+  assert.deepEqual(parentFollowupTarget([parent,reviewer,sibling,elsewhere],reviewer,answer), {parent,query:{child:reviewer.id,answer:answer.answer_hash}});
+  assert.match(parentFollowupTarget([parent,reviewer,{...reviewer,id:'copy'}],reviewer,answer).reason,/multiple sources/);
+  assert.match(parentFollowupTarget([parent,{...parent,id:'copy'},reviewer],reviewer,answer).reason,/Multiple parent/);
+  assert.match(parentFollowupTarget([parent,reviewer],{...reviewer,context:{parent_thread_id:'root'}},answer).reason,/native child agent ID/);
+  assert.match(parentFollowupTarget([parent,reviewer],{...reviewer,parent_evidence:''},answer).reason,/owning parent/);
+});
 
 test('filters recent file activity without interpreting process liveness', () => {
   assert.deepEqual(visibleSessions([root,child,other],'all','agentview','1',Date.parse('2026-01-01T12:30:00Z')), [root,child]);

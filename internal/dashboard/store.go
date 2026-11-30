@@ -22,6 +22,8 @@ const (
 )
 
 type Entry struct {
+	AnswerHash        string                 `json:"answer_hash,omitempty"`
+	FollowupRole      string                 `json:"followup_role,omitempty"`
 	CorrelationStatus string                 `json:"correlation_status,omitempty"`
 	RelatedAgentPaths []string               `json:"related_agent_paths,omitempty"`
 	PartialRecord     bool                   `json:"partial_record,omitempty"`
@@ -137,6 +139,9 @@ func displayEvent(e observe.Event) (Entry, bool) {
 		}
 	}
 	entry := Entry{RelatedAgentPaths: e.RelatedAgentPaths, PartialRecord: e.PartialRecord, Outcome: e.Outcome, Communication: e.Communication, RelatedAgentIDs: e.RelatedAgentIDs, Detail: e.Detail, ID: e.ID, NativeID: e.NativeID, TurnID: e.TurnID, TimeStatus: e.TimeStatus, ObservedAt: e.ObservedAt, Kind: e.Kind, Time: e.OccurredAt, Tool: e.ToolName, CallID: e.ToolCallID, Content: strings.Clone(content), Captured: e.ContentCaptured, Clipped: clipped, Phase: e.ObservationPhase, Error: (e.IsError != nil && *e.IsError) || (e.Outcome != nil && e.Outcome.Status == "failure"), Source: e.Source, NativeType: e.NativeType, Coordination: e.Coordination, PrecedingCalls: e.PrecedingCalls, Gap: e.EvidenceGap}
+	if e.Kind == "message.assistant" {
+		entry.AnswerHash = answerHash(e)
+	}
 	if e.Call != nil {
 		entry.CorrelationStatus = e.Call.Status
 		entry.Gap = strings.TrimSpace(entry.Gap + " " + e.Call.Detail)
@@ -291,6 +296,7 @@ func (s *Store) Apply(e observe.Event) {
 	// Enforce metadata-only mode at the view boundary too.
 	if !s.content {
 		entry.Content, entry.Captured = "", false
+		entry.AnswerHash = ""
 	}
 	s.sequence++
 	entry.Sequence = s.sequence
