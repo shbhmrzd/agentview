@@ -168,17 +168,26 @@ func (n *claudeDecoder) Decode(r Record, base Event) []Event {
 		if n.includeContent && len(events) == 1 && events[0].Kind == "tool.result" && result.AgentID != "" {
 			events[0].AgentReturn = claudeAgentReturn(row.ToolUseResult, events[0].Content)
 		}
-		if n.includeContent && row.Type == "user" && len(events) == 1 && events[0].Kind == "message.user" {
+		singleUserText := len(events) == 1 && events[0].Kind == "message.user"
+		if n.includeContent && row.Type == "user" && (n.promptAnchors || singleUserText) {
 			// Optional provenance must not invalidate an otherwise readable message.
 			var envelope struct {
 				Origin struct {
 					Kind     string `json:"kind"`
 					Producer string `json:"producer"`
 				} `json:"origin"`
-				PromptSource string `json:"promptSource"`
-				TurnOrigin   string `json:"turnOrigin"`
+				PromptSource string          `json:"promptSource"`
+				TurnOrigin   string          `json:"turnOrigin"`
+				IsMeta       json.RawMessage `json:"isMeta"`
+				IsSummary    json.RawMessage `json:"isCompactSummary"`
 			}
-			if json.Unmarshal(r.Data, &envelope) == nil && envelope.Origin.Kind == "task-notification" && envelope.Origin.Producer == "session-task" && envelope.PromptSource == "system" && envelope.TurnOrigin == "task_notification" {
+			validOrigin := json.Unmarshal(r.Data, &envelope) == nil
+			if !validOrigin || string(envelope.IsMeta) == "true" || string(envelope.IsSummary) == "true" || envelope.PromptSource == "system" || envelope.TurnOrigin == "task_notification" || envelope.Origin.Kind == "task-notification" {
+				for i := range events {
+					events[i].omitFromOutline = true
+				}
+			}
+			if validOrigin && singleUserText && envelope.Origin.Kind == "task-notification" && envelope.Origin.Producer == "session-task" && envelope.PromptSource == "system" && envelope.TurnOrigin == "task_notification" {
 				if id, returned := claudeTaskReturn(events[0].Content); returned != nil {
 					events[0].RelatedAgentIDs = []string{id}
 					events[0].AgentReturn = returned

@@ -1,6 +1,7 @@
 import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, parentFollowupTarget} from './helpers.mjs';
 import {createTour} from './tour.mjs';
 import {groupConversations, visibleConversations, conversationActivity, shortID} from './conversations.mjs';
+import {createOutline} from './outline.mjs';
 
 const $ = id => document.getElementById(id);
 const fragment = new URLSearchParams(location.hash.slice(1));
@@ -10,11 +11,13 @@ if (fragment.has('token')) history.replaceState(null, '', location.pathname);
 let snapshot = {sessions: [], roots: [], diagnostics: {}}, provider = 'all', selected = '', mode = 'history';
 let historyController, historyVersion = 0, currentHistory = null, currentLive = [], lastTimeline = '', lastRows = '', connected = false;
 let previousPages = [], forwardPages = [], historyLoading = false, historyError = '', historyRecovery = '', historyQuery = {}, searchProgress = '';
+let locatingPrompt = false;
 let detailedSession = null, currentTree = null;
 let inventory = groupConversations([]), listMode = 'conversations';
 let tourStorage, everConnected = false;
 try { tourStorage = localStorage; } catch { /* Private browser settings may disable storage. */ }
 const tour = createTour({document, storage: tourStorage, getContext: () => ({sessions: snapshot.sessions.length, includeContent: snapshot.include_content})});
+const outline = createOutline({document, api, onJump: anchor => loadHistory('', anchor)});
 
 function element(tag, className, text) { const el = document.createElement(tag); if (className) el.className = className; if (text != null) el.textContent = text; return el; }
 async function api(path, signal) {
@@ -200,7 +203,7 @@ function renderList() {
   // A filter must not leave an unrelated, hidden selection in the detail pane.
   if (!rows.some(ownsSelection)) {
     if (rows.length) { if (grouped) selectConversation(rows[0]); else selectSession(rows[0].id); }
-    else { selected = ''; historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; }
+    else { selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; }
   }
 }
 
@@ -212,6 +215,14 @@ function selectConversation(conversation) {
 
 function renderHeading() {
   const s = session(); if (!s) return;
+  // A jump belongs to the History view that initiated it.
+  if (locatingPrompt && mode !== 'history') {
+    historyVersion++;
+    historyController.abort();
+    locatingPrompt = false;
+    historyLoading = false;
+    searchProgress = '';
+  }
   $('empty-detail').hidden = true; $('selected-detail').hidden = false;
   $('selected-detail').classList.toggle('tree-view', mode === 'agents');
   $('detail-provider').textContent = s.agent === 'codex' ? 'CODEX' : 'CLAUDE CODE';
@@ -231,14 +242,19 @@ function renderHeading() {
   $('metrics-tab').classList.toggle('active', mode === 'metrics');
   $('agents-tab').classList.toggle('active', mode === 'agents');
   $('trace-filters').hidden = mode === 'metrics' || mode === 'agents';
+  outline.update(selected, mode === 'history' && snapshot.include_content, s.generation);
   $('clear-session-search').hidden = !Object.keys(historyQuery).length;
+  $('clear-session-search').textContent = historyQuery.anchor ? 'Show from beginning' : 'Clear session search';
   $('cancel-history').hidden = !historyLoading;
   renderFamily();
 }
 
 function renderTimeline(force = false) {
   renderHeading();
-  let entries = filterEvents(mode === 'history' ? currentHistory?.events || [] : currentLive, $('event-type').value, $('trace-search').value);
+  const text = $('trace-search').value;
+  // The server already matched the submitted text. Only preview subsequent edits locally.
+  const pageFilter = mode === 'history' && text === currentHistory?.submittedText ? '' : text;
+  const entries = filterEvents(mode === 'history' ? currentHistory?.events || [] : currentLive, $('event-type').value, pageFilter);
   const signature = JSON.stringify([selected, mode, entries, currentHistory?.read_at, currentHistory?.error, historyLoading, historyError, searchProgress, historyQuery, mode === 'metrics' ? session()?.metrics : null, mode === 'agents' ? [currentTree, connected, currentTree?.sessions?.map(s => sessionActivity(s, connected).kind)] : null]);
   if (!force && signature === lastTimeline) return;
   lastTimeline = signature;
@@ -260,7 +276,8 @@ function renderTimeline(force = false) {
   if (mode === 'metrics') { renderMetrics(pane); pane.scrollTop = force ? 0 : scroll; return; }
   if (mode === 'history') {
     const omitted = Object.values(currentHistory?.diagnostic_counts || {}).reduce((a,b) => a+b, 0);
-    $('view-note').textContent = !currentHistory ? (historyError ? 'History could not be read. Use Refresh history to retry.' : 'Reading history…') : currentHistory.error || `History page ${currentHistory.page} · ${entries.length} displayed events · ${omitted} diagnostics in this page scan. ${currentHistory.next_cursor ? 'More history available below.' : 'Reached the initial file boundary.'} ${currentHistory.searching ? `Session search: ${currentHistory.scanned} records scanned; matching events in source order. A following reply is chronology, not acknowledgement.` : 'Filters apply to this page. Use Search session to scan the full source.'}`;
+    const historyTitle = currentHistory?.query?.anchor ? 'History from selected prompt' : `History page ${currentHistory?.page}`;
+    $('view-note').textContent = !currentHistory ? (historyError ? 'History could not be read. Use Refresh history to retry.' : 'Reading history…') : currentHistory.error || `${historyTitle} · ${entries.length} displayed events · ${omitted} diagnostics in this page scan. ${currentHistory.next_cursor ? 'More history available below.' : 'Reached the initial file boundary.'} ${currentHistory.searching ? `Session search: ${currentHistory.scanned} records scanned; matching events in source order. A following reply is chronology, not acknowledgement.` : 'Filters apply to this page. Press Enter in the search field or choose Search session to search the whole trace.'}`;
     if (searchProgress) $('view-note').textContent += ` ${searchProgress}`;
   } else {
     $('view-note').textContent = `Activity observed since ${new Date(snapshot.started_at).toLocaleTimeString()} · latest ${entries.length} retained events. New files include their existing records; source replacements start a fresh timeline.`;
@@ -308,6 +325,10 @@ function renderTimeline(force = false) {
     const isUser = e.kind === 'message.user';
     const article = element('article', `event ${isUser ? 'user' : 'assistant'}`), meta = element('div', 'event-meta');
     meta.append(element('span', 'event-icon', isUser ? 'U' : 'A'), element('strong', '', isUser ? 'You' : session()?.agent === 'claude' ? 'Claude' : 'Codex'), element('time', '', eventTime(e)));
+    if (isUser && e.prompt_anchor) {
+      article.id = `prompt-${e.prompt_anchor}`;
+      article.tabIndex = -1;
+    }
     article.append(meta, element('div', 'event-content', e.captured ? e.content : 'Message content hidden. Restart with --include-content to read messages.'));
     appendEvidence(article, e);
     article.append(provenance(e));
@@ -335,19 +356,22 @@ function renderTimeline(force = false) {
   if (force && mode === 'history') pane.scrollTop = 0; else if (force || (mode === 'live' && atBottom)) pane.scrollTop = pane.scrollHeight; else pane.scrollTop = scroll;
 }
 
-async function loadHistory(cursor = '') {
+async function loadHistory(cursor = '', promptAnchor = '') {
   if (typeof cursor !== 'string') cursor = '';
   const old = currentHistory;
+  const query = promptAnchor ? {anchor: promptAnchor} : historyQuery;
+  const previousRecovery = historyRecovery;
   let advanced = false;
   const pageFocus = ['next-history','previous-history'].includes(document.activeElement.id) ? document.activeElement.id : '';
   historyController?.abort(); historyController = new AbortController();
   const version = ++historyVersion, id = selected;
-  historyLoading = true; historyError = ''; historyRecovery = ''; searchProgress = ''; renderTimeline();
+  locatingPrompt = Boolean(promptAnchor);
+  historyLoading = true; historyError = ''; historyRecovery = ''; searchProgress = promptAnchor ? 'Finding the selected prompt…' : ''; renderTimeline();
   try {
     const diagnostics = {};
     let value, next = cursor;
     do {
-      const params = new URLSearchParams({id, ...(next ? {cursor:next} : historyQuery)});
+      const params = new URLSearchParams({id, ...(next ? {cursor:next} : query)});
       value = await api(`/api/history?${params}`, historyController.signal);
       if (version !== historyVersion || id !== selected) return;
       for (const [kind,count] of Object.entries(value.diagnostic_counts || {})) diagnostics[kind] = (diagnostics[kind] || 0) + count;
@@ -359,18 +383,34 @@ async function loadHistory(cursor = '') {
     if (version !== historyVersion || id !== selected) return;
     if (cursor && old) { previousPages.push(old); if(previousPages.length>8)previousPages.shift(); }
     if (!cursor) { previousPages=[]; forwardPages=[]; }
-    currentHistory = value;
+    if (promptAnchor) {
+      historyQuery = query;
+      $('event-type').value = 'all';
+      $('trace-search').value = '';
+    }
+    currentHistory = {...value, submittedText: query.query};
   } catch (error) {
     if (version !== historyVersion || id !== selected) return;
-    historyRecovery = error.recovery === 'refresh' || !cursor || advanced ? 'refresh' : 'retry';
     if (error.name === 'AbortError') error = new Error('Read canceled.');
-    historyError = `${error.message.trim()} Your current history page is preserved. ${historyRecovery === 'refresh' ? 'Use Refresh history to start a new read.' : 'Retry with Next page.'}`;
+    if (query.anchor && error.recovery === 'refresh') outline.reset();
+    historyError = `${error.message.trim()} Your current history page is preserved.`;
+    if (promptAnchor) {
+      historyRecovery = previousRecovery;
+    } else {
+      historyRecovery = error.recovery === 'refresh' || !cursor || advanced ? 'refresh' : 'retry';
+      historyError += historyRecovery === 'refresh' ? ' Use Refresh history to start a new read.' : ' Retry with Next page.';
+    }
   } finally {
     if (version === historyVersion && id === selected) {
+      locatingPrompt = false;
       historyLoading = false; searchProgress = '';
       if (mode === 'history') {
-        renderTimeline(true);
-        if (pageFocus && (document.activeElement === document.body || document.activeElement.id === pageFocus)) {
+        renderTimeline(!promptAnchor || !historyError);
+        const prompt = !historyError && promptAnchor && $(`prompt-${promptAnchor}`);
+        if (prompt) {
+          prompt.focus({preventScroll: true});
+          prompt.scrollIntoView({block: 'start', behavior: 'instant'});
+        } else if (pageFocus && (document.activeElement === document.body || document.activeElement.id === pageFocus)) {
           const target=$(pageFocus) || $('previous-history') || $('next-history') || $('refresh-history');
           target.tabIndex=target.tagName==='BUTTON' ? 0 : -1;target.focus({preventScroll:true});
         }
@@ -517,14 +557,23 @@ function searchSession(query, id = selected) {
     selected=id; detailedSession=null; currentLive=[]; currentTree=null; currentHistory=null; previousPages=[]; forwardPages=[];
   }
   historyQuery = query; mode = 'history';
-  $('event-type').value='all'; $('trace-search').value='';
+  if (query.query === undefined) {
+    $('event-type').value = 'all';
+    $('trace-search').value = '';
+  }
   renderList(); loadHistory();
 }
-$('search-session').addEventListener('click', () => searchSession({query:$('trace-search').value, kind:$('event-type').value}));
+$('trace-filters').addEventListener('submit', event => {
+  event.preventDefault();
+  searchSession({query: $('trace-search').value, kind: $('event-type').value});
+});
 $('clear-session-search').addEventListener('click', () => searchSession({}));
 $('cancel-history').addEventListener('click', () => { historyController?.abort(); });
 
-$('refresh-history').addEventListener('click', loadHistory);
+$('refresh-history').addEventListener('click', () => {
+  outline.reset();
+  loadHistory();
+});
 $('diagnostics-button').addEventListener('click', () => { $('diagnostics').showModal(); renderDiagnostics(); });
 $('close-diagnostics').addEventListener('click', () => $('diagnostics').close());
 

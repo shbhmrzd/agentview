@@ -3,6 +3,8 @@ package dashboard
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -26,15 +28,59 @@ type historyRead struct {
 	page          int
 	last          historyPage
 	followup      *parentFollowup
+	lastPromptEnd int64 // Multiple text blocks in one native user record form one outline item.
+	anchorFound   bool
 	touched       time.Time // guarded by Server.historyMu
 }
 type historyQuery struct {
+	Anchor    string `json:"anchor,omitempty"`
 	Child     string `json:"child,omitempty"`
 	Answer    string `json:"answer,omitempty"`
 	Text      string `json:"text,omitempty"`
 	Kind      string `json:"kind,omitempty"`
 	Call      string `json:"call,omitempty"`
 	AfterCall string `json:"after_call,omitempty"`
+}
+
+// entry advances the query in source order, including over non-displayable
+// records which can invalidate a follow-up. A jump keeps the decoder and tool
+// correlations accumulated on its way to the selected prompt.
+func (h *historyRead) entry(e observe.Event) (Entry, bool) {
+	target := ""
+	if h.query.Kind == "prompts" || h.query.Anchor != "" && !h.anchorFound {
+		if e.PromptAnchor == "" || e.Source.EndOffset == h.lastPromptEnd {
+			return Entry{}, false
+		}
+		label := requestTitle(e.Content)
+		if label == "" {
+			return Entry{}, false
+		}
+		h.lastPromptEnd = e.Source.EndOffset
+		if h.query.Kind == "prompts" {
+			return Entry{Kind: e.Kind, Content: label, Captured: true, PromptAnchor: e.PromptAnchor}, true
+		}
+		if e.PromptAnchor != h.query.Anchor {
+			return Entry{}, false
+		}
+		h.anchorFound = true
+		target = e.PromptAnchor
+	}
+	role := ""
+	if h.followup != nil {
+		role = h.followup.match(e)
+		if role == "" {
+			return Entry{}, false
+		}
+	} else if !h.query.matches(e) {
+		return Entry{}, false
+	}
+	entry, ok := displayEvent(e)
+	if !ok {
+		return Entry{}, false
+	}
+	entry.PromptAnchor, entry.FollowupRole = target, role
+	entry.Content, entry.Clipped = e.Content, e.ContentClipped
+	return entry, true
 }
 
 func (q historyQuery) active() bool {
@@ -146,10 +192,26 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		}
 		page = n
 	}
-	query := historyQuery{Child: r.URL.Query().Get("child"), Answer: r.URL.Query().Get("answer"), Text: strings.ToLower(strings.TrimSpace(r.URL.Query().Get("query"))), Kind: r.URL.Query().Get("kind"), Call: r.URL.Query().Get("call"), AfterCall: r.URL.Query().Get("after_call")}
-	if len(query.Child)+len(query.Answer)+len(query.Text)+len(query.Kind)+len(query.Call)+len(query.AfterCall) > 8192 {
+	query := historyQuery{Anchor: r.URL.Query().Get("anchor"), Child: r.URL.Query().Get("child"), Answer: r.URL.Query().Get("answer"), Text: strings.ToLower(strings.TrimSpace(r.URL.Query().Get("query"))), Kind: r.URL.Query().Get("kind"), Call: r.URL.Query().Get("call"), AfterCall: r.URL.Query().Get("after_call")}
+	if len(query.Anchor)+len(query.Child)+len(query.Answer)+len(query.Text)+len(query.Kind)+len(query.Call)+len(query.AfterCall) > 8192 {
 		writeAPIError(w, 400, "invalid_query", "Search parameters exceed the supported limit.", "refresh")
 		return
+	}
+	if query.Anchor != "" || query.Kind == "prompts" {
+		if !s.options.IncludeContent {
+			writeAPIError(w, 400, "outline_unavailable", "The prompt outline requires content-enabled history.", "refresh")
+			return
+		}
+		filter := query
+		filter.Anchor = ""
+		if query.Kind == "prompts" && query.Anchor == "" {
+			filter.Kind = ""
+		}
+		digest, err := hex.DecodeString(query.Anchor)
+		if filter.active() || query.Anchor != "" && (err != nil || len(digest) != sha256.Size) {
+			writeAPIError(w, 400, "invalid_query", "Use a single prompt outline or jump query.", "refresh")
+			return
+		}
 	}
 	var followup *parentFollowup
 	if key == "" && query.Child != "" {
@@ -161,7 +223,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		}
 	}
 	switch query.Kind {
-	case "", "all", "message.", "tool.", "turn.", "context.", "coordination", "failures", "tool.requested", "tool.result":
+	case "", "all", "message.", "tool.", "turn.", "context.", "coordination", "failures", "tool.requested", "tool.result", "prompts":
 	default:
 		writeAPIError(w, 400, "invalid_filter", "Unknown history filter.", "refresh")
 		return
@@ -208,7 +270,11 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 				break
 			}
 		}
-		pager, err := observe.NewHistoryPager(root, session.Path, session.Agent, observe.NormalizerOptions{IncludeContent: s.options.IncludeContent, EvidenceBudget: s.evidenceBudget}, s.options.MaxRecordBytes)
+		options := observe.NormalizerOptions{IncludeContent: s.options.IncludeContent, EvidenceBudget: s.evidenceBudget}
+		if query.Kind == "prompts" || query.Anchor != "" {
+			options.PromptAnchorScope = fmt.Sprintf("%s/%d", session.ReaderID, session.Generation)
+		}
+		pager, err := observe.NewHistoryPager(root, session.Path, session.Agent, options, s.options.MaxRecordBytes)
 		if err != nil {
 			s.historyMu.Unlock()
 			writeAPIError(w, 503, "source_unavailable", "History source could not be opened. Restore it and refresh history.", "refresh")
@@ -239,9 +305,9 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		writeAPIError(w, 409, "cursor_order", "History pages must be read in order.", "refresh")
 		return
 	}
-	result := historyPage{Events: []Entry{}, Diagnostics: map[string]int{}, ReadAt: h.pager.ReadAt().UTC().Format(time.RFC3339Nano), Page: page, Query: h.query, Searching: h.query.active(), Coverage: "Frozen first-open boundary; append-only consistency checks, not an atomic filesystem snapshot. Missing/oversized/unsupported records remain diagnostics. Search preserves source order and never treats a following reply as acknowledgement."}
+	result := historyPage{Events: []Entry{}, Diagnostics: map[string]int{}, ReadAt: h.pager.ReadAt().UTC().Format(time.RFC3339Nano), Page: page, Query: h.query, Coverage: "Frozen first-open boundary; append-only consistency checks, not an atomic filesystem snapshot. Missing/oversized/unsupported records remain diagnostics. Search preserves source order and never treats a following reply as acknowledgement."}
 	limit := 200
-	if h.query.active() {
+	if h.query.active() || h.query.Anchor != "" && !h.anchorFound {
 		limit = 5000
 	}
 	bytes, processed := 0, 0
@@ -274,16 +340,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		h.buffer = h.buffer[1:]
 		processed++
 		h.scanned++
-		role := ""
-		if h.followup != nil {
-			role = h.followup.match(e)
-		}
-		if entry, ok := displayEvent(e); ok {
-			if h.followup != nil && role == "" || h.followup == nil && !h.query.matches(e) {
-				continue
-			}
-			entry.FollowupRole = role
-			entry.Content, entry.Clipped = e.Content, e.ContentClipped
+		if entry, ok := h.entry(e); ok {
 			result.Events = append(result.Events, entry)
 			bytes += len(entry.Content)
 		} else if e.Kind != "record.ignored" && strings.HasPrefix(e.Kind, "record.") {
@@ -292,10 +349,17 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 	}
 	result.Source = h.pager.Source()
 	result.Scanned = h.scanned
+	waitingForPrompt := h.query.Anchor != "" && !h.anchorFound
+	result.Searching = h.query.active() || waitingForPrompt
 	if h.more || len(h.buffer) > 0 {
 		result.Next = fmt.Sprintf("%s.%d", key, page+1)
 	} else {
 		h.pager.Close()
+		if waitingForPrompt {
+			h.retired.Store(true)
+			writeAPIError(w, 409, "prompt_unavailable", "This prompt is no longer at its recorded position. Reopen the outline to refresh it.", "refresh")
+			return
+		}
 	}
 	h.page, h.last = page, result
 	writeJSON(w, result)

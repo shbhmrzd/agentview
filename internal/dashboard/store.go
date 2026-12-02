@@ -22,6 +22,7 @@ const (
 )
 
 type Entry struct {
+	PromptAnchor      string                 `json:"prompt_anchor,omitempty"`
 	AnswerHash        string                 `json:"answer_hash,omitempty"`
 	FollowupRole      string                 `json:"followup_role,omitempty"`
 	CorrelationStatus string                 `json:"correlation_status,omitempty"`

@@ -10,6 +10,10 @@ import (
 )
 
 type Event struct {
+	// PromptAnchor locates the same captured user message block across history reads.
+	// It is private to the dashboard's content-enabled navigation.
+	PromptAnchor    string `json:"-"`
+	omitFromOutline bool
 	// Decoded Claude completion evidence used while scanning history. The
 	// original message/result remains Content; do not export a second payload.
 	AgentReturn       *AgentReturn  `json:"-"`
@@ -83,9 +87,10 @@ type Normalizer struct {
 }
 
 type NormalizerOptions struct {
-	IncludeContent bool
-	EvidenceBudget *EvidenceBudget
-	Scope          string
+	PromptAnchorScope string // Live source generation shared by outline and jump readers.
+	IncludeContent    bool
+	EvidenceBudget    *EvidenceBudget
+	Scope             string
 }
 
 func NewNormalizer(agent string, includeContent bool) (*Normalizer, error) {
@@ -136,7 +141,7 @@ func (n *Normalizer) Normalize(r Record, observedAt time.Time) []Event {
 			events[i].SessionKey = hex.EncodeToString(sum[:])
 		}
 	}
-	events = identify(events, r)
+	events = identify(events, r, n.options.PromptAnchorScope)
 	for i := range events {
 		e := &events[i]
 		n.calls.Apply(e)
@@ -194,7 +199,7 @@ func ignored(e Event) Event {
 	return e
 }
 
-func identify(events []Event, r Record) []Event {
+func identify(events []Event, r Record, promptAnchorScope string) []Event {
 	// Hash a potentially large record once, rather than once per message block.
 	recordDigest := sha256.Sum256(r.Data)
 	for i := range events {
@@ -206,6 +211,12 @@ func identify(events []Event, r Record) []Event {
 			h.Write([]byte(r.Source.Revision))
 		}
 		events[i].ID = hex.EncodeToString(h.Sum(nil))
+		if promptAnchorScope != "" && events[i].Kind == "message.user" && events[i].ContentCaptured && !events[i].omitFromOutline && !events[i].Inherited {
+			h.Reset()
+			fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00", promptAnchorScope, events[i].Agent, events[i].SessionKey, r.Source.Path, r.Source.Offset, i)
+			h.Write(recordDigest[:])
+			events[i].PromptAnchor = hex.EncodeToString(h.Sum(nil))
+		}
 	}
 	return events
 }
