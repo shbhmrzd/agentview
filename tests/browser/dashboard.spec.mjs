@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 
 let child, root, url;
-const message = text => JSON.stringify({type:'response_item',payload:{type:'message',role:'assistant',content:text}})+'\n';
+const message = (text, role = 'assistant') => JSON.stringify({type:'response_item',payload:{type:'message',role,content:text}})+'\n';
 test.beforeAll(async () => {
   root=await mkdtemp(join(tmpdir(),'agentview-browser-'));
   await writeFile(join(root,'rollout-parent.jsonl'),await readFile('testdata/native-shapes/codex.jsonl'));
@@ -56,6 +56,9 @@ test('failure payload, paired request, agent tree, tour and theme are usable',as
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
   await page.locator('#take-tour').click();await expect(page.locator('#tour-dialog')).toBeVisible();
   await page.locator('#tour-payload-shortcut').click();await expect(page.locator('#tour-payload-demo')).toBeVisible();
+  await page.getByRole('button', {name: 'Back', exact: true}).click();
+  await expect(page.locator('#tour-description')).toContainText('press Enter to search every page');
+  await expect(page.locator('#tour-description')).toContainText('Conversation outline');
   expect(errors).toEqual([]);
 });
 
@@ -73,6 +76,86 @@ test('history pages reach the final record and live appends arrive',async({page}
   await appendFile(join(root,'rollout-long.jsonl'),message('LIVE_BROWSER_CANARY'));
   await expect(page.locator('#timeline')).toContainText('LIVE_BROWSER_CANARY');
   await expect(page.locator('#timeline')).toContainText('Time unknown');
+});
+
+test('Enter searches beyond the current history page and keeps the query visible', async ({page}) => {
+  await appendFile(join(root, 'rollout-long.jsonl'), message('İstanbul build failure'));
+  await open(page);
+  await select(page, 'long-history');
+  const timeline = page.locator('#timeline');
+  const match = timeline.getByText('İstanbul build failure', {exact: true});
+  await expect(timeline.getByText('History marker 0', {exact: true})).toBeVisible();
+  await expect(match).toHaveCount(0);
+
+  const search = page.getByRole('searchbox', {name: 'Find in this trace'});
+  // Go search matches the dotted capital İ here. Re-filtering in JS would lose the result.
+  const query = 'iSTANBUL build';
+  await search.fill(query);
+  await search.press('Enter');
+  await expect(match).toBeVisible();
+  await expect(search).toHaveValue(query);
+});
+
+test('conversation outline jumps to the exact repeated prompt on a later history page', async ({page}) => {
+  const repeated = 'Show me the migration status.';
+  const middle = 'Review the pending changes.';
+  const before = 'The migration is still pending.';
+  const after = 'The migration has finished.';
+  const records = [
+    JSON.stringify({type:'session_meta', payload:{id:'outline-history', cwd:'/demo/migration'}}) + '\n',
+    message(repeated, 'user'), message(before),
+    message(middle, 'user'),
+    ...Array.from({length: 220}, (_, index) => message(`Inspecting change ${index}`)),
+    message(repeated, 'user'), message(after),
+  ];
+  await writeFile(join(root, 'rollout-outline.jsonl'), records.join(''));
+  await open(page);
+  await select(page, 'outline-history');
+
+  const timeline = page.locator('#timeline');
+  await expect(timeline.getByText(before, {exact: true})).toBeVisible();
+  await expect(timeline.getByText(after, {exact: true})).toHaveCount(0);
+  const search = page.getByRole('searchbox', {name: 'Find in this trace'});
+  await search.fill(before);
+  await search.press('Enter');
+  await expect(page.locator('#view-note')).toContainText('Session search');
+
+  const outline = page.locator('details').filter({has: page.getByText('Conversation outline', {exact: true})});
+  await outline.locator('summary').click();
+  await expect(outline.getByRole('listitem')).toHaveText([repeated, middle, repeated]);
+  await outline.getByRole('button', {name: repeated, exact: true}).nth(1).click();
+
+  await expect(timeline.getByText(after, {exact: true})).toBeVisible();
+  const target = timeline.locator('article.user').filter({hasText: repeated});
+  await expect(target).toBeFocused();
+  await expect(target).toBeInViewport();
+  await expect(search).toHaveValue('');
+});
+
+test('a delayed prompt jump preserves the active Live filter', async ({page}) => {
+  const prompt = 'Check migration progress.';
+  await appendFile(join(root, 'rollout-long.jsonl'), message(prompt, 'user'));
+  await open(page);
+  await select(page, 'long-history');
+  await page.getByText('Conversation outline', {exact: true}).click();
+
+  let receiveJump;
+  const paused = new Promise(resolve => { receiveJump = resolve; });
+  await page.route(url => url.pathname === '/api/history' && url.searchParams.has('anchor'), async route => {
+    const response = await route.fetch();
+    receiveJump(() => route.fulfill({response}));
+  });
+  await page.getByRole('button', {name: prompt, exact: true}).click();
+  const releaseJump = await paused;
+  const live = page.getByRole('button', {name: /^Live activity/});
+  await live.click();
+  const search = page.getByRole('searchbox', {name: 'Find in this trace'});
+  await search.fill('migration progress');
+  await releaseJump();
+
+  await expect(page.getByRole('button', {name: 'Cancel read'})).toBeHidden();
+  await expect(live).toHaveClass(/active/);
+  await expect(search).toHaveValue('migration progress');
 });
 
 test('redacted export downloads structural evidence without private text',async({page})=>{

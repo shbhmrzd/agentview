@@ -34,14 +34,14 @@ type decoder interface {
 }
 
 type decoderState struct {
-	includeContent            bool
-	sessionID, groupSessionID string
-	workingDirectory          string
-	debug                     AgentContext
+	includeContent, promptAnchors bool
+	sessionID, groupSessionID     string
+	workingDirectory              string
+	debug                         AgentContext
 }
 
 func state(options NormalizerOptions) decoderState {
-	return decoderState{includeContent: options.IncludeContent}
+	return decoderState{includeContent: options.IncludeContent, promptAnchors: options.PromptAnchorScope != ""}
 }
 func (s *decoderState) Reset() {
 	s.sessionID, s.groupSessionID, s.workingDirectory = "", "", ""
