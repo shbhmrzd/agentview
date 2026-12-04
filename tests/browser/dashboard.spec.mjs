@@ -5,7 +5,8 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 
 let child, root, url;
-const message = (text, role = 'assistant') => JSON.stringify({type:'response_item',payload:{type:'message',role,content:text}})+'\n';
+const responseItem = payload => JSON.stringify({type: 'response_item', payload}) + '\n';
+const message = (content, role = 'assistant') => responseItem({type: 'message', role, content});
 test.beforeAll(async () => {
   root=await mkdtemp(join(tmpdir(),'agentview-browser-'));
   await writeFile(join(root,'rollout-parent.jsonl'),await readFile('testdata/native-shapes/codex.jsonl'));
@@ -59,6 +60,7 @@ test('failure payload, paired request, agent tree, tour and theme are usable',as
   await page.getByRole('button', {name: 'Back', exact: true}).click();
   await expect(page.locator('#tour-description')).toContainText('press Enter to search every page');
   await expect(page.locator('#tour-description')).toContainText('Conversation outline');
+  await expect(page.locator('#tour-description')).toContainText('Open result');
   expect(errors).toEqual([]);
 });
 
@@ -130,6 +132,100 @@ test('conversation outline jumps to the exact repeated prompt on a later history
   await expect(target).toBeFocused();
   await expect(target).toBeInViewport();
   await expect(search).toHaveValue('');
+});
+
+test('outline opens the failed result under the correct repeated prompt on a later history page', async ({page}) => {
+  const prompt = 'Check the invoice totals.';
+  const command = 'go test ./...';
+  const workdir = '/demo/invoices';
+  const after = 'The invoice calculation rounded down.';
+  const run = (callID, exitCode, output) => [
+    responseItem({type: 'function_call', name: 'exec_command', call_id: callID, arguments: JSON.stringify({cmd: command, workdir})}),
+    responseItem({type: 'function_call_output', call_id: callID, output: JSON.stringify({exit_code: exitCode, output})}),
+  ];
+  const passed = 'PASS: the expected FAIL message was rendered.';
+  const failed = 'Invoice total was 99 cents, expected 100 cents.';
+  const records = [
+    JSON.stringify({type: 'session_meta', payload: {id: 'outline-failures', cwd: workdir}}) + '\n',
+    responseItem({type: 'unrecognized_fixture_type'}),
+    message(prompt, 'user'), ...run('invoice-first', 0, passed),
+    ...Array.from({length: 220}, (_, i) => message(`Reading invoice ${i}`)),
+    message(prompt, 'user'), ...run('invoice-second', 1, failed),
+    message(after), '{malformed}\n',
+  ];
+  await writeFile(join(root, 'rollout-outline-failures.jsonl'), records.join(''));
+  await open(page);
+  await select(page, 'outline-failures');
+
+  const timeline = page.locator('#timeline');
+  const firstResult = timeline.locator('details.tool-result').filter({hasText: passed});
+  const secondResult = timeline.locator('details.tool-result').filter({hasText: failed});
+  await expect(firstResult).toBeVisible();
+  await expect(secondResult).toHaveCount(0);
+
+  const outline = page.locator('#conversation-outline');
+  const toggle = outline.locator(':scope > summary');
+  await toggle.click();
+  const groups = outline.locator('#outline-prompts > li');
+  await expect(groups.getByRole('button', {name: prompt, exact: true})).toHaveCount(2);
+  await expect(groups.nth(0).getByRole('list', {name: 'Recorded tool failures'})).toHaveCount(0);
+  const failures = groups.nth(1).getByRole('list', {name: 'Recorded tool failures'});
+  await expect(failures.getByRole('button')).toHaveCount(1);
+  const openResult = failures.getByRole('button', {name: /exit 1/i});
+  await expect(openResult).toHaveAccessibleName(/go test \.\/\.\.\./);
+  const coverage = outline.locator('#outline-coverage');
+  await expect(coverage).toContainText('1 recorded failure');
+  await expect(coverage).toContainText('1 invalid record');
+  await expect(coverage).toContainText('1 unsupported entry');
+  await openResult.click();
+
+  await expect(secondResult).toHaveJSProperty('open', true);
+  await expect(secondResult).toBeInViewport();
+  await expect(secondResult).toBeFocused();
+  await expect(secondResult.locator(':scope > pre')).toContainText(failed);
+  await expect(secondResult.locator(':scope > .outcome')).toContainText('Outcome: failure · exit 1');
+  await expect(timeline.getByText(after, {exact: true})).toBeVisible();
+  await expect(secondResult.locator('.paired-request > pre')).toBeVisible();
+  await expect(secondResult.locator('.paired-request > pre')).toContainText(workdir);
+
+  await toggle.click();
+  await expect(coverage).toContainText('1 invalid record');
+  await expect(coverage).toContainText('1 unsupported entry');
+  await expect(failures.getByRole('button')).toHaveCount(1);
+});
+
+test('loading the next outline page preserves prompt groups and moves focus to the first new failure', async ({page}) => {
+  const failedResult = callID => responseItem({type: 'function_call_output', call_id: callID, is_error: true, output: 'Command failed'});
+  const records = [
+    JSON.stringify({type: 'session_meta', payload: {id: 'paged-outline'}}) + '\n',
+    ...Array.from({length: 200}, (_, i) => message(`Review change ${i + 1}`, 'user')),
+    failedResult('before-gap'),
+    responseItem({type: 'unrecognized_fixture_type'}),
+    failedResult('after-gap'),
+  ];
+  await writeFile(join(root, 'rollout-paged-outline.jsonl'), records.join(''));
+  await open(page);
+  await select(page, 'paged-outline');
+  const outline = page.locator('#conversation-outline');
+  await outline.locator(':scope > summary').click();
+  const groups = outline.locator('#outline-prompts > li');
+  const coverage = outline.locator('#outline-coverage');
+  await expect(groups).toHaveCount(200);
+  await expect(coverage).toContainText('0 recorded failures so far');
+  const more = outline.getByRole('button', {name: 'Load more'});
+  await more.focus();
+  await more.press('Enter');
+
+  await expect(groups).toHaveCount(201);
+  await expect(coverage).toContainText('2 recorded failures');
+  await expect(coverage).toContainText('1 unsupported entry');
+  await expect(coverage).toContainText('Reached end of snapshot');
+  await expect(more).toBeHidden();
+  const lastPrompt = groups.filter({has: page.getByRole('button', {name: 'Review change 200', exact: true})});
+  const linked = lastPrompt.getByRole('button', {name: /tool reported an error.*Open result/i});
+  await expect(linked).toBeFocused();
+  const unlinked = groups.filter({hasText: 'No linked prompt'});
+  await expect(unlinked.getByRole('button', {name: /Open result/})).toHaveCount(1);
 });
 
 test('a delayed prompt jump preserves the active Live filter', async ({page}) => {

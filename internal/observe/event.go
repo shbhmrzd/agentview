@@ -10,9 +10,9 @@ import (
 )
 
 type Event struct {
-	// PromptAnchor locates the same captured user message block across history reads.
-	// It is private to the dashboard's content-enabled navigation.
-	PromptAnchor    string `json:"-"`
+	// OutlineAnchor identifies a recorded block across content-enabled history reads.
+	// Request anchors also bind failed results to their paired request when available.
+	OutlineAnchor   string `json:"-"`
 	omitFromOutline bool
 	// Decoded Claude completion evidence used while scanning history. The
 	// original message/result remains Content; do not export a second payload.
@@ -71,6 +71,17 @@ type Event struct {
 	Detail            string         `json:"detail,omitempty"`
 }
 
+// Failed reports an explicit native error or a normalized failure outcome.
+func (e Event) Failed() bool {
+	return e.IsError != nil && *e.IsError || e.Outcome != nil && e.Outcome.Status == "failure"
+}
+
+// UninterpretedRecord marks a source gap that could hide a prompt or tool call.
+// An intentionally ignored, recognized row does not break observed chronology.
+func (e Event) UninterpretedRecord() bool {
+	return strings.HasPrefix(e.Kind, "record.") && e.Kind != "record.ignored"
+}
+
 type AgentReturn struct {
 	Status  string
 	Content string
@@ -87,10 +98,10 @@ type Normalizer struct {
 }
 
 type NormalizerOptions struct {
-	PromptAnchorScope string // Live source generation shared by outline and jump readers.
-	IncludeContent    bool
-	EvidenceBudget    *EvidenceBudget
-	Scope             string
+	OutlineAnchorScope string // Live source generation shared by outline and jump readers.
+	IncludeContent     bool
+	EvidenceBudget     *EvidenceBudget
+	Scope              string
 }
 
 func NewNormalizer(agent string, includeContent bool) (*Normalizer, error) {
@@ -141,7 +152,7 @@ func (n *Normalizer) Normalize(r Record, observedAt time.Time) []Event {
 			events[i].SessionKey = hex.EncodeToString(sum[:])
 		}
 	}
-	events = identify(events, r, n.options.PromptAnchorScope)
+	events = identify(events, r, n.options.OutlineAnchorScope)
 	for i := range events {
 		e := &events[i]
 		n.calls.Apply(e)
@@ -155,6 +166,16 @@ func (n *Normalizer) Normalize(r Record, observedAt time.Time) []Event {
 				e.Outcome = flagOutcome(e.IsError)
 			}
 			e.nativeOutput = nil
+		}
+		if e.Kind == "tool.result" && e.OutlineAnchor != "" {
+			if !e.Failed() {
+				e.OutlineAnchor = ""
+			} else if e.Call != nil && e.Call.Request != nil {
+				// The command and, for Codex, outcome interpretation can depend
+				// on an earlier record even when the result bytes did not change.
+				sum := sha256.Sum256([]byte(e.OutlineAnchor + "\x00" + e.Call.Request.OutlineAnchor))
+				e.OutlineAnchor = hex.EncodeToString(sum[:])
+			}
 		}
 		if e.Call != nil && (e.Call.Status == "ambiguous" || e.Call.Status == "duplicate_result") {
 			e.RelatedAgentIDs = nil
@@ -199,7 +220,7 @@ func ignored(e Event) Event {
 	return e
 }
 
-func identify(events []Event, r Record, promptAnchorScope string) []Event {
+func identify(events []Event, r Record, outlineAnchorScope string) []Event {
 	// Hash a potentially large record once, rather than once per message block.
 	recordDigest := sha256.Sum256(r.Data)
 	for i := range events {
@@ -211,12 +232,26 @@ func identify(events []Event, r Record, promptAnchorScope string) []Event {
 			h.Write([]byte(r.Source.Revision))
 		}
 		events[i].ID = hex.EncodeToString(h.Sum(nil))
-		if promptAnchorScope != "" && events[i].Kind == "message.user" && events[i].ContentCaptured && !events[i].omitFromOutline && !events[i].Inherited {
-			h.Reset()
-			fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00", promptAnchorScope, events[i].Agent, events[i].SessionKey, r.Source.Path, r.Source.Offset, i)
-			h.Write(recordDigest[:])
-			events[i].PromptAnchor = hex.EncodeToString(h.Sum(nil))
+		e := &events[i]
+		if outlineAnchorScope == "" || !e.ContentCaptured || e.Inherited {
+			continue
 		}
+		switch e.Kind {
+		case "message.user":
+			if e.omitFromOutline {
+				continue
+			}
+		case "tool.requested", "tool.result":
+		default:
+			continue
+		}
+		h.Reset()
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00", outlineAnchorScope, e.Agent, e.SessionKey, r.Source.Path, r.Source.Offset, i)
+		h.Write(recordDigest[:])
+		if e.Kind != "message.user" {
+			h.Write([]byte(e.Kind))
+		}
+		e.OutlineAnchor = hex.EncodeToString(h.Sum(nil))
 	}
 	return events
 }

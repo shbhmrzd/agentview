@@ -22,6 +22,10 @@ const (
 )
 
 type Entry struct {
+	FailureAnchor      string `json:"failure_anchor,omitempty"`
+	ParentPromptAnchor string `json:"parent_prompt_anchor,omitempty"`
+	Workdir            string `json:"workdir,omitempty"`
+
 	PromptAnchor      string                 `json:"prompt_anchor,omitempty"`
 	AnswerHash        string                 `json:"answer_hash,omitempty"`
 	FollowupRole      string                 `json:"followup_role,omitempty"`
@@ -139,7 +143,7 @@ func displayEvent(e observe.Event) (Entry, bool) {
 			content = content[:len(content)-1]
 		}
 	}
-	entry := Entry{RelatedAgentPaths: e.RelatedAgentPaths, PartialRecord: e.PartialRecord, Outcome: e.Outcome, Communication: e.Communication, RelatedAgentIDs: e.RelatedAgentIDs, Detail: e.Detail, ID: e.ID, NativeID: e.NativeID, TurnID: e.TurnID, TimeStatus: e.TimeStatus, ObservedAt: e.ObservedAt, Kind: e.Kind, Time: e.OccurredAt, Tool: e.ToolName, CallID: e.ToolCallID, Content: strings.Clone(content), Captured: e.ContentCaptured, Clipped: clipped, Phase: e.ObservationPhase, Error: (e.IsError != nil && *e.IsError) || (e.Outcome != nil && e.Outcome.Status == "failure"), Source: e.Source, NativeType: e.NativeType, Coordination: e.Coordination, PrecedingCalls: e.PrecedingCalls, Gap: e.EvidenceGap}
+	entry := Entry{RelatedAgentPaths: e.RelatedAgentPaths, PartialRecord: e.PartialRecord, Outcome: e.Outcome, Communication: e.Communication, RelatedAgentIDs: e.RelatedAgentIDs, Detail: e.Detail, ID: e.ID, NativeID: e.NativeID, TurnID: e.TurnID, TimeStatus: e.TimeStatus, ObservedAt: e.ObservedAt, Kind: e.Kind, Time: e.OccurredAt, Tool: e.ToolName, CallID: e.ToolCallID, Content: strings.Clone(content), Captured: e.ContentCaptured, Clipped: clipped, Phase: e.ObservationPhase, Error: e.Failed(), Source: e.Source, NativeType: e.NativeType, Coordination: e.Coordination, PrecedingCalls: e.PrecedingCalls, Gap: e.EvidenceGap}
 	if e.Kind == "message.assistant" {
 		entry.AnswerHash = answerHash(e)
 	}

@@ -56,7 +56,8 @@ type CallTracker struct {
 	reserved     int64
 	results      []string
 	resultCharge int64
-	followupGap  bool
+	followupGap  string
+	sessionKey   string
 }
 
 func NewCallTracker(budget *EvidenceBudget) *CallTracker {
@@ -101,8 +102,34 @@ func (c *CallTracker) remember(key [32]byte) bool {
 	c.seen[key] = "seen"
 	return true
 }
+
+// Keep the identity history: an ID seen before a gap cannot become a fresh
+// match by reappearing after it. Release the now unusable request payloads.
+func (c *CallTracker) interruptPending() {
+	for key, p := range c.pending {
+		c.seen[key] = "interrupted"
+		c.release(p.charge)
+	}
+	clear(c.pending)
+	c.order = c.order[:0]
+	c.results = nil
+	c.release(c.resultCharge)
+	c.resultCharge = 0
+}
+
 func (c *CallTracker) Apply(e *Event) {
 	if e.Inherited {
+		return
+	}
+	if e.SessionKey != c.sessionKey {
+		c.interruptPending()
+		c.sessionKey, c.followupGap = e.SessionKey, ""
+	}
+	if e.UninterpretedRecord() {
+		if len(c.results) > 0 {
+			c.followupGap = "Preceding results omitted across an uninterpreted record"
+		}
+		c.interruptPending()
 		return
 	}
 	if e.Kind == "message.assistant" {
@@ -110,9 +137,9 @@ func (c *CallTracker) Apply(e *Event) {
 		c.results = nil
 		c.release(c.resultCharge)
 		c.resultCharge = 0
-		if c.followupGap {
-			e.EvidenceGap = "Some preceding results omitted by the correlation budget"
-			c.followupGap = false
+		if c.followupGap != "" {
+			e.EvidenceGap = c.followupGap
+			c.followupGap = ""
 		}
 		return
 	}
@@ -125,12 +152,12 @@ func (c *CallTracker) Apply(e *Event) {
 		ev.Detail = "Native call ID unavailable"
 		return
 	}
-	key := sha256.Sum256([]byte(e.ToolCallID))
+	key := sha256.Sum256([]byte(e.SessionKey + "\x00" + e.ToolCallID))
 	previous, seen := c.seen[key]
 	if !seen && !c.remember(key) {
 		ev.Status = "capacity"
 		if e.Kind == "tool.result" {
-			c.followupGap = true
+			c.followupGap = "Some preceding results omitted by the correlation budget"
 		}
 		ev.Detail = "Correlation identity budget exhausted; no new pairs inferred in this reader"
 		return
@@ -151,8 +178,8 @@ func (c *CallTracker) Apply(e *Event) {
 		}
 		// Only these fields are retained. In particular, never copy raw native
 		// output, context objects or a slice into the full payload allocation.
-		request := Event{Kind: e.Kind, ID: e.ID, ToolCallID: e.ToolCallID, ToolName: e.ToolName, Source: e.Source, OccurredAt: e.OccurredAt, ObservedAt: e.ObservedAt, TimeStatus: e.TimeStatus, NativeType: e.NativeType, ContentCaptured: e.ContentCaptured}
-		metadataBytes := len(request.ID) + len(request.ToolCallID) + len(request.ToolName) + len(request.Source.Path) + len(request.Source.ReaderID) + len(request.OccurredAt) + len(request.ObservedAt) + len(request.TimeStatus) + len(request.NativeType)
+		request := Event{OutlineAnchor: e.OutlineAnchor, Kind: e.Kind, ID: e.ID, ToolCallID: e.ToolCallID, ToolName: e.ToolName, Source: e.Source, OccurredAt: e.OccurredAt, ObservedAt: e.ObservedAt, TimeStatus: e.TimeStatus, NativeType: e.NativeType, ContentCaptured: e.ContentCaptured}
+		metadataBytes := len(request.OutlineAnchor) + len(request.ID) + len(request.ToolCallID) + len(request.ToolName) + len(request.Source.Path) + len(request.Source.ReaderID) + len(request.OccurredAt) + len(request.ObservedAt) + len(request.TimeStatus) + len(request.NativeType)
 		if metadataBytes > 16384 {
 			c.seen[key] = "evicted"
 			ev.Status = "evicted"
@@ -182,6 +209,8 @@ func (c *CallTracker) Apply(e *Event) {
 	case previous == "ambiguous":
 		ev.Status = "ambiguous"
 		ev.Detail = "Reused call ID in this source/read; no request selected"
+	case previous == "interrupted":
+		ev.Detail = "A source gap or session change interrupted request pairing"
 	case previous == "evicted":
 		ev.Status = "evicted"
 		ev.Detail = "Matching request evicted from the bounded pairing cache"
@@ -213,6 +242,6 @@ func (c *CallTracker) Apply(e *Event) {
 		c.results = append(c.results, strings.Clone(e.ToolCallID))
 		c.resultCharge += charge
 	} else {
-		c.followupGap = true
+		c.followupGap = "Some preceding results omitted by the correlation budget"
 	}
 }
