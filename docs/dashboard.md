@@ -36,7 +36,9 @@ Codex source identity comes from the first valid `session_meta` in each source g
 
 ## History and live activity
 
-In **History**, open **Conversation outline** to see the selected agent’s user prompts in recorded order. Choose a prompt to focus that exact message and read the replies and tool calls that follow. Repeated prompts have separate entries. **More prompts** continues a long list, and **Show from beginning** returns to the start of the trace. The outline requires `--include-content`.
+In **History**, open **Conversation outline** to see the selected agent’s user prompts in recorded order. Choose a prompt to jump to that exact message, even when the same text appears again on another page. The outline requires `--include-content`.
+
+Recorded tool failures appear beneath the most recent prompt in the same source. For example, a shell result with a recorded exit code of 1 appears even if the agent never mentions the failure. Choose **Open result** to see the recorded output, its matched input when available, and the messages that followed. If a result has a call ID but no matched input, **Find requests with this ID** lets you inspect the candidates. A failure before the first prompt or after an unreadable record appears under **No linked prompt**. The outline counts failures and reports gaps as it reads. **Load more** continues the scan, and **Show from beginning** returns to the start of the trace.
 
 Selecting a conversation with multiple sources opens **Agent tree**, where activity labels identify the updated member. Selecting a single source opens **History**, an independent snapshot at first successful open, or retains **Live activity** if that was selected. **Live activity** shows supported records observed after startup boundaries, including the initial content of newly discovered files. The **New activity (2 min)** filter opens the tree for a multi-source conversation and the live view for an individual source. Once you choose Live activity, switching between individual sources or related agents keeps that view selected. **Metrics** summarizes indexed source records. Changing tabs does not stop directory observation.
 

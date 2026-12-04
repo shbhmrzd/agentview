@@ -11,7 +11,7 @@ if (fragment.has('token')) history.replaceState(null, '', location.pathname);
 let snapshot = {sessions: [], roots: [], diagnostics: {}}, provider = 'all', selected = '', mode = 'history';
 let historyController, historyVersion = 0, currentHistory = null, currentLive = [], lastTimeline = '', lastRows = '', connected = false;
 let previousPages = [], forwardPages = [], historyLoading = false, historyError = '', historyRecovery = '', historyQuery = {}, searchProgress = '';
-let locatingPrompt = false;
+let locatingOutlineEntry = false;
 let detailedSession = null, currentTree = null;
 let inventory = groupConversations([]), listMode = 'conversations';
 let tourStorage, everConnected = false;
@@ -111,7 +111,8 @@ function appendEvidence(pane, e, parent = session()) {
   if (e.call_id && parent) {
     if (e.kind === 'tool.requested') pane.append(evidenceButton('Find result', parent, {call:e.call_id, kind:'tool.result'}));
     if (e.kind === 'tool.result') {
-      pane.append(evidenceButton('Open full request', parent, {call:e.call_id, kind:'tool.requested'}));
+      const requestLabel = e.request ? 'Open full request' : 'Find requests with this ID';
+      pane.append(evidenceButton(requestLabel, parent, {call:e.call_id, kind:'tool.requested'}));
       pane.append(evidenceButton('Find following reply', parent, {after_call:e.call_id}));
     }
   }
@@ -216,10 +217,10 @@ function selectConversation(conversation) {
 function renderHeading() {
   const s = session(); if (!s) return;
   // A jump belongs to the History view that initiated it.
-  if (locatingPrompt && mode !== 'history') {
+  if (locatingOutlineEntry && mode !== 'history') {
     historyVersion++;
     historyController.abort();
-    locatingPrompt = false;
+    locatingOutlineEntry = false;
     historyLoading = false;
     searchProgress = '';
   }
@@ -276,7 +277,7 @@ function renderTimeline(force = false) {
   if (mode === 'metrics') { renderMetrics(pane); pane.scrollTop = force ? 0 : scroll; return; }
   if (mode === 'history') {
     const omitted = Object.values(currentHistory?.diagnostic_counts || {}).reduce((a,b) => a+b, 0);
-    const historyTitle = currentHistory?.query?.anchor ? 'History from selected prompt' : `History page ${currentHistory?.page}`;
+    const historyTitle = currentHistory?.query?.anchor ? 'History from outline selection' : `History page ${currentHistory?.page}`;
     $('view-note').textContent = !currentHistory ? (historyError ? 'History could not be read. Use Refresh history to retry.' : 'Reading history…') : currentHistory.error || `${historyTitle} · ${entries.length} displayed events · ${omitted} diagnostics in this page scan. ${currentHistory.next_cursor ? 'More history available below.' : 'Reached the initial file boundary.'} ${currentHistory.searching ? `Session search: ${currentHistory.scanned} records scanned; matching events in source order. A following reply is chronology, not acknowledgement.` : 'Filters apply to this page. Press Enter in the search field or choose Search session to search the whole trace.'}`;
     if (searchProgress) $('view-note').textContent += ` ${searchProgress}`;
   } else {
@@ -307,6 +308,10 @@ function renderTimeline(force = false) {
       const details = element('details', `tool ${e.kind === 'tool.requested' ? 'tool-request' : 'tool-result'} ${e.error ? 'error' : ''}`);
       details.dataset.key = `${selected}:${mode}:${e.id || e.sequence || index}`;
       details.dataset.callID=e.call_id || '';details.dataset.kind=e.kind;
+      if (e.failure_anchor) {
+        details.id = `outline-${e.failure_anchor}`;
+        details.tabIndex = -1;
+      }
       details.open = treeExpansion.get(details.dataset.key) || false;
       details.append(element('summary', '', `${e.kind === 'tool.requested' ? '↗ Tool call' : '↙ Tool result'} · ${e.tool || e.call_id || 'tool'}${e.error ? ' · error' : ''}${e.duration_ms != null ? ` · ${e.duration_ms} ms recorded gap` : ''}`), element('div', 'payload-label', e.kind === 'tool.requested' ? 'Input payload' : 'Recorded result'), element('pre', '', e.captured ? prettyContent(e.content) : 'Payload hidden. Restart with --include-content to inspect it.'));
       if (e.coordination) {
@@ -326,7 +331,7 @@ function renderTimeline(force = false) {
     const article = element('article', `event ${isUser ? 'user' : 'assistant'}`), meta = element('div', 'event-meta');
     meta.append(element('span', 'event-icon', isUser ? 'U' : 'A'), element('strong', '', isUser ? 'You' : session()?.agent === 'claude' ? 'Claude' : 'Codex'), element('time', '', eventTime(e)));
     if (isUser && e.prompt_anchor) {
-      article.id = `prompt-${e.prompt_anchor}`;
+      article.id = `outline-${e.prompt_anchor}`;
       article.tabIndex = -1;
     }
     article.append(meta, element('div', 'event-content', e.captured ? e.content : 'Message content hidden. Restart with --include-content to read messages.'));
@@ -356,17 +361,17 @@ function renderTimeline(force = false) {
   if (force && mode === 'history') pane.scrollTop = 0; else if (force || (mode === 'live' && atBottom)) pane.scrollTop = pane.scrollHeight; else pane.scrollTop = scroll;
 }
 
-async function loadHistory(cursor = '', promptAnchor = '') {
+async function loadHistory(cursor = '', outlineAnchor = '') {
   if (typeof cursor !== 'string') cursor = '';
   const old = currentHistory;
-  const query = promptAnchor ? {anchor: promptAnchor} : historyQuery;
+  const query = outlineAnchor ? {anchor: outlineAnchor} : historyQuery;
   const previousRecovery = historyRecovery;
   let advanced = false;
   const pageFocus = ['next-history','previous-history'].includes(document.activeElement.id) ? document.activeElement.id : '';
   historyController?.abort(); historyController = new AbortController();
   const version = ++historyVersion, id = selected;
-  locatingPrompt = Boolean(promptAnchor);
-  historyLoading = true; historyError = ''; historyRecovery = ''; searchProgress = promptAnchor ? 'Finding the selected prompt…' : ''; renderTimeline();
+  locatingOutlineEntry = Boolean(outlineAnchor);
+  historyLoading = true; historyError = ''; historyRecovery = ''; searchProgress = outlineAnchor ? 'Finding the selected record…' : ''; renderTimeline();
   try {
     const diagnostics = {};
     let value, next = cursor;
@@ -383,7 +388,7 @@ async function loadHistory(cursor = '', promptAnchor = '') {
     if (version !== historyVersion || id !== selected) return;
     if (cursor && old) { previousPages.push(old); if(previousPages.length>8)previousPages.shift(); }
     if (!cursor) { previousPages=[]; forwardPages=[]; }
-    if (promptAnchor) {
+    if (outlineAnchor) {
       historyQuery = query;
       $('event-type').value = 'all';
       $('trace-search').value = '';
@@ -394,7 +399,7 @@ async function loadHistory(cursor = '', promptAnchor = '') {
     if (error.name === 'AbortError') error = new Error('Read canceled.');
     if (query.anchor && error.recovery === 'refresh') outline.reset();
     historyError = `${error.message.trim()} Your current history page is preserved.`;
-    if (promptAnchor) {
+    if (outlineAnchor) {
       historyRecovery = previousRecovery;
     } else {
       historyRecovery = error.recovery === 'refresh' || !cursor || advanced ? 'refresh' : 'retry';
@@ -402,14 +407,19 @@ async function loadHistory(cursor = '', promptAnchor = '') {
     }
   } finally {
     if (version === historyVersion && id === selected) {
-      locatingPrompt = false;
+      locatingOutlineEntry = false;
       historyLoading = false; searchProgress = '';
       if (mode === 'history') {
-        renderTimeline(!promptAnchor || !historyError);
-        const prompt = !historyError && promptAnchor && $(`prompt-${promptAnchor}`);
-        if (prompt) {
-          prompt.focus({preventScroll: true});
-          prompt.scrollIntoView({block: 'start', behavior: 'instant'});
+        renderTimeline(!outlineAnchor || !historyError);
+        const target = !historyError && outlineAnchor && $(`outline-${outlineAnchor}`);
+        if (target) {
+          if (target.matches('details.tool-result')) {
+            target.open = true;
+            const request = target.querySelector('details.paired-request');
+            if (request) request.open = true;
+          }
+          target.focus({preventScroll: true});
+          target.scrollIntoView({block: 'start', behavior: 'instant'});
         } else if (pageFocus && (document.activeElement === document.body || document.activeElement.id === pageFocus)) {
           const target=$(pageFocus) || $('previous-history') || $('next-history') || $('refresh-history');
           target.tabIndex=target.tagName==='BUTTON' ? 0 : -1;target.focus({preventScroll:true});

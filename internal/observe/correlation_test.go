@@ -177,3 +177,31 @@ func BenchmarkSharedCorrelationRetention(b *testing.B) {
 		}
 	}
 }
+
+func TestCorrelationScopeAndIdentityAfterGap(t *testing.T) {
+	c := NewCallTracker(nil)
+	defer c.Close()
+	apply := func(session, kind string) Event {
+		e := Event{SessionKey: session, Kind: kind, ToolCallID: "reuse"}
+		c.Apply(&e)
+		return e
+	}
+	apply("a", "tool.requested")
+	apply("a", "record.unsupported")
+	if e := apply("a", "tool.requested"); e.Call.Status != "ambiguous" {
+		t.Fatal("a gap forgot that the native ID was already in use")
+	}
+	if e := apply("a", "tool.result"); e.Call.Request != nil {
+		t.Fatal("reused ID selected a request")
+	}
+	if e := apply("b", "tool.requested"); e.Call.Status != "pending" {
+		t.Fatal("distinct session lost its own call identity")
+	}
+	apply("b", "record.ignored")
+	if e := apply("b", "tool.result"); e.Call.Status != "paired" {
+		t.Fatal("recognized bookkeeping interrupted a valid pair")
+	}
+	if e := apply("a", "tool.result"); e.Call.Request != nil || e.Call.Status != "ambiguous" {
+		t.Fatal("switching back to a session forgot its ambiguous ID")
+	}
+}

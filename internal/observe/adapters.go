@@ -41,7 +41,7 @@ type decoderState struct {
 }
 
 func state(options NormalizerOptions) decoderState {
-	return decoderState{includeContent: options.IncludeContent, promptAnchors: options.PromptAnchorScope != ""}
+	return decoderState{includeContent: options.IncludeContent, promptAnchors: options.OutlineAnchorScope != ""}
 }
 func (s *decoderState) Reset() {
 	s.sessionID, s.groupSessionID, s.workingDirectory = "", "", ""

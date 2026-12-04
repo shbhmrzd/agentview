@@ -28,7 +28,9 @@ type historyRead struct {
 	page          int
 	last          historyPage
 	followup      *parentFollowup
-	lastPromptEnd int64 // Multiple text blocks in one native user record form one outline item.
+	lastPromptEnd int64  // Multiple text blocks in one native user record form one outline item.
+	parentAnchor  string // Most recent visible prompt before any uninterpreted record.
+	parentSession string
 	anchorFound   bool
 	touched       time.Time // guarded by Server.historyMu
 }
@@ -44,26 +46,22 @@ type historyQuery struct {
 
 // entry advances the query in source order, including over non-displayable
 // records which can invalidate a follow-up. A jump keeps the decoder and tool
-// correlations accumulated on its way to the selected prompt.
+// correlations accumulated on its way to the selected occurrence.
 func (h *historyRead) entry(e observe.Event) (Entry, bool) {
-	target := ""
-	if h.query.Kind == "prompts" || h.query.Anchor != "" && !h.anchorFound {
-		if e.PromptAnchor == "" || e.Source.EndOffset == h.lastPromptEnd {
+	var prompt, failure string
+	if h.query.outline() || h.query.Anchor != "" && !h.anchorFound {
+		item, ok := h.outlineEntry(e)
+		if !ok {
 			return Entry{}, false
 		}
-		label := requestTitle(e.Content)
-		if label == "" {
-			return Entry{}, false
+		if h.query.outline() {
+			return item, true
 		}
-		h.lastPromptEnd = e.Source.EndOffset
-		if h.query.Kind == "prompts" {
-			return Entry{Kind: e.Kind, Content: label, Captured: true, PromptAnchor: e.PromptAnchor}, true
-		}
-		if e.PromptAnchor != h.query.Anchor {
+		if h.query.Anchor != item.PromptAnchor && h.query.Anchor != item.FailureAnchor {
 			return Entry{}, false
 		}
 		h.anchorFound = true
-		target = e.PromptAnchor
+		prompt, failure = item.PromptAnchor, item.FailureAnchor
 	}
 	role := ""
 	if h.followup != nil {
@@ -78,7 +76,7 @@ func (h *historyRead) entry(e observe.Event) (Entry, bool) {
 	if !ok {
 		return Entry{}, false
 	}
-	entry.PromptAnchor, entry.FollowupRole = target, role
+	entry.PromptAnchor, entry.FailureAnchor, entry.FollowupRole = prompt, failure, role
 	entry.Content, entry.Clipped = e.Content, e.ContentClipped
 	return entry, true
 }
@@ -108,7 +106,7 @@ func (q historyQuery) matches(e observe.Event) bool {
 	switch q.Kind {
 	case "", "all":
 	case "failures":
-		if !(e.IsError != nil && *e.IsError || e.Outcome != nil && e.Outcome.Status == "failure") {
+		if !e.Failed() {
 			return false
 		}
 	case "coordination":
@@ -197,19 +195,19 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		writeAPIError(w, 400, "invalid_query", "Search parameters exceed the supported limit.", "refresh")
 		return
 	}
-	if query.Anchor != "" || query.Kind == "prompts" {
+	if query.Anchor != "" || query.outline() {
 		if !s.options.IncludeContent {
-			writeAPIError(w, 400, "outline_unavailable", "The prompt outline requires content-enabled history.", "refresh")
+			writeAPIError(w, 400, "outline_unavailable", "The conversation outline requires content-enabled history.", "refresh")
 			return
 		}
 		filter := query
 		filter.Anchor = ""
-		if query.Kind == "prompts" && query.Anchor == "" {
+		if query.outline() && query.Anchor == "" {
 			filter.Kind = ""
 		}
 		digest, err := hex.DecodeString(query.Anchor)
 		if filter.active() || query.Anchor != "" && (err != nil || len(digest) != sha256.Size) {
-			writeAPIError(w, 400, "invalid_query", "Use a single prompt outline or jump query.", "refresh")
+			writeAPIError(w, 400, "invalid_query", "Use a single conversation outline or jump query.", "refresh")
 			return
 		}
 	}
@@ -223,7 +221,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		}
 	}
 	switch query.Kind {
-	case "", "all", "message.", "tool.", "turn.", "context.", "coordination", "failures", "tool.requested", "tool.result", "prompts":
+	case "", "all", "message.", "tool.", "turn.", "context.", "coordination", "failures", "tool.requested", "tool.result", "prompts", "outline":
 	default:
 		writeAPIError(w, 400, "invalid_filter", "Unknown history filter.", "refresh")
 		return
@@ -271,8 +269,8 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 			}
 		}
 		options := observe.NormalizerOptions{IncludeContent: s.options.IncludeContent, EvidenceBudget: s.evidenceBudget}
-		if query.Kind == "prompts" || query.Anchor != "" {
-			options.PromptAnchorScope = fmt.Sprintf("%s/%d", session.ReaderID, session.Generation)
+		if query.outline() || query.Anchor != "" {
+			options.OutlineAnchorScope = fmt.Sprintf("%s/%d", session.ReaderID, session.Generation)
 		}
 		pager, err := observe.NewHistoryPager(root, session.Path, session.Agent, options, s.options.MaxRecordBytes)
 		if err != nil {
@@ -298,7 +296,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		return
 	}
 	if page == h.page {
-		writeJSON(w, h.last)
+		h.last.write(w)
 		return
 	}
 	if page != h.page+1 {
@@ -343,24 +341,24 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		if entry, ok := h.entry(e); ok {
 			result.Events = append(result.Events, entry)
 			bytes += len(entry.Content)
-		} else if e.Kind != "record.ignored" && strings.HasPrefix(e.Kind, "record.") {
+		} else if e.UninterpretedRecord() {
 			result.Diagnostics[e.Kind+":"+e.NativeType]++
 		}
 	}
 	result.Source = h.pager.Source()
 	result.Scanned = h.scanned
-	waitingForPrompt := h.query.Anchor != "" && !h.anchorFound
-	result.Searching = h.query.active() || waitingForPrompt
+	waitingForAnchor := h.query.Anchor != "" && !h.anchorFound
+	result.Searching = h.query.active() || waitingForAnchor
 	if h.more || len(h.buffer) > 0 {
 		result.Next = fmt.Sprintf("%s.%d", key, page+1)
 	} else {
 		h.pager.Close()
-		if waitingForPrompt {
+		if waitingForAnchor {
 			h.retired.Store(true)
-			writeAPIError(w, 409, "prompt_unavailable", "This prompt is no longer at its recorded position. Reopen the outline to refresh it.", "refresh")
+			writeAPIError(w, 409, "prompt_unavailable", "This entry is no longer at its recorded position. Reopen the outline to refresh it.", "refresh")
 			return
 		}
 	}
 	h.page, h.last = page, result
-	writeJSON(w, result)
+	result.write(w)
 }

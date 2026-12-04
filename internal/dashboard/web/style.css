@@ -1281,9 +1281,19 @@ dialog { background: var(--surface); }
   color: var(--accent);
   background: var(--accent-surface);
 }
-#outline-status { margin: 4px 0; color: var(--muted); font-size: 12px; }
+#outline-coverage, #outline-status { margin: 4px 0; color: var(--muted); font-size: 12px; }
+#outline-coverage { margin-bottom: 6px; line-height: 1.5; }
+.outline-unassigned { list-style: none; color: var(--muted); font-size: 12px; }
+.outline-failure-count { margin: 2px 8px; color: var(--warning); font-size: 11px; }
+.outline-failures {
+  margin: 0 0 6px 8px;
+  padding-inline-start: 6px;
+  border-inline-start: 2px solid var(--warning-line);
+  list-style: none;
+}
+.outline-open-result { color: var(--accent); white-space: nowrap; }
 #outline-more { margin-top: 6px; }
-.event.user[tabindex="-1"]:focus {
+:is(.event, .tool)[tabindex="-1"]:focus {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
   border-radius: 4px;
