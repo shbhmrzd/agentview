@@ -2,7 +2,7 @@ import {sessionActivity} from './helpers.mjs';
 
 const timestamp = value => Date.parse(value) || 0;
 export const shortID = value => !value ? 'identity pending' : value.length > 16 ? `${value.slice(0,8)}…${value.slice(-4)}` : value;
-const searchFields = s => [s.title, s.project, s.session_id, s.path, s.directory, s.agent, s.context?.agent_path, s.context?.agent_id, s.context?.name, s.context?.parent_thread_id];
+const searchFields = s => [s.title, s.project, s.session_id, s.path, s.directory, s.agent, s.context?.agent_path, s.context?.agent_id, s.context?.name, s.context?.subagent_kind, s.context?.parent_thread_id];
 
 // Linear-size union/find index: only explicit provider-scoped identifiers
 // connect sources. Project paths, titles and fork provenance never join chats.
@@ -49,7 +49,7 @@ export function groupConversations(sessions) {
       main, primary, members, source_count: members.length,
       child_count: members.filter(s => !!s.context?.parent_thread_id).length,
       title: main?.title || `Conversation ${shortID(conversationID)}`,
-      title_from_request: !!main?.title, project: primary.project,
+      title_from_request: !!main?.title, title_source: main?.title ? (main.title_source || 'request') : '', project: primary.project,
       last_activity: members.reduce((latest,s) => timestamp(s.last_activity)>timestamp(latest)?s.last_activity:latest,''),
       main_missing: !main,
     };

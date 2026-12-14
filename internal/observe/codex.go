@@ -89,9 +89,14 @@ func (n *codexDecoder) payload(base Event, typ string, raw json.RawMessage) []Ev
 					Role   string `json:"agent_role"`
 					Path   string `json:"agent_path"`
 				} `json:"thread_spawn"`
+				Other json.RawMessage `json:"other"`
 			} `json:"subagent"`
 		}
 		if json.Unmarshal(payload.Source, &source) == nil {
+			var kind string
+			if json.Unmarshal(source.Subagent.Other, &kind) == nil {
+				n.debug.SubagentKind = kind
+			}
 			spawn := source.Subagent.ThreadSpawn
 			if n.debug.ParentThreadID == "" {
 				n.debug.ParentThreadID = spawn.Parent

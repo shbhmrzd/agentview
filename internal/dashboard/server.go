@@ -37,6 +37,7 @@ type Server struct {
 	options        Options
 	token          string
 	authority      string
+	hosts          map[string]bool
 	historySlots   chan struct{}
 	historyMu      sync.Mutex
 	histories      map[string]*historyRead
@@ -70,7 +71,20 @@ func NewServer(options Options, authority string) (*Server, error) {
 	if _, err := rand.Read(secret); err != nil {
 		return nil, err
 	}
-	return &Server{evidenceBudget: observe.NewEvidenceBudget(64 * 1024 * 1024), Store: NewStore(options.IncludeContent), options: options, token: hex.EncodeToString(secret), authority: authority, historySlots: make(chan struct{}, 2)}, nil
+	return &Server{evidenceBudget: observe.NewEvidenceBudget(64 * 1024 * 1024), Store: NewStore(options.IncludeContent), options: options, token: hex.EncodeToString(secret), authority: authority, hosts: acceptedHosts(authority), historySlots: make(chan struct{}, 2)}, nil
+}
+
+// acceptedHosts is the exact listener authority plus localhost on the same
+// port when the listener is loopback. Browsers resolve localhost to loopback
+// without DNS, so the alias does not reopen DNS rebinding; any other Host,
+// including attacker-controlled names that resolve to 127.0.0.1, is rejected.
+func acceptedHosts(authority string) map[string]bool {
+	hosts := map[string]bool{authority: true}
+	host, port, err := net.SplitHostPort(authority)
+	if ip := net.ParseIP(host); err == nil && ip != nil && ip.IsLoopback() {
+		hosts[net.JoinHostPort("localhost", port)] = true
+	}
+	return hosts
 }
 
 // Close releases idle reader evidence after request handling has stopped.
@@ -122,11 +136,11 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 		// Strict authority + origin + per-launch bearer token keep private local
 		// transcripts out of unrelated websites and DNS rebinding requests.
-		if r.Host != s.authority {
-			http.Error(w, "invalid host", http.StatusForbidden)
+		if !s.hosts[r.Host] {
+			http.Error(w, "invalid host: this AgentView dashboard only answers at http://"+s.authority+"/. Open the complete URL printed in the terminal.", http.StatusForbidden)
 			return
 		}
-		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+s.authority {
+		if origin := r.Header.Get("Origin"); origin != "" && (!strings.HasPrefix(origin, "http://") || !s.hosts[strings.TrimPrefix(origin, "http://")]) {
 			http.Error(w, "invalid origin", http.StatusForbidden)
 			return
 		}

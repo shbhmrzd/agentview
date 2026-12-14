@@ -73,6 +73,7 @@ type Session struct {
 	Agent              string               `json:"agent"`
 	SessionID          string               `json:"session_id"`
 	Title              string               `json:"title,omitempty"`
+	TitleSource        string               `json:"title_source,omitempty"` // custom, ai or request
 	Project            string               `json:"project"`
 	Directory          string               `json:"directory"`
 	Path               string               `json:"path"`
@@ -192,7 +193,7 @@ func (s *Store) Apply(e observe.Event) {
 	if e.Source.Generation > item.Generation {
 		item.Generation = e.Source.Generation
 		item.SessionID, item.Directory = "", ""
-		item.Title = ""
+		item.Title, item.TitleSource = "", ""
 		item.GroupID, item.ParentEvidence = "", ""
 		item.Project = filepath.Base(filepath.Dir(e.Source.Path))
 		item.events = nil
@@ -222,11 +223,19 @@ func (s *Store) Apply(e observe.Event) {
 	duration := item.Metrics.apply(e)
 	if s.content {
 		item.overview.apply(e)
-		if e.SessionTitle != "" {
-			item.Title = requestTitle(e.SessionTitle)
+		// Precedence: the user's custom title, then the agent-generated title,
+		// then an excerpt of the first recorded user request.
+		if title := requestTitle(e.SessionTitle); title != "" && (e.TitleSource != "ai" || item.TitleSource != "custom") {
+			item.Title = title
+			item.TitleSource = "custom"
+			if e.TitleSource == "ai" {
+				item.TitleSource = "ai"
+			}
 		}
 		if item.Title == "" && e.Kind == "message.user" && e.ContentCaptured && !e.Inherited {
-			item.Title = requestTitle(e.Content)
+			if item.Title = requestTitle(e.Content); item.Title != "" {
+				item.TitleSource = "request"
+			}
 		}
 	}
 	if e.WorkingDirectory != "" {
@@ -258,7 +267,12 @@ func (s *Store) Apply(e observe.Event) {
 			key += ":" + e.NativeType
 		}
 		if _, ok := s.diagnostics[key]; !ok && len(s.diagnostics) >= 32 {
+			// Keep overflow in its category so expected unrecognized types
+			// never inflate the problem count.
 			key = "other"
+			if e.Kind == "record.unsupported" {
+				key = "record.unsupported:other"
+			}
 		}
 		s.diagnostics[key]++
 		item.Diagnostics++
