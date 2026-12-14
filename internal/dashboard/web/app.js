@@ -1,4 +1,4 @@
-import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, parentFollowupTarget} from './helpers.mjs';
+import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, parentFollowupTarget, titleSourceLabel, splitDiagnostics} from './helpers.mjs';
 import {createTour} from './tour.mjs';
 import {groupConversations, visibleConversations, conversationActivity, shortID} from './conversations.mjs';
 import {createOutline} from './outline.mjs';
@@ -40,7 +40,7 @@ function notice(text, channel = 'action') {
 }
 function session() { return detailedSession?.id === selected ? detailedSession : snapshot.sessions.find(s => s.id === selected); }
 function number(n) { return n == null ? 'Unavailable' : new Intl.NumberFormat().format(n); }
-function agentName(s) { return s.context?.agent_path?.split('/').filter(Boolean).pop() || s.context?.name || s.context?.agent_id || (s.context?.parent_thread_id ? (s.session_id ? `${s.session_id.slice(0, 8)}…${s.session_id.slice(-4)}` : 'Child agent') : 'Main agent'); }
+function agentName(s) { return s.context?.agent_path?.split('/').filter(Boolean).pop() || s.context?.name || s.context?.agent_id || (s.context?.parent_thread_id ? `${s.context?.subagent_kind ? `${s.context.subagent_kind} · ` : ''}${s.session_id ? `${s.session_id.slice(0, 8)}…${s.session_id.slice(-4)}` : 'Child agent'}` : 'Main agent'); }
 function navigateAgent(id) { provider = 'all'; $('window').value = 'all'; $('search').value = ''; selectSession(id); }
 
 function renderFamily() {
@@ -85,7 +85,7 @@ function renderMetrics(pane) {
   for (const [label, value] of [['Unknown tool outcomes', m.unknown_outcomes], ['Compaction boundaries', m.compactions], ['Hook failures', m.hook_errors], ['API errors', m.api_errors], ['Reported API duration (ms)', m.reported_stats?.api_duration_ms], ['Reported API duration excluding retries (ms)', m.reported_stats?.api_without_retries_ms], ['Reported tool duration (ms)', m.reported_stats?.tool_duration_ms]]) pane.append(metricRow(label, number(value)));
   pane.append(element('p', 'muted', 'API durations are provider-reported cumulative totals. Their difference is not evidence of a specific retry cause.'));
   pane.append(metricRow('Inherited context records omitted', number(m.inherited_records)));
-  for (const [label, value] of [['Agent path', s.context?.agent_path], ['Agent nickname', s.context?.name], ['Agent role', s.context?.role], ['Native agent ID', s.context?.agent_id]]) if (value) pane.append(metricRow(label,value));
+  for (const [label, value] of [['Agent path', s.context?.agent_path], ['Agent nickname', s.context?.name], ['Agent role', s.context?.role], ['Subagent type', s.context?.subagent_kind], ['Native agent ID', s.context?.agent_id]]) if (value) pane.append(metricRow(label,value));
   if (s.context?.forked_from_id) {
     const target = resolveTarget(snapshot.sessions, s, s.context.forked_from_id);
     const row = metricRow('Forked from', s.context.forked_from_id);
@@ -184,7 +184,7 @@ function renderList() {
     row.setAttribute('aria-pressed', String(ownsSelection(s)));
     const top = element('div', 'row-top');
     const title = element('span', 'row-title', grouped ? s.title : source.title || `${source.context?.parent_thread_id ? 'Child source' : 'Source'} ${shortID(source.session_id || source.id)}`);
-    title.title = (grouped ? s.title_from_request : !!source.title) ? 'Excerpt from the first recorded user request' : 'No request title available';
+    title.title = titleSourceLabel(grouped ? s.title_source : (source.title ? (source.title_source || 'request') : ''));
     top.append(element('span', `provider-icon ${s.agent}`, s.agent === 'codex' ? '›_' : '✳'), title, element('time', 'row-time', age(s.last_activity)));
     const bottom = element('div', 'row-bottom');
     const activity = activityFor(s);
@@ -516,13 +516,18 @@ async function loadLive() {
 }
 
 function renderDiagnostics() {
-  const total = Object.values(snapshot.diagnostics).reduce((a,b) => a+b, 0);
-  $('diagnostic-count').textContent = total;
+  const {problems, unrecognized, problemTotal, unrecognizedTotal} = splitDiagnostics(snapshot.diagnostics);
+  $('diagnostic-count').textContent = problemTotal;
+  $('diagnostics-button').title = `${problemTotal} problems · ${unrecognizedTotal} unrecognized records (expected as formats change)`;
   if (!$('diagnostics').open) return;
   const body = $('diagnostic-body'); body.replaceChildren();
   for (const root of snapshot.roots) { const row = element('div', 'diagnostic-root'); row.append(element('strong', '', `${root.agent} · ${root.status}`), document.createTextNode(root.path), element('p', '', root.detail || 'Initial source scan in progress.')); body.append(row); }
-  for (const [key, count] of Object.entries(snapshot.diagnostics)) { const row = element('div', 'diagnostic-row'); row.append(element('span', '', key), element('strong', '', count)); body.append(row); }
-  if (!total) body.append(element('p', '', 'No diagnostic records so far.'));
+  const section = (heading, note, rows) => {
+    body.append(element('h3', 'diagnostic-heading', heading), element('p', 'muted', note));
+    for (const [key, count] of rows) { const row = element('div', 'diagnostic-row'); row.append(element('span', '', key), element('strong', '', count)); body.append(row); }
+  };
+  section(`Problems · ${problemTotal}`, problemTotal ? 'Invalid or oversized records, unavailable or rewritten sources, and limits. These can hide evidence.' : 'No invalid records, source problems or limits so far.', problems);
+  if (unrecognizedTotal) section(`Unrecognized record types · ${unrecognizedTotal}`, 'Record types this adapter version does not interpret. Expected as agent formats change; they are omitted from the conversation view, not errors.', unrecognized);
 }
 
 document.querySelector('.sidebar').addEventListener('click', event => { const button = event.target.closest('[data-provider]'); if (!button) return; provider = button.dataset.provider; renderList(); });

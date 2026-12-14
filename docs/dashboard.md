@@ -63,6 +63,10 @@ Each displayed message/tool includes expandable provenance: native type, source 
 
 Metrics are per source generation, not exact cross-agent accounting. Forked/inherited/replayed records can include prior work. There is no summed multi-agent token bill, exact active-context reconstruction, automatic quality score, or semantic deduplication across sources. Indexing and record omissions are visible in status and diagnostics.
 
+**View diagnostics** counts problems: invalid or oversized records, unavailable, replaced or rewritten sources, and limits. These can hide evidence. The dialog lists unrecognized record types separately. They are record types this adapter version does not interpret, which is expected as agent formats change, so they are counted but not reported as errors.
+
+Conversation titles use, in order: the session name set in Claude Code (`custom-title`), the title Claude Code generated (`ai-title`), then an excerpt of the first recorded user request. Hover a title to see its source. Codex subagents that were not created by `spawn_agent`, such as `guardian`, are labelled with that recorded type.
+
 ## Bounds and recovery
 
 - Directory traversal retains at most 10,000 source paths per root, with other limits described in the [directory guide](directory-observation.md). The dashboard caps its registry at 20,000 sources.
@@ -76,7 +80,7 @@ Metrics are per source generation, not exact cross-agent accounting. Forked/inhe
 
 ## Local access and content
 
-The server is read-only and loopback-only. API requests require the per-launch token from the printed URL; the browser removes it from the address bar and stores it in session storage. A new server process creates a new token. Open the new printed URL after restarting. Host/Origin checks, no CORS, and a restrictive content policy isolate the local API from unrelated websites. These are local-process protections, not multi-user authentication.
+The server is read-only and loopback-only. API requests require the per-launch token from the printed URL; the browser removes it from the address bar and stores it in session storage. A new server process creates a new token. Open the new printed URL after restarting. Host/Origin checks (the printed address, or `localhost` on the same port), no CORS, and a restrictive content policy isolate the local API from unrelated websites. These are local-process protections, not multi-user authentication.
 
 No source content is uploaded, no external assets load, and no agent files are modified. Metadata can include private paths and identifiers. `--include-content` is explicit opt-in, not automatic redaction. Closing a browser tab does not stop the observer; Ctrl-C in its terminal does. Neither action terminates, resumes, sends messages to, or otherwise controls agents.
 

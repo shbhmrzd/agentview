@@ -29,6 +29,7 @@ type Event struct {
 	Communication     *Communication `json:"communication,omitempty"`
 	Stats             *ReportedStats `json:"reported_stats,omitempty"`
 	SessionTitle      string         `json:"session_title,omitempty"`
+	TitleSource       string         `json:"session_title_source,omitempty"`
 	AgentContext      AgentContext   `json:"agent_context,omitempty"`
 	Usage             *TokenUsage    `json:"usage,omitempty"`
 	UsageBasis        string         `json:"usage_basis,omitempty"`

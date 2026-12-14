@@ -53,6 +53,8 @@ func coordination(name, arguments string) *Coordination {
 
 // AgentContext contains recorded configuration and relationship identifiers,
 // never prompts, hidden reasoning, credentials, or inferred process state.
+// SubagentKind is a native label for subagents not created by spawn_agent,
+// such as Codex source {"subagent":{"other":"guardian"}}.
 type AgentContext struct {
 	HistoryStartOrdinal *uint64 `json:"history_start_ordinal,omitempty"`
 	Model               string  `json:"model,omitempty"`
@@ -61,6 +63,7 @@ type AgentContext struct {
 	Role                string  `json:"role,omitempty"`
 	AgentID             string  `json:"agent_id,omitempty"`
 	AgentPath           string  `json:"agent_path,omitempty"`
+	SubagentKind        string  `json:"subagent_kind,omitempty"`
 	ParentThreadID      string  `json:"parent_thread_id,omitempty"`
 	ForkedFromID        string  `json:"forked_from_id,omitempty"`
 	ContextWindow       *int64  `json:"context_window,omitempty"`

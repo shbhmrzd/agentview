@@ -58,19 +58,32 @@ func (n *claudeDecoder) Decode(r Record, base Event) []Event {
 			return []Event{ignored(base)}
 		}
 		return []Event{unsupported(base)}
-	case "custom-title":
-		var row struct {
+	case "custom-title", "ai-title":
+		// custom-title is the user's name for the session; ai-title is the
+		// title Claude Code generated. Keep the source so a generated title
+		// never replaces a user-chosen one.
+		var titleRow struct {
 			CustomTitle string `json:"customTitle"`
+			AITitle     string `json:"aiTitle"`
 		}
-		if json.Unmarshal(r.Data, &row) != nil {
+		if json.Unmarshal(r.Data, &titleRow) != nil {
 			return []Event{invalid(base)}
 		}
-		base.Kind = "session.title"
-		if n.includeContent {
-			base.SessionTitle = row.CustomTitle
+		title, source := titleRow.CustomTitle, "custom"
+		if row.Type == "ai-title" {
+			title, source = titleRow.AITitle, "ai"
 		}
-		n.content(&base, row.CustomTitle)
+		base.Kind = "session.title"
+		base.TitleSource = source
+		if n.includeContent {
+			base.SessionTitle = title
+		}
+		n.content(&base, title)
 		return []Event{base}
+	case "agent-name":
+		// Claude Code writes agent-name beside custom-title with the same
+		// value; the custom-title record already carries the session name.
+		return []Event{ignored(base)}
 	case "cost-state":
 		var row struct {
 			CostUSD             *float64 `json:"totalCostUSD"`
