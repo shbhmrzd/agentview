@@ -89,7 +89,10 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	format := flags.String("format", "auto", "output: auto (text in terminals, JSONL in pipes), text, or jsonl")
 	content := flags.Bool("include-content", false, "include user-facing messages and tool payloads; reasoning remains omitted")
 	scope := flags.String("scope", "local", "session identity namespace for this host/account/source environment")
-	maxRecord := flags.Int("max-record-bytes", observe.DefaultMaxRecordBytes, "maximum complete JSONL record size")
+	maxRecord := flags.Int("max-record-bytes", observe.DefaultMaxRecordBytes, "maximum complete JSONL record or snapshot size")
+	snapshotWindow := flags.String("snapshot-window", "", "opt-in snapshot selection: first or recent (private parts excluded)")
+	snapshotLimit := flags.Int("snapshot-limit", 0, "snapshot window size: 1-254 parts (default 254, or cursor's size)")
+	snapshotCursor := flags.String("snapshot-cursor", "", "inspect a page from the same snapshot revision; mutually exclusive with --snapshot-window")
 	poll := flags.Duration("poll", time.Second, "follow polling interval, minimum 100ms")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -99,6 +102,17 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	}
 	if flags.NArg() != 0 {
 		fmt.Fprintln(errOut, "unexpected positional arguments")
+		return 2
+	}
+	var selection *observe.SnapshotWindow
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "snapshot-window", "snapshot-limit", "snapshot-cursor":
+			selection = &observe.SnapshotWindow{Mode: *snapshotWindow, Limit: *snapshotLimit, Cursor: *snapshotCursor}
+		}
+	})
+	if selection != nil && (*dir != "" || *snapshotCursor != "" && mode != "inspect") {
+		fmt.Fprintln(errOut, "snapshot windows require --file; snapshot cursors require inspect")
 		return 2
 	}
 	if *poll < 100*time.Millisecond {
@@ -140,11 +154,12 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "--history is only supported with --dir; file following includes existing history")
 		return 2
 	}
-	norm, err := observe.NewNormalizerWithOptions(*agent, observe.NormalizerOptions{IncludeContent: *content, Scope: *scope})
+	norm, err := observe.NewNormalizerWithOptions(*agent, observe.NormalizerOptions{IncludeContent: *content, Scope: *scope, SnapshotWindow: selection})
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 2
 	}
+	defer norm.Close()
 	info, _ := observe.LookupAdapter(*agent)
 	reader, err := observe.NewSourceReader(info, *path, *maxRecord)
 	if err != nil {
@@ -155,8 +170,12 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		reader.Freeze()
 	}
 	output := newEventOutput(out, selectedFormat, mode, "all")
+	cursorRejected := false
 	emit := func(r observe.Record) error {
 		for _, event := range norm.Normalize(r, time.Now()) {
+			if *snapshotCursor != "" && event.Kind != "snapshot.updated" && event.Source.ItemIndex == nil {
+				cursorRejected = true
+			}
 			if err := output.write(event); err != nil {
 				return err
 			}
@@ -175,6 +194,10 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 				fmt.Fprintln(errOut, "cannot write output")
 				return 1
 			}
+		}
+		if cursorRejected {
+			fmt.Fprintln(errOut, "snapshot page unavailable; inspect a new snapshot window")
+			return 1
 		}
 		if readErr != nil {
 			if !started || mode == "inspect" {

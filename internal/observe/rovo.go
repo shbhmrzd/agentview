@@ -6,7 +6,10 @@ import (
 	"errors"
 )
 
-type rovoDecoder struct{ decoderState }
+type rovoDecoder struct {
+	decoderState
+	window *SnapshotWindow
+}
 
 // Native session_context.json wraps Pydantic AI request/response messages.
 // It is a current snapshot, not an immutable stream of execution events.
@@ -95,19 +98,44 @@ func (n *rovoDecoder) Decode(r Record, base Event) []Event {
 	n.sessionID, base.SessionID = snapshot.ID, snapshot.ID
 	base.NativeType, base.Kind = "session_context", "snapshot.updated"
 	base.Detail = "Replace the prior snapshot projection with this revision. Its contents are history, not newly executed actions."
+	start, end := 0, 0
+	if n.window != nil {
+		coverage, first, last, diagnostic := rovoWindow(snapshot, base, n.window)
+		if diagnostic != "" {
+			base.Kind, base.Detail = diagnostic, diagnosticDetail(diagnostic)
+			return []Event{base}
+		}
+		base.SnapshotCoverage, start, end = coverage, first, last
+		base.Detail = "Replace the selected snapshot window; this is history, not new execution. Request/result pairing is limited to this window."
+	}
 	out := []Event{base}
-	index := 0
+	index, eligible := 0, 0
 	for _, message := range snapshot.Messages {
 		for _, part := range message.Parts {
+			item := index
+			index++
+			if n.window != nil {
+				if privateRovoPart(part) {
+					continue
+				}
+				position := eligible
+				eligible++
+				if position < start || position >= end {
+					continue
+				}
+				if position == start {
+					base.SnapshotCoverage.StartIndex = item
+				}
+				base.SnapshotCoverage.EndIndex = item + 1
+			}
 			e := base
 			e.Detail = ""
-			if len(out) >= 255 {
+			e.SnapshotCoverage = nil
+			if n.window == nil && len(out) >= 255 {
 				e.Kind = "record.excess_blocks"
 				e.Detail = "Only the first 254 snapshot parts are projected; remaining parts omitted."
 				return append(out, e)
 			}
-			item := index
-			index++
 			e.Source.ItemIndex = &item
 			e.NativeType = message.Kind + ":" + part.Kind
 			setTimestamp(&e, message.Timestamp)

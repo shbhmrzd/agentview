@@ -52,6 +52,20 @@ func (w *eventOutput) write(e observe.Event) error {
 		return w.encoder.Encode(e)
 	}
 	switch e.Kind {
+	case "snapshot.updated":
+		if c := e.SnapshotCoverage; c != nil {
+			if err := w.line("Snapshot window: %d parts, indices [%d,%d); %d earlier and %d later parts omitted; %d private parts excluded. Revision %s. Pairing is limited to this window.", c.ReturnedParts, c.StartIndex, c.EndIndex, c.OmittedBefore, c.OmittedAfter, c.ExcludedPrivateParts, e.Source.Revision); err != nil {
+				return err
+			}
+			for _, page := range []struct{ label, cursor string }{{"Previous", c.PreviousCursor}, {"Next", c.NextCursor}} {
+				if page.cursor != "" {
+					if err := w.line("%s page (inspect): --snapshot-cursor %s", page.label, page.cursor); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}
 	case "source.discovered":
 		if !w.scanned {
 			w.pending[e.Source.Path] = true
