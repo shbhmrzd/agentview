@@ -17,12 +17,13 @@ import (
 func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(errOut)
-	agent := flags.String("agent", "all", "agents: all, claude, or codex")
-	dir := flags.String("dir", "", "custom session root (requires --agent claude or codex)")
+	agent := flags.String("agent", "all", "agents: all (claude/codex), claude, codex, or opt-in rovo")
+	dir := flags.String("dir", "", "custom session root (requires a single --agent)")
+	includeRovo := flags.Bool("include-rovo", false, "opt into Rovo's default root alongside --agent all")
 	listen := flags.String("listen", "127.0.0.1:7433", "loopback IP and port for the dashboard")
 	content := flags.Bool("include-content", false, "show message text and expandable tool payloads; reasoning is omitted")
 	poll := flags.Duration("poll", time.Second, "directory polling interval, minimum 100ms")
-	maxRecord := flags.Int("max-record-bytes", observe.DefaultMaxRecordBytes, "maximum complete JSONL record size")
+	maxRecord := flags.Int("max-record-bytes", observe.DefaultMaxRecordBytes, "maximum complete JSONL record or snapshot size")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -33,12 +34,16 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "unexpected positional arguments")
 		return 2
 	}
-	if *agent != "all" && *agent != "claude" && *agent != "codex" {
-		fmt.Fprintln(errOut, "serve supports all, claude, or codex")
+	if *agent != "all" && *agent != "claude" && *agent != "codex" && *agent != "rovo" {
+		fmt.Fprintln(errOut, "serve supports all, claude, codex, or rovo")
 		return 2
 	}
 	if *dir != "" && *agent == "all" {
-		fmt.Fprintln(errOut, "--dir requires --agent claude or codex")
+		fmt.Fprintln(errOut, "--dir requires --agent claude, codex, or rovo")
+		return 2
+	}
+	if *includeRovo && *agent != "all" {
+		fmt.Fprintln(errOut, "--include-rovo requires --agent all; use --agent rovo for Rovo alone")
 		return 2
 	}
 	if *poll < 100*time.Millisecond || *maxRecord < 1 || *maxRecord > observe.MaxRecordBytes {
@@ -50,16 +55,29 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}
+	roots := serveRoots(home, *agent, *dir, *includeRovo)
+	if err := dashboard.Serve(ctx, *listen, dashboard.Options{Roots: roots, IncludeContent: *content, Poll: *poll, MaxRecordBytes: *maxRecord}, out); err != nil {
+		fmt.Fprintf(errOut, "dashboard: %q\n", err.Error())
+		return 1
+	}
+	return 0
+}
+
+// all intentionally keeps the established default providers; Rovo is opt-in.
+func serveRoots(home, agent, dir string, includeRovo bool) []dashboard.Root {
 	var roots []dashboard.Root
-	for _, provider := range []string{"codex", "claude"} {
-		if *agent != "all" && *agent != provider {
+	for _, provider := range []string{"codex", "claude", "rovo"} {
+		if agent != "all" && agent != provider || provider == "rovo" && agent == "all" && !includeRovo {
 			continue
 		}
-		path := *dir
+		path := dir
 		if path == "" {
 			base, child := os.Getenv("CODEX_HOME"), "sessions"
 			if provider == "claude" {
 				base, child = os.Getenv("CLAUDE_CONFIG_DIR"), "projects"
+			}
+			if provider == "rovo" {
+				base, child = filepath.Join(home, ".rovodev"), "sessions"
 			}
 			if base == "" {
 				base = filepath.Join(home, "."+provider)
@@ -68,9 +86,5 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 		}
 		roots = append(roots, dashboard.Root{Agent: provider, Path: path})
 	}
-	if err := dashboard.Serve(ctx, *listen, dashboard.Options{Roots: roots, IncludeContent: *content, Poll: *poll, MaxRecordBytes: *maxRecord}, out); err != nil {
-		fmt.Fprintf(errOut, "dashboard: %q\n", err.Error())
-		return 1
-	}
-	return 0
+	return roots
 }

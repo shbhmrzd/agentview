@@ -29,6 +29,9 @@ type DirectoryOptions struct {
 
 type directorySource struct {
 	reader                          *Reader
+	snapshot                        *SnapshotReader
+	metadataInfo                    os.FileInfo
+	metadataDirty, metadataSeen     bool
 	normalizer                      *Normalizer
 	info                            os.FileInfo
 	boundary                        int64
@@ -54,8 +57,21 @@ type Directory struct {
 }
 
 func NewDirectory(options DirectoryOptions) (*Directory, error) {
-	if options.Agent != "claude" && options.Agent != "codex" {
-		return nil, fmt.Errorf("directory observation currently supports claude and codex")
+	if options.Agent != "claude" && options.Agent != "codex" && options.Agent != "rovo" {
+		return nil, fmt.Errorf("directory observation supports claude, codex, and opt-in rovo")
+	}
+	if options.Agent == "rovo" {
+		if options.Normalizer.SnapshotWindow == nil {
+			options.Normalizer.SnapshotWindow = &SnapshotWindow{Mode: "recent", Limit: MaxSnapshotParts}
+		}
+		if options.Normalizer.SnapshotWindow.Cursor != "" {
+			return nil, fmt.Errorf("snapshot cursors require an individual source inspection")
+		}
+		window, err := normalizeSnapshotWindow(options.Normalizer.SnapshotWindow)
+		if err != nil {
+			return nil, err
+		}
+		options.Normalizer.SnapshotWindow = window
 	}
 	if options.Root == "" {
 		return nil, fmt.Errorf("an explicit directory is required")
@@ -82,6 +98,16 @@ func NewDirectory(options DirectoryOptions) (*Directory, error) {
 // Run validates the root, inventories it once, then reconciles it every poll.
 // Inspect freezes each source at discovery and never extends its initial set.
 func (d *Directory) Run(ctx context.Context, poll time.Duration, emit func(Event) error) error {
+	return d.run(ctx, poll, emit, nil)
+}
+
+// RunBatches delivers each accepted replacement projection as one batch.
+// Consumers can publish snapshots atomically without accumulating a stream.
+func (d *Directory) RunBatches(ctx context.Context, poll time.Duration, emit func([]Event) error) error {
+	return d.run(ctx, poll, func(e Event) error { return emit([]Event{e}) }, emit)
+}
+
+func (d *Directory) run(ctx context.Context, poll time.Duration, emit func(Event) error, batchEmit func([]Event) error) error {
 	defer func() {
 		for _, source := range d.sources {
 			source.normalizer.Close()
@@ -121,7 +147,7 @@ func (d *Directory) Run(ctx context.Context, poll time.Duration, emit func(Event
 			}
 			nextScan = time.Now().Add(poll)
 		}
-		more, err := d.readRound(ctx, emit)
+		more, err := d.readRound(ctx, emit, batchEmit)
 		if err != nil {
 			return err
 		}
@@ -145,6 +171,9 @@ func (d *Directory) Run(ctx context.Context, poll time.Duration, emit func(Event
 }
 
 func (d *Directory) candidate(name string) bool {
+	if d.options.Agent == "rovo" {
+		return name == "session_context.json"
+	}
 	if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".jsonl") {
 		return false
 	}
@@ -242,6 +271,9 @@ func (d *Directory) scan(ctx context.Context, initial bool, emit func(Event) err
 					s.seen = d.scanID
 					s.dirty = s.dirty || s.failed || !os.SameFile(s.info, info) || s.info.Size() != info.Size() || !s.info.ModTime().Equal(info.ModTime())
 					s.info = info
+					if s.snapshot != nil {
+						d.markRovoMetadata(s)
+					}
 					continue
 				}
 				if len(d.sources) >= d.maxSources {
@@ -297,6 +329,9 @@ func (d *Directory) scan(ctx context.Context, initial bool, emit func(Event) err
 }
 
 func (d *Directory) add(path string, info fs.FileInfo, initial bool) (*directorySource, error) {
+	if d.options.Agent == "rovo" {
+		return d.addSnapshot(path, info, initial)
+	}
 	// One batch can span a maximum-sized record even when partial tails rewind.
 	r, err := NewReader(path, d.options.MaxRecordBytes, max(DefaultBatchBytes, d.options.MaxRecordBytes+1))
 	if err != nil {
@@ -321,13 +356,23 @@ func (d *Directory) add(path string, info fs.FileInfo, initial bool) (*directory
 	return s, nil
 }
 
-func (d *Directory) readRound(ctx context.Context, emit func(Event) error) (bool, error) {
+func (d *Directory) readRound(ctx context.Context, emit func(Event) error, batchEmit ...func([]Event) error) (bool, error) {
 	more := false
 	for _, s := range d.order {
 		if ctx.Err() != nil {
 			return false, nil
 		}
-		if s.done || (!s.dirty && !s.more) {
+		if s.done || (!s.dirty && !s.more && !s.metadataDirty) {
+			continue
+		}
+		if s.snapshot != nil {
+			var batch func([]Event) error
+			if len(batchEmit) > 0 {
+				batch = batchEmit[0]
+			}
+			if err := d.readSnapshot(s, emit, batch); err != nil {
+				return false, err
+			}
 			continue
 		}
 		s.dirty, s.more = false, false
@@ -415,7 +460,13 @@ func (d *Directory) readRound(ctx context.Context, emit func(Event) error) (bool
 }
 
 func (d *Directory) sourceNotice(s *directorySource, kind, detail string, emit func(Event) error) error {
-	for _, event := range s.normalizer.Normalize(Record{Source: s.reader.Location(), Diagnostic: kind}, time.Now()) {
+	source := Source{}
+	if s.snapshot != nil {
+		source = s.snapshot.Location()
+	} else {
+		source = s.reader.Location()
+	}
+	for _, event := range s.normalizer.Normalize(Record{Source: source, Diagnostic: kind}, time.Now()) {
 		event.Detail = detail
 		event.SourceModifiedAt = s.info.ModTime().UTC().Format(time.RFC3339Nano)
 		if err := emit(event); err != nil {

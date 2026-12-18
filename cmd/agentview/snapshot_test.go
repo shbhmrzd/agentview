@@ -74,7 +74,7 @@ func TestSnapshotCLIWindowsCursorsAndByteLimit(t *testing.T) {
 func TestSnapshotCLIRejectsInapplicableFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{"inspect", "--agent", "claude", "--file", "unused", "--snapshot-window", "recent"},
-		{"inspect", "--agent", "rovo", "--dir", "unused", "--snapshot-window", "recent"},
+		{"inspect", "--agent", "claude", "--dir", "unused", "--snapshot-window", "recent"},
 		{"follow", "--agent", "rovo", "--file", "unused", "--snapshot-cursor", "cursor"},
 		{"inspect", "--agent", "rovo", "--file", "unused", "--snapshot-limit", "2"},
 		{"inspect", "--agent", "rovo", "--file", "unused", "--snapshot-window", "recent", "--snapshot-limit", "255"},

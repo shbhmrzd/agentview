@@ -10,6 +10,7 @@ import (
 )
 
 type Event struct {
+	Metadata         *SourceMetadata   `json:"source_metadata,omitempty"`
 	SnapshotCoverage *SnapshotCoverage `json:"snapshot_coverage,omitempty"`
 	// OutlineAnchor identifies a recorded block across content-enabled history reads.
 	// Request anchors also bind failed results to their paired request when available.

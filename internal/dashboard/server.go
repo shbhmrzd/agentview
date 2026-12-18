@@ -55,8 +55,8 @@ func NewServer(options Options, authority string) (*Server, error) {
 	}
 	for i := range options.Roots {
 		root := &options.Roots[i]
-		if root.Agent != "claude" && root.Agent != "codex" {
-			return nil, fmt.Errorf("dashboard supports claude and codex")
+		if root.Agent != "claude" && root.Agent != "codex" && root.Agent != "rovo" {
+			return nil, fmt.Errorf("dashboard supports claude, codex, and opt-in rovo")
 		}
 		canonical, err := filepath.EvalSymlinks(root.Path)
 		if err == nil {
@@ -113,9 +113,13 @@ func (s *Server) Watch(ctx context.Context) {
 			defer wg.Done()
 			root.Status = "indexing"
 			s.Store.SetRoot(root)
-			directory, err := observe.NewDirectory(observe.DirectoryOptions{Agent: root.Agent, Root: root.Path, History: "all", Normalizer: observe.NormalizerOptions{IncludeContent: s.options.IncludeContent, EvidenceBudget: s.evidenceBudget}, MaxRecordBytes: s.options.MaxRecordBytes})
+			normalizer := observe.NormalizerOptions{IncludeContent: s.options.IncludeContent, EvidenceBudget: s.evidenceBudget}
+			if root.Agent == "rovo" {
+				normalizer.SnapshotWindow = &observe.SnapshotWindow{Mode: "recent", Limit: maxSessionEvents}
+			}
+			directory, err := observe.NewDirectory(observe.DirectoryOptions{Agent: root.Agent, Root: root.Path, History: "all", Normalizer: normalizer, MaxRecordBytes: s.options.MaxRecordBytes})
 			if err == nil {
-				err = directory.Run(ctx, s.options.Poll, func(e observe.Event) error { s.Store.Apply(e); return ctx.Err() })
+				err = directory.RunBatches(ctx, s.options.Poll, func(events []observe.Event) error { s.Store.ApplyBatch(events); return ctx.Err() })
 			}
 			if err != nil && ctx.Err() == nil {
 				root.Status, root.Detail = "unavailable", err.Error()

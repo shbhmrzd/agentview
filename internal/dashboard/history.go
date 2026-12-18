@@ -137,16 +137,18 @@ func (q historyQuery) matches(e observe.Event) bool {
 }
 
 type historyPage struct {
-	Events      []Entry        `json:"events"`
-	Diagnostics map[string]int `json:"diagnostic_counts"`
-	ReadAt      string         `json:"read_at"`
-	Next        string         `json:"next_cursor,omitempty"`
-	Page        int            `json:"page"`
-	Source      observe.Source `json:"source"`
-	Coverage    string         `json:"coverage"`
-	Query       historyQuery   `json:"query"`
-	Searching   bool           `json:"searching"`
-	Scanned     int            `json:"scanned"`
+	SnapshotCoverage *observe.SnapshotCoverage `json:"snapshot_coverage,omitempty"`
+	Previous         string                    `json:"previous_cursor,omitempty"`
+	Events           []Entry                   `json:"events"`
+	Diagnostics      map[string]int            `json:"diagnostic_counts"`
+	ReadAt           string                    `json:"read_at"`
+	Next             string                    `json:"next_cursor,omitempty"`
+	Page             int                       `json:"page"`
+	Source           observe.Source            `json:"source"`
+	Coverage         string                    `json:"coverage"`
+	Query            historyQuery              `json:"query"`
+	Searching        bool                      `json:"searching"`
+	Scanned          int                       `json:"scanned"`
 }
 
 type apiError struct {
@@ -180,6 +182,10 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	if session.CaptureMode == "snapshot_observation" {
+		s.snapshotHistory(ctx, w, r, session)
+		return
+	}
 	key, pageText, _ := strings.Cut(r.URL.Query().Get("cursor"), ".")
 	page := 1
 	if key != "" {

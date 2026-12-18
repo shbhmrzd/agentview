@@ -1,10 +1,10 @@
 # Provider adapter contract
 
-Implemented 13 November 2026. Adapters are compiled-in Go implementations. There is no public plugin ABI, remote protocol, or process-control API. Recursive directory discovery is available for Claude and Codex; the other adapters currently require explicit files.
+Implemented 13 November 2026. Adapters are compiled-in Go implementations. There is no public plugin ABI, remote protocol, or process-control API. Recursive directory discovery is available for Claude, Codex, and opt-in Rovo; Copilot currently requires an explicit file.
 
 ## Boundaries
 
-`internal/observe/adapters.go` registers each descriptor, decoder factory, and optional snapshot validator. `agentview adapters` prints the registry's capabilities. Adding a provider does not require provider-specific CLI branches.
+`internal/observe/adapters.go` registers each descriptor, decoder factory, and optional snapshot validator. `agentview adapters` prints the registry's capabilities. File inspection uses the registry. Directory/dashboard support additionally needs a discovery rule, root selection, and acquisition-specific presentation.
 
 Acquisition and interpretation are separate:
 

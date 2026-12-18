@@ -2,7 +2,7 @@
 
 A local browser for investigating coding-agent sessions: inspect tool failures, follow delegated work, and trace each observation back to its source. Attach to existing Claude Code and Codex transcripts, including sessions that started before AgentView. No agent-side SDK or instrumentation is required for the supported file formats.
 
-**Status: local browser preview.** Browse Claude Code and Codex sessions, navigate recorded agent relationships, inspect history or live activity, and examine available token and tool metrics. CLI inspection also supports experimental Copilot and Rovo adapters. There is no durable history or agent-control API.
+**Status: local browser preview.** Browse Claude Code and Codex sessions, navigate recorded agent relationships, inspect history or live activity, and examine available token and tool metrics. Opt-in Rovo discovery adds saved snapshot browsing; CLI inspection also supports experimental Copilot sources. There is no durable history or agent-control API.
 
 AgentView is useful when a long transcript makes it hard to connect a command to its result, a child agent's work, or the parent's next reply. It suits developers debugging their own agent-assisted work and maintainers investigating supported transcript formats. Everything runs locally; AgentView reads files and leaves the agent processes independent.
 
@@ -57,6 +57,25 @@ Use `--agent codex` or `--agent claude` to select one provider. For a custom roo
 ```
 
 Without `--include-content`, the dashboard shows metadata only. Ctrl-C stops the local observer and leaves agents alone. File activity is not proof of a running process. Accuracy and billing cost stay unavailable without appropriate evidence. See the [dashboard guide](docs/dashboard.md) for metric semantics, privacy, limits, and coverage.
+
+## Observe Rovo sessions (experimental)
+
+```sh
+# Rovo only, using ~/.rovodev/sessions/:
+./bin/agentview serve --agent rovo --include-content
+
+# Add Rovo to the default Claude/Codex dashboard:
+./bin/agentview serve --include-rovo --include-content
+
+# Use your configured Rovo store instead:
+./bin/agentview serve --agent rovo --dir /absolute/path/to/sessions --include-content
+```
+
+Rovo discovery is explicitly opt-in. It finds existing and new `session_context.json` files under the selected root. **Latest snapshot** shows the most recent accepted saved window; **Snapshot changed** means the saved document changed, including pruning or replayed history. It does not establish new execution or process liveness. Invalid/incomplete saves keep the last accepted view and show a source warning.
+
+Use **History → Earlier page / Later page** for older records. Changed snapshots invalidate old page cursors; **Refresh** starts a fresh read. Expand a tool result and **Matched input payload** to inspect the paired request, returned content and native outcome. Pairing and filters cover the displayed window only. Agent trees, whole-session search, and the conversation outline are unavailable for Rovo until supported evidence exists; fork metadata never implies spawned children.
+
+The dashboard selects the latest 120 non-private parts, with omitted counts and revision/part provenance. Each read validates the entire snapshot (default 1 MiB, configurable up to 16 MiB with `--max-record-bytes`); displayed payloads are capped at 8 KiB. Titles from adjacent `metadata.json` require `--include-content` and are observed separately. See the [Rovo dashboard contract](docs/dashboard.md#rovo-saved-snapshots) for metadata, export and cache limits.
 
 ## Walk through a failed test
 
@@ -125,7 +144,7 @@ Add `--include-content` only when you want user-facing transcript text and tool 
 
 Leave the observer running and continue an existing session or start another in the selected directory. New nested directories and files are discovered automatically. `--history none` is the directory-follow default: existing messages are read to initialize decoder context but are not displayed. Records completed after each file's startup boundary are displayed. Newly discovered files are read from the beginning, including records written before their first discovery. This is discovery of persisted sources, not proof that a native process is running.
 
-Use `--history all` to include existing messages and continue following. Use `inspect --agent codex --dir PATH` to reprocess a fixed discovered set once and exit. `--file` and `--dir` are mutually exclusive; directory mode currently supports Claude and Codex only.
+Use `--history all` to include existing messages and continue following. Use `inspect --agent codex --dir PATH` to reprocess a fixed discovered set once and exit. `--file` and `--dir` are mutually exclusive; directory mode supports Claude, Codex, and opt-in Rovo (snapshot behavior below).
 
 Text output summarizes initialization, hides intentionally ignored reasoning/duplicate records, and reports each unsupported native type once. Long content is truncated for terminal readability. Use `--format jsonl` for the full event stream and every diagnostic. Startup `source.ready` events mean the reader caught up, not that an agent is active. `record.oversized` means a record exceeded the configured byte limit; the source file is untouched.
 
@@ -139,7 +158,7 @@ With `--file`, `follow` reads existing history and then checks for appends every
 
 Rovo uses replacement snapshots rather than appended records. `follow --agent rovo` reads a bounded complete JSON document and emits a `snapshot.updated` boundary followed by its current contents. Replace the prior snapshot projection; do not append those contents as new execution. Every event carries `capture_mode: snapshot_observation` and a source revision; part positions are revision-local indices, not byte offsets or invented native message IDs. Identical bytes are suppressed even after inode replacement. Invalid JSON or unsupported known shapes retain the last accepted revision. A revision change may represent pruning or an empty history, not new activity.
 
-**The default Rovo projection remains the first 254 parts, including ignored system/thinking parts**, followed by an omission diagnostic if more exist. To reach the newest messages, opt into a bounded window:
+**Single-file CLI inspection/follow defaults to the first 254 parts, including ignored system/thinking parts**, followed by an omission diagnostic if more exist. To reach the newest messages, opt into a bounded window:
 
 ```sh
 ./bin/agentview inspect --agent rovo --file /path/to/session_context.json \

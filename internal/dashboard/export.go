@@ -26,6 +26,11 @@ func (r exportRedactor) alias(value string) string {
 }
 func (r exportRedactor) event(e observe.Event) map[string]any {
 	out := map[string]any{"type": "event", "provider": e.Agent, "kind": e.Kind, "time": e.OccurredAt, "time_status": e.TimeStatus, "id": r.alias(e.ID), "source": r.alias(e.Source.Path), "reader": r.alias(e.Source.ReaderID), "generation": e.Source.Generation, "offset": e.Source.Offset, "end_offset": e.Source.EndOffset, "call_id": r.alias(e.ToolCallID), "session_id": r.alias(e.SessionID), "turn_id": r.alias(e.TurnID), "content_omitted": true}
+	if e.Source.Kind == "snapshot" {
+		delete(out, "offset")
+		delete(out, "end_offset")
+		out["source_kind"], out["revision"], out["item_index"] = "snapshot", r.alias(e.Source.Revision), e.Source.ItemIndex
+	}
 	if e.Call != nil {
 		out["correlation"] = map[string]any{"status": e.Call.Status, "duration_ms": e.Call.DurationMS}
 		if e.Call.Request != nil {
@@ -84,6 +89,10 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, session Session)
 		defer func() { <-s.historySlots }()
 	default:
 		http.Error(w, "Reader busy; retry shortly", 429)
+		return
+	}
+	if session.CaptureMode == "snapshot_observation" {
+		s.snapshotExport(w, r, session)
 		return
 	}
 	var root string

@@ -61,6 +61,15 @@ type Entry struct {
 }
 
 type Session struct {
+	CaptureMode        string                    `json:"capture_mode,omitempty"`
+	SnapshotRevision   string                    `json:"snapshot_revision,omitempty"`
+	SnapshotUpdatedAt  string                    `json:"snapshot_updated_at,omitempty"`
+	SnapshotCoverage   *observe.SnapshotCoverage `json:"snapshot_coverage,omitempty"`
+	Metadata           *observe.SourceMetadata   `json:"source_metadata,omitempty"`
+	SourceDetail       string                    `json:"source_detail,omitempty"`
+	SnapshotCount      int                       `json:"snapshot_count,omitempty"`
+	SnapshotEvicted    int                       `json:"snapshot_evicted,omitempty"`
+	snapshotProblem    bool
 	DelegationsOmitted uint64               `json:"delegations_omitted,omitempty"`
 	Delegations        []Delegation         `json:"delegations,omitempty"`
 	ReaderID           string               `json:"reader_id,omitempty"`
@@ -163,6 +172,20 @@ func displayEvent(e observe.Event) (Entry, bool) {
 func (s *Store) Apply(e observe.Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.apply(e)
+}
+
+// ApplyBatch commits a replacement snapshot while holding the same lock for
+// its boundary and contents, so readers never observe half a projection.
+func (s *Store) ApplyBatch(events []observe.Event) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, event := range events {
+		s.apply(event)
+	}
+}
+
+func (s *Store) apply(e observe.Event) {
 	if strings.HasPrefix(e.Kind, "directory.") {
 		key := sourceID(e.Agent, e.Source.Path)
 		if e.Kind == "directory.ready" && s.roots[key].Status == "degraded" {
@@ -190,6 +213,21 @@ func (s *Store) Apply(e observe.Event) {
 		item = &Session{ID: id, Agent: e.Agent, Path: e.Source.Path, Project: filepath.Base(filepath.Dir(e.Source.Path)), Status: "indexing", Generation: e.Source.Generation}
 		s.sessions[id] = item
 	}
+	item.CaptureMode = e.CaptureMode
+	if e.Kind == "snapshot.updated" {
+		item.events = nil
+		item.Metrics = Metrics{}
+		item.overview = AgentOverview{}
+		item.LiveCount, item.SnapshotCount, item.SnapshotEvicted = 0, 0, 0
+		item.LastUpdateAt = ""
+		item.SnapshotRevision = e.Source.Revision
+		item.SnapshotCoverage = e.SnapshotCoverage
+		item.snapshotProblem = false
+		item.Status, item.SourceDetail = "watching", ""
+		if e.ObservationPhase == "snapshot_update" {
+			item.SnapshotUpdatedAt = e.ObservedAt
+		}
+	}
 	if e.Source.Generation > item.Generation {
 		item.Generation = e.Source.Generation
 		item.SessionID, item.Directory = "", ""
@@ -202,6 +240,20 @@ func (s *Store) Apply(e observe.Event) {
 		item.DelegationsOmitted = 0
 		item.overview = AgentOverview{}
 		item.LastUpdateAt = ""
+	}
+	if e.Metadata != nil {
+		metadata := *e.Metadata
+		if !s.content {
+			metadata.Title = ""
+		}
+		item.Metadata = &metadata
+		if metadata.Status == "available" && s.content {
+			if title := requestTitle(metadata.Title); title != "" {
+				item.Title, item.TitleSource = title, "metadata"
+			} else if item.TitleSource == "metadata" {
+				item.Title, item.TitleSource = "", ""
+			}
+		}
 	}
 	if e.SessionID != "" {
 		item.SessionID = e.SessionID
@@ -221,6 +273,9 @@ func (s *Store) Apply(e observe.Event) {
 		item.ParentEvidence = "Claude transcript directory layout"
 	}
 	duration := item.Metrics.apply(e)
+	if item.SnapshotCoverage != nil && (item.SnapshotCoverage.OmittedBefore > 0 || item.SnapshotCoverage.OmittedAfter > 0) {
+		item.Metrics.Partial = true
+	}
 	if s.content {
 		item.overview.apply(e)
 		// Precedence: the user's custom title, then the agent-generated title,
@@ -235,6 +290,9 @@ func (s *Store) Apply(e observe.Event) {
 		if item.Title == "" && e.Kind == "message.user" && e.ContentCaptured && !e.Inherited {
 			if item.Title = requestTitle(e.Content); item.Title != "" {
 				item.TitleSource = "request"
+				if e.CaptureMode == "snapshot_observation" {
+					item.TitleSource = "window_request"
+				}
 			}
 		}
 	}
@@ -243,7 +301,7 @@ func (s *Store) Apply(e observe.Event) {
 		item.Project = filepath.Base(e.WorkingDirectory)
 	}
 	when := e.SourceModifiedAt
-	if e.ObservationPhase == "update" || e.ObservationPhase == "discovered_history" || e.ObservationPhase == "replacement_history" {
+	if e.ObservationPhase == "update" || e.ObservationPhase == "discovered_history" || e.ObservationPhase == "replacement_history" || e.ObservationPhase == "snapshot_update" && e.Kind == "snapshot.updated" {
 		when = e.ObservedAt
 	}
 	if parsed, err := time.Parse(time.RFC3339Nano, when); err == nil {
@@ -254,14 +312,23 @@ func (s *Store) Apply(e observe.Event) {
 	}
 	switch e.Kind {
 	case "source.ready", "source.available":
-		item.Status = "watching"
+		if !item.snapshotProblem {
+			item.Status, item.SourceDetail = "watching", ""
+		} else {
+			item.Status = "degraded"
+		}
 	case "source.unavailable":
 		item.Status = "unavailable"
+		item.SourceDetail = e.Detail
+	case "snapshot.invalid", "snapshot.unsupported", "snapshot.oversized", "snapshot.unstable":
+		item.Status, item.SourceDetail, item.snapshotProblem = "degraded", e.Detail, true
+	case "snapshot.recovered":
+		item.Status, item.SourceDetail, item.snapshotProblem = "watching", "", false
 	}
 	if e.Kind == "record.ignored" {
 		return
 	}
-	if strings.HasPrefix(e.Kind, "record.") || e.Kind == "source.unavailable" || e.Kind == "source.replaced" || e.Kind == "source.truncated" || e.Kind == "source.rewritten" {
+	if strings.HasPrefix(e.Kind, "record.") || item.Status == "degraded" && strings.HasPrefix(e.Kind, "snapshot.") || e.Kind == "source.unavailable" || e.Kind == "source.replaced" || e.Kind == "source.truncated" || e.Kind == "source.rewritten" {
 		key := e.Kind
 		if e.Kind == "record.unsupported" {
 			key += ":" + e.NativeType
@@ -298,7 +365,7 @@ func (s *Store) Apply(e observe.Event) {
 			}
 		}
 	}
-	if e.ObservationPhase == "history" {
+	if e.ObservationPhase == "history" && e.CaptureMode != "snapshot_observation" {
 		return
 	}
 	// Only newly appended conversation/tool/turn records establish observed
@@ -319,11 +386,16 @@ func (s *Store) Apply(e observe.Event) {
 	}
 	s.sequence++
 	entry.Sequence = s.sequence
-	item.LiveCount++
+	if e.CaptureMode != "snapshot_observation" {
+		item.LiveCount++
+	}
 	item.events = append(item.events, entry)
 	if len(item.events) > maxSessionEvents {
 		item.events[0] = Entry{}
 		item.events = item.events[1:]
+	}
+	if e.CaptureMode == "snapshot_observation" {
+		item.SnapshotCount = len(item.events)
 	}
 	s.order = append(s.order, struct {
 		id  string
@@ -335,6 +407,11 @@ func (s *Store) Apply(e observe.Event) {
 		if previous := s.sessions[old.id]; previous != nil && len(previous.events) > 0 && previous.events[0].Sequence <= old.seq {
 			previous.events[0] = Entry{}
 			previous.events = previous.events[1:]
+			if previous.CaptureMode == "snapshot_observation" {
+				previous.SnapshotCount = len(previous.events)
+				previous.SnapshotEvicted++
+				previous.Metrics.Partial = true
+			}
 		}
 	}
 }
