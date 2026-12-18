@@ -1,6 +1,6 @@
 # Directory observation
 
-Directory mode is an ephemeral developer preview for Claude and Codex on macOS/Linux. Select one provider and one trusted local session root per invocation. Observation reads persisted files; it never owns native processes or establishes liveness.
+Directory mode is an ephemeral developer preview for Claude, Codex, and opt-in Rovo on macOS/Linux. The byte-boundary modes below describe JSONL sources; Rovo replacement behavior is described separately below. Select one provider and one trusted local session root per invocation. Observation reads persisted files; it never owns native processes or establishes liveness.
 
 ## Modes
 
@@ -45,3 +45,11 @@ JSONL directory events include:
 Decoded records include `observation_phase`: `history` for initial file records, `discovered_history` for the initial contents of later discoveries, `replacement_history` for a reset source's initial contents, and `update` for subsequent records. These classify reading relative to source boundaries, not execution time. Per-source order is preserved; interleaving sources does not establish a global causal order.
 
 Sources and native sessions remain distinct. Multiple files can report the same native session key; this preview does not semantically deduplicate copied or moved transcripts. Replacement/truncation can repeat history and is explicitly diagnosed. No source records, native sessions, or provider settings are modified.
+
+## Rovo directory discovery
+
+Use `follow --agent rovo --dir /path/to/sessions --include-content` to discover exact `session_context.json` files recursively. No Rovo directory is read without explicit opt-in. The dashboard also offers `serve --agent rovo` and `serve --include-rovo`; its default root is `~/.rovodev/sessions/`.
+
+Directory mode uses a recent window of up to 254 non-private parts by default; `--snapshot-window first|recent --snapshot-limit N` changes that choice. Unlike the single-file CLI's legacy prefix, private parts do not consume this window. `--history none` suppresses the initial accepted snapshot but initializes native identity; changed snapshots replace the selected projection in full. Newly discovered sources emit their selected saved window as `discovered_history`. Later revisions use `snapshot_update`, never append-style `update`. Inspect requires history all and processes the discovered sources once; snapshot cursors require individual `inspect --file` reads.
+
+Snapshot acquisition is separate from JSONL byte tailing. Each bounded full-document read validates before advancing revision/generation. Missing or malformed saves preserve the accepted projection and publish health diagnostics. Same-byte saves/reappearance are not replayed; a valid empty/pruned revision replaces earlier contents. Adjacent bounded `metadata.json` observations emit `source.metadata` independently, with title text gated by content opt-in. Metadata timestamps do not establish transcript atomicity or execution time. Fork metadata is not a spawn edge. See [snapshot semantics](adapters.md) and the [dashboard contract](dashboard.md#rovo-saved-snapshots).

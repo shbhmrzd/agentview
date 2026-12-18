@@ -1098,7 +1098,7 @@ dialog p {
   padding:3px 5px;
   border-radius:3px;
 }
-.activity-recent-file {
+.activity-recent-file,.activity-snapshot {
   color:var(--warning);
   background:var(--warning-bg);
 }

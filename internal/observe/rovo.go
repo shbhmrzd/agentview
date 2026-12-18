@@ -14,8 +14,9 @@ type rovoDecoder struct {
 // Native session_context.json wraps Pydantic AI request/response messages.
 // It is a current snapshot, not an immutable stream of execution events.
 type rovoSnapshot struct {
-	ID       string        `json:"id"`
-	Messages []rovoMessage `json:"message_history"`
+	ID        string          `json:"id"`
+	Messages  []rovoMessage   `json:"message_history"`
+	Workspace json.RawMessage `json:"workspace_path"`
 }
 type rovoMessage struct {
 	Kind      string     `json:"kind"`
@@ -96,6 +97,11 @@ func (n *rovoDecoder) Decode(r Record, base Event) []Event {
 		return []Event{invalid(base)}
 	}
 	n.sessionID, base.SessionID = snapshot.ID, snapshot.ID
+	n.workingDirectory = ""
+	var workspace string
+	if json.Unmarshal(snapshot.Workspace, &workspace) == nil && len(workspace) <= 4096 {
+		n.workingDirectory = workspace
+	}
 	base.NativeType, base.Kind = "session_context", "snapshot.updated"
 	base.Detail = "Replace the prior snapshot projection with this revision. Its contents are history, not newly executed actions."
 	start, end := 0, 0

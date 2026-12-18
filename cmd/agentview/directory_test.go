@@ -19,7 +19,7 @@ func TestDirectoryArgumentsAndInspection(t *testing.T) {
 		{[]string{"follow", "--agent", "codex"}, 2, "exactly one"},
 		{[]string{"inspect", "--agent", "codex", "--dir", root, "--format", "bad"}, 2, "format must be"},
 		{[]string{"follow", "--agent", "codex", "--file", "x", "--dir", root}, 2, "exactly one"},
-		{[]string{"follow", "--agent", "rovo", "--dir", root}, 2, "claude and codex"},
+		{[]string{"follow", "--agent", "copilot", "--dir", root}, 2, "claude, codex"},
 		{[]string{"follow", "--agent", "codex", "--dir", root, "--history", "recent"}, 2, "none or all"},
 		{[]string{"inspect", "--agent", "codex", "--dir", root, "--history", "none"}, 2, "requires history all"},
 		{[]string{"follow", "--agent", "codex", "--file", "x", "--history", "none"}, 2, "only supported with --dir"},

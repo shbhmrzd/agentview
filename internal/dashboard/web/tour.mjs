@@ -49,6 +49,9 @@ export function createTour({document, storage, getContext = () => ({})}) {
     get('tour-progress').textContent = welcome ? 'WELCOME TO AGENTVIEW' : `STEP ${index + 1} OF ${steps.length}`;
     get('tour-title').textContent = welcome ? 'Find your agents. Follow their work.' : steps[index].title;
     get('tour-description').textContent = welcome ? 'Take a quick tour of conversations, agent relationships, live updates, and tool payloads. You can skip it and reopen it whenever you need.' : steps[index].text;
+    if (context.hasRovo && index === 0) get('tour-description').textContent = 'Choose Recent changes (2 min) to find appended activity or changed Rovo snapshots. A snapshot change can include pruning or replayed history; neither label proves that an agent process is running.';
+    if (context.agent === 'rovo' && index === 2) { get('tour-title').textContent = 'Know the relationship limits'; get('tour-description').textContent = 'Rovo snapshots do not currently establish spawn relationships. Agent tree is unavailable for these sources; fork metadata is not treated as a spawned child.'; }
+    if (context.agent === 'rovo' && index === 3) get('tour-description').textContent = 'History reads a saved window with Earlier page and Later page navigation. Filters apply to this page. Latest snapshot replaces the displayed records when a valid new save is observed. Incomplete saves retain the last accepted view. Refresh history after a changed snapshot invalidates a page.';
     get('tour-workflow').hidden = !welcome;
     get('tour-payload-demo').hidden = !demo;
     if (demo) { get('demo-request').open = true; get('demo-result').open = true; }
@@ -56,6 +59,7 @@ export function createTour({document, storage, getContext = () => ({})}) {
     get('tour-next').textContent = welcome ? 'Start tour' : index === steps.length - 1 ? 'Finish' : 'Next';
     let note = '';
     if (demo) note = context.includeContent ? 'For a spawn call, the result may contain only a child ID. Open that child to read its answer. Coordination shows requests; Tools includes the results too.' : 'This example is always available. To inspect your own payloads, start AgentView with --include-content.';
+    if (demo && context.agent === 'rovo' && context.includeContent) note = 'For Rovo, expand a tool result and Matched input payload. Native outcomes distinguish success, failed and denied; pairing covers only the selected window.';
     else if (!context.sessions && index >= 1) note = 'No sessions are visible yet. These controls become available when a transcript is discovered; you can still finish the tour.';
     get('tour-context').textContent = note; get('tour-context').hidden = !note;
     if (demo) clearHighlight(); else highlight();

@@ -62,7 +62,7 @@ export function groupConversations(sessions) {
 
 export function conversationActivity(conversation, connected = true, now = Date.now()) {
   const observations = conversation.members.map(s => sessionActivity(s,connected,now));
-  const priority = ['disconnected','new','recent-file','indexing','quiet','unavailable'];
+  const priority = ['disconnected','new','snapshot','recent-file','indexing','quiet','unavailable'];
   for (const kind of priority) {
     const matches = observations.filter(s => s.kind === kind);
     if (!matches.length) continue;
@@ -76,6 +76,6 @@ export function conversationActivity(conversation, connected = true, now = Date.
 export function visibleConversations(conversations, provider, query, hours, now = Date.now()) {
   const needle = query.trim().toLowerCase();
   return conversations.filter(row => (provider === 'all' || row.agent === provider) &&
-    (hours === 'all' || (hours === 'updates' ? conversationActivity(row,true,now).kind === 'new' : timestamp(row.last_activity) >= now - Number(hours)*3600000)) &&
+    (hours === 'all' || (hours === 'updates' ? ['new','snapshot'].includes(conversationActivity(row,true,now).kind) : timestamp(row.last_activity) >= now - Number(hours)*3600000)) &&
     (!needle || [row.title,row.conversation_id,...row.members.flatMap(searchFields)].some(value => (value || '').toLowerCase().includes(needle))));
 }

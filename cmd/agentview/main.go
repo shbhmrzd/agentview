@@ -55,7 +55,7 @@ func main() {
 
 func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
-		fmt.Fprintln(out, "AgentView local session observer\nUsage: agentview serve [--agent all|claude|codex] [--include-content]\n       agentview serve --agent <claude|codex> --dir <root> [--listen 127.0.0.1:7433]\n       agentview <inspect|follow> --agent <adapter> --file <source> [--include-content]\n       agentview <inspect|follow> --agent <claude|codex> --dir <root> [--history none|all]\n       agentview adapters\nServe opens a local browser dashboard; use the printed URL. It discovers default Claude/Codex roots unless --dir is set.\nDirectory follow defaults to history none; inspect defaults to all.\nCLI output: text in terminals, JSONL in pipes (--format text|jsonl). Process state stays unknown. No durable store or restart checkpoints yet.")
+		fmt.Fprintln(out, "AgentView local session observer\nUsage: agentview serve [--agent all|claude|codex|rovo] [--include-rovo] [--include-content]\n       agentview serve --agent <claude|codex|rovo> --dir <root> [--listen 127.0.0.1:7433]\n       agentview <inspect|follow> --agent <adapter> --file <source> [--include-content]\n       agentview <inspect|follow> --agent <claude|codex|rovo> --dir <root> [--history none|all]\n       agentview adapters\nServe opens a local browser dashboard; use the printed URL. It discovers default Claude/Codex roots. Rovo requires --agent rovo or --include-rovo; --dir overrides a single provider root.\nDirectory follow defaults to history none; inspect defaults to all.\nCLI output: text in terminals, JSONL in pipes (--format text|jsonl). Process state stays unknown. No durable store or restart checkpoints yet.")
 		return 0
 	}
 	mode := args[0]
@@ -84,7 +84,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	flags.SetOutput(errOut)
 	agent := flags.String("agent", "", "adapter name (required; see agentview adapters)")
 	path := flags.String("file", "", "explicit regular source file (required; final-component symlinks rejected)")
-	dir := flags.String("dir", "", "session directory to discover recursively (claude/codex; mutually exclusive with --file)")
+	dir := flags.String("dir", "", "session directory to discover recursively (claude/codex/rovo; mutually exclusive with --file)")
 	history := flags.String("history", "", "directory startup history: none or all (follow defaults to none, inspect to all)")
 	format := flags.String("format", "auto", "output: auto (text in terminals, JSONL in pipes), text, or jsonl")
 	content := flags.Bool("include-content", false, "include user-facing messages and tool payloads; reasoning remains omitted")
@@ -111,8 +111,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 			selection = &observe.SnapshotWindow{Mode: *snapshotWindow, Limit: *snapshotLimit, Cursor: *snapshotCursor}
 		}
 	})
-	if selection != nil && (*dir != "" || *snapshotCursor != "" && mode != "inspect") {
-		fmt.Fprintln(errOut, "snapshot windows require --file; snapshot cursors require inspect")
+	if selection != nil && (*dir != "" && (*agent != "rovo" || *snapshotCursor != "") || *snapshotCursor != "" && mode != "inspect") {
+		fmt.Fprintln(errOut, "snapshot directory windows require rovo; cursors require inspect --file")
 		return 2
 	}
 	if *poll < 100*time.Millisecond {
@@ -137,7 +137,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 		}
 		directory, err := observe.NewDirectory(observe.DirectoryOptions{
 			Agent: *agent, Root: *dir, History: *history, Inspect: mode == "inspect",
-			Normalizer: observe.NormalizerOptions{IncludeContent: *content, Scope: *scope}, MaxRecordBytes: *maxRecord,
+			Normalizer: observe.NormalizerOptions{IncludeContent: *content, Scope: *scope, SnapshotWindow: selection}, MaxRecordBytes: *maxRecord,
 		})
 		if err != nil {
 			fmt.Fprintln(errOut, err)
