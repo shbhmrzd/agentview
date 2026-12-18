@@ -98,7 +98,7 @@ All demo inputs are [original synthetic fixtures](testdata/README.md). No agent 
 | `claude` | Native transcript JSONL | Fixture/process tests and native seed/resume checks |
 | `codex` | Native rollout JSONL | Fixture/process tests and native seed/resume checks |
 | `copilot` | Copilot CLI `events.jsonl` | Source-backed fixtures/process tests; native access blocked by account policy |
-| `rovo` | Rovo Dev CLI `session_context.json` | Native request-history read plus source-backed fixtures/process tests; native model response failed |
+| `rovo` | Rovo CLI `session_context.json` | Native seed/resume and paired tool checks with `rovo legacy` 202612.18.1; fixtures/process tests |
 
 Copilot and Rovo are experimental adapters. This does not advertise Copilot IDE/cloud or Rovo cloud agent support. See [provider format evidence](docs/provider-format-evidence.md).
 
@@ -191,7 +191,7 @@ make native-rovo
 go run ./tools/native-smoke --agent codex --agentview bin/agentview --model <available-model>
 ```
 
-These commands start up to two model-backed turns in a new disposable session using the installed CLI's login. The test harness owns those child processes; AgentView still only reads an explicitly selected file. Claude/Codex checks require a resumed response at a later source offset. Rovo uses a separate private session store and requires a changed snapshot revision with paired tool evidence; its test allows a literal `printf` command and may need `BILLING_CLOUD_ID` for headless use. All checks verify metadata-only output and source integrity, and never use `--last` or copy credentials. Claude has a $0.50 estimated budget per invocation; all providers have a 90-second default deadline per turn. Logs can contain native metadata, so artifacts are private and must not be published unreviewed. No shared history is deleted. See the [testing guide](docs/testing.md).
+These commands start up to two model-backed turns in a new disposable session using the installed CLI's login. The test harness owns those child processes; AgentView still only reads an explicitly selected file. Claude/Codex checks require a resumed response at a later source offset. Rovo uses a separate private session store and requires a changed snapshot revision with paired tool evidence; its test allows a literal `printf` command and may need `BILLING_CLOUD_ID` for headless use. The harness prefers `rovo legacy` for plaintext mode; `--rovo-cli acli` selects the older ACLI launcher. The tested standalone CLI labels `legacy` temporary and internal-only, so availability varies by distribution. All checks verify metadata-only output and source integrity, and never use `--last` or copy credentials. Claude has a $0.50 estimated budget per invocation; all providers have a 90-second default deadline per turn. Logs can contain native metadata, so artifacts are private and must not be published unreviewed. No shared history is deleted. See the [testing guide](docs/testing.md).
 
 See the [adapter extension guide](docs/adapters.md), [architecture](docs/architecture.md), and [testing guide](docs/testing.md).
 

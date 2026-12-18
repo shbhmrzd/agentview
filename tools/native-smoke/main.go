@@ -28,6 +28,7 @@ type report struct {
 	Agent           string         `json:"agent"`
 	Version         string         `json:"version"`
 	RuntimeVersion  string         `json:"runtime_version,omitempty"`
+	NativeCLI       string         `json:"native_cli,omitempty"`
 	SeedRevision    string         `json:"seed_revision,omitempty"`
 	LiveRevision    string         `json:"post_attach_revision,omitempty"`
 	ToolEvidence    bool           `json:"tool_request_result_verified,omitempty"`
@@ -55,9 +56,14 @@ func main() {
 	output := flag.String("output", "test-results", "private artifact parent directory")
 	deadline := flag.Duration("timeout", 90*time.Second, "deadline for each native turn")
 	model := flag.String("model", "", "optional native CLI model override; default uses the CLI's model")
+	rovoCLI := flag.String("rovo-cli", "auto", "Rovo launcher: auto (prefer rovo), rovo (legacy plaintext), or acli")
 	flag.Parse()
 	if (*agent != "claude" && *agent != "codex" && *agent != "rovo") || *deadline <= 0 || flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "use --agent claude|codex|rovo and a positive --timeout; this opts into native model calls")
+		os.Exit(2)
+	}
+	if *rovoCLI != "auto" && *rovoCLI != "rovo" && *rovoCLI != "acli" {
+		fmt.Fprintln(os.Stderr, "--rovo-cli must be auto, rovo, or acli")
 		os.Exit(2)
 	}
 	absBinary, err := filepath.Abs(*binary)
@@ -76,6 +82,9 @@ func main() {
 		fatal(err)
 	}
 	r := report{Agent: *agent, ModelOverride: *model, Outcome: "failed", StartedAt: time.Now().UTC(), Events: map[string]int{}}
+	if *agent == "rovo" {
+		r.NativeCLI = *rovoCLI
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	err = run(ctx, &r, absBinary, runDir, *deadline)

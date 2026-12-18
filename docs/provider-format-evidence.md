@@ -1,6 +1,6 @@
 # Copilot and Rovo Dev format evidence
 
-Format references checked on 2026-11-13. This document records the source formats used by the experimental adapters. Source schema evidence and successful native execution are separate compatibility claims.
+Format references initially checked on 2026-11-13; Rovo native response/tool validation added on 2026-12-18. This document records the source formats used by the experimental adapters. Source schema evidence and successful native execution are separate compatibility claims.
 
 ## Evidence levels and versions
 
@@ -8,6 +8,7 @@ Format references checked on 2026-11-13. This document records the source format
 |---|---|---|---|
 | GitHub Copilot CLI | `1.0.61`, including with `--no-auto-update` | Official storage documentation and pinned public SDK event types | JSONL record observation, subject to native-version validation |
 | Rovo Dev | ACLI `1.3.22-stable`; cached Rovo binary `202610.27.1` | Native disposable request snapshot, bundled Pydantic AI `1.96.1` message types, matching pinned upstream source | Snapshot request ingestion supported by native evidence; response/tool projection supported by library schema, not a successful native model run |
+| Rovo CLI (later validation) | Standalone `202612.18.1`, macOS arm64, `rovo legacy` | Successful disposable seed/resume run with paired tool requests/results | Native observation of that version's saved snapshots; no dashboard, cloud-agent, or universal-version claim |
 
 The Copilot SDK source is pinned to [540dc4e1ccd4aa174e7602465099a2aa93fab176](https://github.com/github/copilot-sdk/blob/540dc4e1ccd4aa174e7602465099a2aa93fab176/nodejs/src/generated/session-events.ts). It is a current source snapshot, not a certification that every field exists in installed Copilot `1.0.61`.
 
@@ -73,9 +74,9 @@ The `id` matched the newly generated UUID in the directory name. The captured re
 
 The native `metadata.json` **did not contain a session ID**. It held `workspace_path`, nullable `title`, `fork_data`, `context_pressure`, `compaction_threshold_tokens`, plus `bookmarks` and `is_manual_title`. This differs materially from the Atlascode API summary type. Do not require an `id` in metadata or copy the API summary schema into the disk decoder. Arbitrary `deps`, embedded artifacts, usage metadata, system prompts, and instructions remain outside user-facing content projection.
 
-### Response and tool parts: library evidence, not captured native output
+### Response and tool parts: initial library evidence
 
-The probe failed before recording a model response. The following fields are verified against the bundled library and matching release source; original synthetic response/tool fixtures may use them, but must not be labeled successful Rovo captures:
+The initial probe failed before recording a model response. The following fields were verified against the bundled library and matching release source. Later native coverage is described below; synthetic fixtures remain original reproductions, not raw Rovo captures:
 
 | Message/part | Supported shape and interpretation |
 |---|---|
@@ -95,6 +96,10 @@ A snapshot adapter should bound total bytes and messages, read a complete candid
 
 Copilot native execution was blocked by account policy; its adapter is validated with original synthetic fixtures and process tests against public schema evidence.
 
-The disposable Rovo probe persisted request history but failed before recording an assistant response. Request ingestion has native evidence; response and tool decoding are supported by the matching library schema and synthetic fixtures. This is not a successful native response or live-follow test.
+The initial disposable Rovo probe persisted request history but failed before recording an assistant response. An ACLI `1.3.43-stable` / Rovo `202612.18.1` attempt on 2026-12-18 also stopped at authentication before a response. These attempts remain non-passes.
 
-A separate native smoke harness is available through `make native-rovo`; see the [testing guide](testing.md). On 2026-12-18, the harness was attempted with ACLI `1.3.43-stable` and Rovo Dev CLI `202612.18.1` on macOS arm64. The native CLI rejected authentication before an assistant response, so this attempt does not upgrade the compatibility claim above. The harness's synthetic process test verifies its observation gates against the real AgentView binary without a model account; it is not native execution evidence.
+A later run on 2026-12-18 **passed** using standalone Rovo CLI `202612.18.1` through `rovo legacy` on macOS arm64, with its existing OAuth login and default model. In one disposable session, AgentView observed the seed assistant response and a resumed assistant response while the same follower stayed attached. Each accepted snapshot contained the requested literal `printf` command, a matching successful `bash` result, and the expected assistant marker. The resumed snapshot had a different revision and a later generation. Metadata-only output and unchanged source bytes during inspection were also verified.
+
+The successful native snapshots contained response messages with `kind`, `timestamp`, `parts`, model/provider/usage fields, `run_id`, `conversation_id`, and `state`; tool-call parts used object arguments and native call IDs. Tool-return parts explicitly recorded `outcome: "success"` and string content. Text parts carried content and optional part/provider metadata; thinking parts carried excluded content/signature fields. Failure/denial outcomes, alternate argument/content types, multimodal input, and other versions remain library/synthetic coverage rather than claims from this successful run.
+
+Run the opt-in check with `make native-rovo`; see the [testing guide](testing.md) for launcher selection and the temporary/internal-only availability of `rovo legacy`. Routine CI exercises synthetic versions of both launchers against the real AgentView binary without a model account. The hand-authored `testdata/native-shapes/rovo.json` fixture reflects observed layouts with fictional values and privacy canaries. Raw native captures stay private; synthetic tests alone are not native execution evidence.

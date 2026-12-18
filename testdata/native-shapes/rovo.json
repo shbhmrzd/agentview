@@ -1,0 +1,70 @@
+{
+  "id": "b59d579c-6cd7-4364-a066-a6366c5e495d",
+  "timestamp": 1797552000,
+  "initial_prompt": "OMIT_ROVO_INITIAL",
+  "prompts": ["OMIT_ROVO_PROMPTS"],
+  "latest_result": "OMIT_ROVO_LATEST",
+  "workspace_path": "/example/disposable-workspace",
+  "base_log_dir": "/example/disposable-logs",
+  "is_subagent": false,
+  "subagent_tool_call_id": null,
+  "deps": {"example": "OMIT_ROVO_DEPS"},
+  "deferred_results": null,
+  "usage": {},
+  "message_history": [
+    {
+      "kind": "request", "timestamp": "2026-12-18T08:00:00Z",
+      "instructions": null, "run_id": "example-run-one", "conversation_id": "example-conversation", "metadata": null,
+      "parts": [
+        {"part_kind": "system-prompt", "content": "OMIT_ROVO_SYSTEM", "timestamp": "2026-12-18T08:00:00Z", "dynamic_ref": null},
+        {"part_kind": "user-prompt", "content": "ROVO_CONTENT_SEED: print the example marker.", "timestamp": "2026-12-18T08:00:01Z"}
+      ]
+    },
+    {
+      "kind": "response", "timestamp": "2026-12-18T08:00:02Z",
+      "model_name": "example-model", "usage": {}, "provider_name": "example-provider", "provider_url": "https://example.invalid",
+      "provider_details": {"example": "OMIT_ROVO_PROVIDER"}, "provider_response_id": "example-response-one",
+      "finish_reason": "tool_call", "run_id": "example-run-one", "conversation_id": "example-conversation", "metadata": null, "state": "complete",
+      "parts": [
+        {"part_kind": "tool-call", "tool_name": "bash", "tool_call_id": "example-call-one", "tool_kind": null, "args": {"command": "printf ROVO_CONTENT_SEED_TOOL"}, "id": "example-part-one", "provider_name": "example-provider", "provider_details": null}
+      ]
+    },
+    {
+      "kind": "request", "timestamp": "2026-12-18T08:00:03Z", "instructions": null, "run_id": "example-run-one", "conversation_id": "example-conversation", "metadata": null,
+      "parts": [
+        {"part_kind": "tool-return", "tool_name": "bash", "tool_call_id": "example-call-one", "tool_kind": null, "content": "ROVO_CONTENT_SEED_TOOL", "outcome": "success", "timestamp": "2026-12-18T08:00:03Z", "metadata": null}
+      ]
+    },
+    {
+      "kind": "response", "timestamp": "2026-12-18T08:00:04Z", "run_id": "example-run-one", "conversation_id": "example-conversation", "state": "complete",
+      "parts": [
+        {"part_kind": "text", "content": "ROVO_CONTENT_SEED", "id": "example-text-one", "provider_name": "example-provider", "provider_details": {"example": "OMIT_ROVO_TEXT_METADATA"}}
+      ]
+    },
+    {
+      "kind": "request", "timestamp": "2026-12-18T08:01:00Z", "instructions": null, "run_id": "example-run-two", "conversation_id": "example-conversation", "metadata": null,
+      "parts": [
+        {"part_kind": "user-prompt", "content": "ROVO_CONTENT_LIVE: print the next example marker.", "timestamp": "2026-12-18T08:01:01Z"}
+      ]
+    },
+    {
+      "kind": "response", "timestamp": "2026-12-18T08:01:02Z", "run_id": "example-run-two", "conversation_id": "example-conversation", "state": "complete",
+      "parts": [
+        {"part_kind": "thinking", "content": "OMIT_ROVO_THINKING", "id": "example-thinking", "signature": "OMIT_ROVO_SIGNATURE", "provider_name": "example-provider", "provider_details": null},
+        {"part_kind": "tool-call", "tool_name": "bash", "tool_call_id": "example-call-two", "tool_kind": null, "args": {"command": "printf ROVO_CONTENT_LIVE_TOOL"}, "id": "example-part-two", "provider_name": "example-provider", "provider_details": null}
+      ]
+    },
+    {
+      "kind": "request", "timestamp": "2026-12-18T08:01:03Z", "instructions": null, "run_id": "example-run-two", "conversation_id": "example-conversation", "metadata": null,
+      "parts": [
+        {"part_kind": "tool-return", "tool_name": "bash", "tool_call_id": "example-call-two", "tool_kind": null, "content": "ROVO_CONTENT_LIVE_TOOL", "outcome": "success", "timestamp": "2026-12-18T08:01:03Z", "metadata": null}
+      ]
+    },
+    {
+      "kind": "response", "timestamp": "2026-12-18T08:01:04Z", "run_id": "example-run-two", "conversation_id": "example-conversation", "state": "complete",
+      "parts": [
+        {"part_kind": "text", "content": "ROVO_CONTENT_LIVE\n\nExample trailing sentence.", "id": "example-text-two", "provider_name": "example-provider", "provider_details": {"example": "OMIT_ROVO_TEXT_METADATA"}}
+      ]
+    }
+  ]
+}

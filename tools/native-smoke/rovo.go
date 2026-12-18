@@ -21,18 +21,39 @@ const rovoSnapshotLimit = 16 << 20
 
 func runRovo(ctx context.Context, r *report, binary, dir string, deadline time.Duration) error {
 	r.Stage = "preflight"
-	cli, err := exec.LookPath("acli")
+	cli, kind, err := selectRovoCLI(r.NativeCLI, exec.LookPath)
 	if err != nil {
 		return err
 	}
+	r.NativeCLI = kind
 	return runRovoCLI(ctx, r, binary, dir, cli, deadline)
+}
+
+func selectRovoCLI(choice string, lookup func(string) (string, error)) (string, string, error) {
+	if choice == "" || choice == "auto" {
+		if path, err := lookup("rovo"); err == nil {
+			return path, "rovo", nil
+		}
+		choice = "acli"
+	}
+	if choice != "rovo" && choice != "acli" {
+		return "", "", errors.New("unsupported Rovo CLI selection")
+	}
+	path, err := lookup(choice)
+	return path, choice, err
 }
 
 func runRovoCLI(ctx context.Context, r *report, binary, dir, cli string, deadline time.Duration) (runErr error) {
 	if _, err := os.Stat(binary); err != nil {
 		return err
 	}
-	for index, args := range [][]string{{"--version"}, {"rovodev", "--version"}} {
+	versionCommands := [][]string{{"--version"}}
+	if r.NativeCLI == "acli" {
+		versionCommands = append(versionCommands, []string{"rovodev", "--version"})
+	} else if r.NativeCLI != "rovo" {
+		return errors.New("native Rovo CLI must be selected before running the check")
+	}
+	for index, args := range versionCommands {
 		vctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		version, err := ownedCommand(vctx, cli, args...).Output()
 		cancel()
@@ -66,7 +87,7 @@ func runRovoCLI(ctx context.Context, r *report, binary, dir, cli string, deadlin
 		}
 	}
 	r.Stage = "seed_native_session"
-	if err := rovoTurn(ctx, cli, r.ModelOverride, workspace, dir, "seed", "", seed, deadline); err != nil {
+	if err := rovoTurn(ctx, cli, r.NativeCLI, r.ModelOverride, workspace, dir, "seed", "", seed, deadline); err != nil {
 		return err
 	}
 	r.Stage = "locate_native_snapshot"
@@ -144,7 +165,7 @@ func runRovoCLI(ctx context.Context, r *report, binary, dir, cli string, deadlin
 	}
 	r.SeedObserved = true
 	r.Stage = "resume_while_attached"
-	if err := rovoTurn(ctx, cli, r.ModelOverride, workspace, dir, "resume", r.SessionID, live, deadline); err != nil {
+	if err := rovoTurn(ctx, cli, r.NativeCLI, r.ModelOverride, workspace, dir, "resume", r.SessionID, live, deadline); err != nil {
 		return err
 	}
 	if err := awaitRovo(ctx, events, r, live, 15*time.Second); err != nil {
@@ -182,9 +203,15 @@ func runRovoCLI(ctx context.Context, r *report, binary, dir, cli string, deadlin
 	return nil
 }
 
-func rovoArgs(model, dir, phase, session, marker string) ([]string, error) {
+func rovoArgs(cliKind, model, dir, phase, session, marker string) ([]string, error) {
+	args := []string{"legacy"}
+	if cliKind == "acli" {
+		args = []string{"rovodev", "run"}
+	} else if cliKind != "rovo" {
+		return nil, errors.New("unsupported Rovo CLI selection")
+	}
 	command := rovoCommand(marker)
-	tools := map[string]string{"bash": "allow"}
+	tools := map[string]string{}
 	for _, name := range []string{"create_file", "delete_file", "move_file", "find_and_replace_code", "open_files", "expand_code_chunks", "expand_folder", "grep", "createTechnicalPlan", "getJiraIssue", "createJiraIssue", "updateJiraIssue", "getConfluencePage", "createConfluencePage"} {
 		tools[name] = "deny"
 	}
@@ -198,7 +225,7 @@ func rovoArgs(model, dir, phase, session, marker string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"rovodev", "run", "--config-file", filepath.Join(dir, "rovo.yml"), "--config-override", string(overrides), "--output-file", filepath.Join(dir, phase+".answer.txt")}
+	args = append(args, "--config-file", filepath.Join(dir, "rovo.yml"), "--config-override", string(overrides), "--output-file", filepath.Join(dir, phase+".answer.txt"))
 	if model != "" {
 		args = append(args, "--model", model)
 	}
@@ -208,14 +235,19 @@ func rovoArgs(model, dir, phase, session, marker string) ([]string, error) {
 		}
 		args = append(args, "--restore", session)
 	}
-	prompt := "This is a disposable AgentView compatibility test. Use the bash tool once to run exactly: " + command + ". After reading its result, reply with exactly " + marker + " and nothing else. Do not run any other command, read files, change files, delegate, or call external tools."
+	prompt := "This is a disposable AgentView compatibility test. Use the bash tool once to run exactly this command:\n" + command + "\nAfter reading its result, start your final response with " + marker + " on its own first line. Do not run any other command, read files, change files, delegate, or call external tools."
 	return append(args, prompt), nil
 }
 
-func rovoCommand(marker string) string { return "printf '%s\\n' " + marker + "_TOOL" }
+func rovoCommand(marker string) string { return "printf " + marker + "_TOOL" }
 
-func rovoTurn(ctx context.Context, cli, model, workspace, dir, phase, session, marker string, timeout time.Duration) error {
-	args, err := rovoArgs(model, dir, phase, session, marker)
+func hasRovoMarker(answer, marker string) bool {
+	first, _, _ := strings.Cut(strings.TrimSpace(answer), "\n")
+	return strings.TrimSpace(first) == marker
+}
+
+func rovoTurn(ctx context.Context, cli, cliKind, model, workspace, dir, phase, session, marker string, timeout time.Duration) error {
+	args, err := rovoArgs(cliKind, model, dir, phase, session, marker)
 	if err != nil {
 		return err
 	}
@@ -246,7 +278,7 @@ func rovoTurn(ctx context.Context, cli, model, workspace, dir, phase, session, m
 	}
 	defer answerFile.Close()
 	answer, err := io.ReadAll(io.LimitReader(answerFile, 65537))
-	if err != nil || len(answer) > 65536 || strings.TrimSpace(string(answer)) != marker {
+	if err != nil || len(answer) > 65536 || !hasRovoMarker(string(answer), marker) {
 		return fmt.Errorf("native %s did not save the expected final answer", phase)
 	}
 	return nil
@@ -353,7 +385,7 @@ func awaitRovo(ctx context.Context, events <-chan observed, r *report, marker st
 			if e.Kind == "tool.result" && e.ToolName == "bash" && e.Captured && strings.Contains(e.Content, marker+"_TOOL") && e.IsError != nil && !*e.IsError && e.Correlation != nil && e.Correlation.Status == "paired" && e.Correlation.Request != nil && requests[e.ToolCallID] != "" && e.Correlation.Request.ID == requests[e.ToolCallID] {
 				result = true
 			}
-			if e.Kind == "message.assistant" && e.Captured && strings.TrimSpace(e.Content) == marker {
+			if e.Kind == "message.assistant" && e.Captured && hasRovoMarker(e.Content, marker) {
 				assistant = true
 			}
 			if assistant && result {
