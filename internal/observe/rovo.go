@@ -149,9 +149,13 @@ func (n *rovoDecoder) Decode(r Record, base Event) []Event {
 					break
 				}
 				e.Kind, e.ToolCallID, e.ToolName = "tool.result", part.ToolCallID, part.ToolName
+				e.Outcome = flagOutcome(nil)
 				if part.Outcome != nil {
 					failed := *part.Outcome != "success"
 					e.IsError = &failed
+					e.Outcome = flagOutcome(e.IsError)
+					e.Outcome.Basis = "native_outcome"
+					e.Outcome.NativeStatus = *part.Outcome
 				}
 				n.content(&e, rawText(part.Content))
 			case "system-prompt", "thinking":

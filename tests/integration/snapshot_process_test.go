@@ -4,11 +4,83 @@ package integration_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"syscall"
 	"testing"
 )
+
+func TestFixtureProcessesRovoToolOutcomes(t *testing.T) {
+	for _, content := range []bool{false, true} {
+		t.Run(fmt.Sprintf("content=%t", content), func(t *testing.T) {
+			w := startFixtureWriter(t, "session_context.json")
+			var v *viewer
+			const session = "rovo-outcome-session"
+			for index, tc := range []struct {
+				native, status string
+			}{
+				{"success", "success"},
+				{"failed", "failure"},
+				{"denied", "failure"},
+				{"", "unknown"},
+			} {
+				result := map[string]any{"part_kind": "tool-return", "tool_name": "bash", "tool_call_id": "reused-call", "content": payloadCanary + " result"}
+				if tc.native != "" {
+					result["outcome"] = tc.native
+				}
+				document := jsonLine(map[string]any{"id": session, "message_history": []any{
+					map[string]any{"kind": "response", "parts": []any{map[string]any{"part_kind": "tool-call", "tool_name": "bash", "tool_call_id": "reused-call", "args": map[string]any{"command": payloadCanary}}}},
+					map[string]any{"kind": "request", "parts": []any{result}},
+				}})
+				w.send(t, "snapshot", document)
+				if v == nil {
+					v = startViewer(t, "rovo", w.path, content)
+				}
+				generation := int64(index + 1)
+				boundary := nextSnapshot(t, v, "snapshot.updated", w.path, session, digest(document), generation-1)
+				assertSnapshotProvenance(t, boundary, w.path, session, digest(document), generation)
+				request := v.next(t, "tool.requested")
+				e := v.next(t, "tool.result")
+				assertSnapshotProvenance(t, request, w.path, session, digest(document), generation)
+				assertSnapshotProvenance(t, e, w.path, session, digest(document), generation)
+				var wire struct {
+					Outcome struct {
+						Status, Basis string
+						NativeStatus  string `json:"native_status"`
+					}
+					Call struct {
+						Status  string
+						Request struct {
+							ID string `json:"occurrence_id"`
+						}
+					} `json:"correlation"`
+				}
+				if err := json.Unmarshal(e.Raw, &wire); err != nil {
+					t.Fatal(err)
+				}
+				if wire.Outcome.Status != tc.status || wire.Outcome.NativeStatus != tc.native || tc.native != "" && wire.Outcome.Basis != "native_outcome" {
+					t.Fatalf("incorrect tool outcome after snapshot replacement: %s", e.Raw)
+				}
+				if wire.Call.Status != "paired" || wire.Call.Request.ID != request.ID {
+					t.Fatalf("result paired outside its current revision: %s", e.Raw)
+				}
+				if (e.IsError != nil) != (tc.native != "") || e.IsError != nil && *e.IsError != (tc.status == "failure") {
+					t.Fatalf("error flag inherited or changed: %s", e.Raw)
+				}
+				for _, projected := range []event{request, e} {
+					if projected.ContentCaptured != content || strings.Contains(string(projected.Raw), payloadCanary) != content || projected.ExecutionState != "unknown" {
+						t.Fatalf("content or execution-state contract changed: %s", projected.Raw)
+					}
+				}
+				w.assertUnchanged(t)
+			}
+			v.stop(t, syscall.SIGTERM)
+			w.send(t, "ping", nil)
+			w.assertUnchanged(t)
+		})
+	}
+}
 
 const reasoningCanary = "ROVO_REASONING_MUST_STAY_PRIVATE_93e8"
 
