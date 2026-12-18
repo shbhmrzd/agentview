@@ -10,6 +10,7 @@ import (
 )
 
 type Event struct {
+	SnapshotCoverage *SnapshotCoverage `json:"snapshot_coverage,omitempty"`
 	// OutlineAnchor identifies a recorded block across content-enabled history reads.
 	// Request anchors also bind failed results to their paired request when available.
 	OutlineAnchor   string `json:"-"`
@@ -99,6 +100,7 @@ type Normalizer struct {
 }
 
 type NormalizerOptions struct {
+	SnapshotWindow     *SnapshotWindow
 	OutlineAnchorScope string // Live source generation shared by outline and jump readers.
 	IncludeContent     bool
 	EvidenceBudget     *EvidenceBudget
@@ -117,6 +119,14 @@ func NewNormalizerWithOptions(agent string, options NormalizerOptions) (*Normali
 	if options.Scope == "" {
 		options.Scope = "local"
 	}
+	if options.SnapshotWindow != nil && registration.info.InputFormat != "snapshot" {
+		return nil, fmt.Errorf("snapshot selection requires a snapshot adapter")
+	}
+	window, err := normalizeSnapshotWindow(options.SnapshotWindow)
+	if err != nil {
+		return nil, err
+	}
+	options.SnapshotWindow = window
 	return &Normalizer{info: registration.info, options: options, decoder: registration.newDecoder(options), calls: NewCallTracker(options.EvidenceBudget)}, nil
 }
 
@@ -157,6 +167,9 @@ func (n *Normalizer) Normalize(r Record, observedAt time.Time) []Event {
 	for i := range events {
 		e := &events[i]
 		n.calls.Apply(e)
+		if n.options.SnapshotWindow != nil && e.Kind == "tool.result" && e.Call != nil && e.Call.Status != "paired" {
+			e.EvidenceGap = "Matching request unavailable in the selected snapshot window; inspect adjacent pages."
+		}
 		if e.Kind == "tool.result" && len(e.nativeOutput) > 0 {
 			e.Outcome = executionOutcome(e.ToolName, e.nativeOutput)
 			if e.Call != nil && e.Call.Status == "paired" {
@@ -226,7 +239,11 @@ func identify(events []Event, r Record, outlineAnchorScope string) []Event {
 	recordDigest := sha256.Sum256(r.Data)
 	for i := range events {
 		h := sha256.New()
-		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00%d\x00", events[i].Agent, events[i].Scope, r.Source.Path, r.Source.ReaderID, r.Source.Generation, r.Source.Offset, i)
+		position := i
+		if r.Source.Kind == "snapshot" && events[i].Source.ItemIndex != nil {
+			position = *events[i].Source.ItemIndex + 1
+		}
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00%d\x00", events[i].Agent, events[i].Scope, r.Source.Path, r.Source.ReaderID, r.Source.Generation, r.Source.Offset, position)
 		h.Write(recordDigest[:])
 		h.Write([]byte(events[i].Kind))
 		if r.Source.Kind == "snapshot" {
@@ -247,7 +264,7 @@ func identify(events []Event, r Record, outlineAnchorScope string) []Event {
 			continue
 		}
 		h.Reset()
-		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00", outlineAnchorScope, e.Agent, e.SessionKey, r.Source.Path, r.Source.Offset, i)
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00", outlineAnchorScope, e.Agent, e.SessionKey, r.Source.Path, r.Source.Offset, position)
 		h.Write(recordDigest[:])
 		if e.Kind != "message.user" {
 			h.Write([]byte(e.Kind))
@@ -259,6 +276,10 @@ func identify(events []Event, r Record, outlineAnchorScope string) []Event {
 
 func diagnosticDetail(code string) string {
 	switch code {
+	case "snapshot.cursor_stale":
+		return "Snapshot cursor belongs to another source or revision; start a new snapshot window. No page contents emitted."
+	case "snapshot.cursor_invalid":
+		return "Snapshot cursor position is outside this history; start a new snapshot window. No page contents emitted."
 	case "source.replaced", "source.truncated", "source.rewritten":
 		return "Source changed; started a new attachment generation. History may be missing or repeated."
 	case "source.changed_during_read":

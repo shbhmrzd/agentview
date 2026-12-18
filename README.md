@@ -139,7 +139,24 @@ With `--file`, `follow` reads existing history and then checks for appends every
 
 Rovo uses replacement snapshots rather than appended records. `follow --agent rovo` reads a bounded complete JSON document and emits a `snapshot.updated` boundary followed by its current contents. Replace the prior snapshot projection; do not append those contents as new execution. Every event carries `capture_mode: snapshot_observation` and a source revision; part positions are revision-local indices, not byte offsets or invented native message IDs. Identical bytes are suppressed even after inode replacement. Invalid JSON or unsupported known shapes retain the last accepted revision. A revision change may represent pruning or an empty history, not new activity.
 
-**Rovo snapshot coverage is limited to the first 254 parts, including ignored system/thinking parts**, followed by an omission diagnostic if more exist. Long histories may omit their newest messages. The byte limit applies to the entire snapshot; both file formats default to 1 MiB. The reader checks file identity/size/modification time around a snapshot read; this is not a transactional filesystem snapshot or a guarantee to observe every intermediate save.
+**The default Rovo projection remains the first 254 parts, including ignored system/thinking parts**, followed by an omission diagnostic if more exist. To reach the newest messages, opt into a bounded window:
+
+```sh
+./bin/agentview inspect --agent rovo --file /path/to/session_context.json \
+  --snapshot-window recent --snapshot-limit 100 --include-content
+
+# Keep replacing the recent window as the selected session is saved:
+./bin/agentview follow --agent rovo --file /path/to/session_context.json \
+  --snapshot-window recent --snapshot-limit 100 --include-content
+
+# Read an adjacent page using a cursor printed by a previous inspection:
+./bin/agentview inspect --agent rovo --file /path/to/session_context.json \
+  --snapshot-cursor '<previous_cursor or next_cursor>' --include-content
+```
+
+Use `--snapshot-window first` to start at the beginning. Windows contain up to 254 non-private parts (default 254); system/thinking parts are excluded without consuming the window limit. Unknown parts still consume a slot and produce a diagnostic. JSONL output includes `snapshot_coverage` on the boundary with omitted counts, original part indices, and previous/next cursors; text output prints the same navigation and coverage. Cursors fix the source, scope, byte revision, and page size. A changed/pruned document rejects the old cursor with exit code 1: start a new window. Cursors are inspection-only; use `follow --snapshot-window recent` to follow changing snapshots. Pairing is limited to the selected window, so a result whose request lies on another page has an explicit evidence gap. Snapshot positions and occurrence IDs are observation provenance, never invented native message IDs.
+
+The byte limit still applies to the **entire** snapshot, including omitted parts; both file formats default to 1 MiB (maximum 16 MiB). Increase `--max-record-bytes` explicitly for larger documents. Windowing bounds the projected output, not the acquisition cost: each read still validates the complete bounded snapshot. The reader checks file identity/size/modification time around a snapshot read; this is not a transactional filesystem snapshot or a guarantee to observe every intermediate save. These options apply to explicit Rovo files; dashboard discovery remains separate work.
 
 Input is limited to regular files. Final-component symlinks are rejected; trusted ancestor directory symlinks can resolve normally. Sources are opened read-only and without blocking on a FIFO. Maximum record size defaults to 1 MiB; `--max-record-bytes` accepts 1 byte through 16 MiB. Oversized input is discarded until its newline with a diagnostic. Single-file batches read at most 4 MiB and return at most 1,024 records. Directory batches use the greater of 4 MiB and the configured record limit plus one byte, retaining the same record-count bound. At most 255 message blocks per record are projected, followed by an explicit omission diagnostic if needed.
 
