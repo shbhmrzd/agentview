@@ -27,6 +27,8 @@ Copilot's envelope event ID, message ID, optional native agent ID, and optional 
 
 ## Snapshot semantics
 
+Rovo tool results preserve explicitly recorded `success`, `failed`, and `denied` values in `outcome.native_status`, with `outcome.basis: "native_outcome"`. The normalized `outcome.status` remains `success` or `failure`; both `failed` and `denied` retain `is_error: true` for existing consumers. Missing or null native outcomes produce `outcome.status: "unknown"` with no `native_status` or `is_error` field. Result text and library defaults do not establish an outcome. This evidence is available in metadata-only output and does not establish whether a process ran or the overall task succeeded.
+
 A valid changed snapshot emits `snapshot.updated`, followed by the supported projection of that revision. Consumers replace the previous snapshot projection rather than append the contents as newly executed actions. An empty valid history explicitly clears the projected history. Pruning is a replacement, not evidence that previously executed tools were undone.
 
 The reader suppresses identical bytes across repeated reads and inode replacements. It checks bounded reads, regular-file policy, metadata stability, JSON validity, and the registered provider's schema validator before advancing the accepted revision. Invalid or unsupported replacements keep the last accepted revision; diagnostics carry no raw contents. Recovery of the same accepted bytes does not replay the projection. Unknown future part kinds remain explicit unsupported records; invalid shapes of known supported parts reject the snapshot.
