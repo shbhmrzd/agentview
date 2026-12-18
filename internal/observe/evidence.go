@@ -9,9 +9,10 @@ import (
 
 // Outcome describes reported tool/process evidence, never task correctness.
 type Outcome struct {
-	Status   string `json:"status"`
-	Basis    string `json:"basis"`
-	ExitCode *int   `json:"exit_code,omitempty"`
+	Status       string `json:"status"`
+	Basis        string `json:"basis"`
+	NativeStatus string `json:"native_status,omitempty"`
+	ExitCode     *int   `json:"exit_code,omitempty"`
 }
 type Communication struct {
 	Author      string `json:"author,omitempty"`
