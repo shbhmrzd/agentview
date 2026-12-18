@@ -96,3 +96,5 @@ A snapshot adapter should bound total bytes and messages, read a complete candid
 Copilot native execution was blocked by account policy; its adapter is validated with original synthetic fixtures and process tests against public schema evidence.
 
 The disposable Rovo probe persisted request history but failed before recording an assistant response. Request ingestion has native evidence; response and tool decoding are supported by the matching library schema and synthetic fixtures. This is not a successful native response or live-follow test.
+
+A separate native smoke harness is available through `make native-rovo`; see the [testing guide](testing.md). On 2026-12-18, the harness was attempted with ACLI `1.3.43-stable` and Rovo Dev CLI `202612.18.1` on macOS arm64. The native CLI rejected authentication before an assistant response, so this attempt does not upgrade the compatibility claim above. The harness's synthetic process test verifies its observation gates against the real AgentView binary without a model account; it is not native execution evidence.

@@ -186,11 +186,12 @@ Native compatibility is a separate opt-in check:
 ```sh
 make native-claude
 make native-codex
+make native-rovo
 # If the installed Codex default model is unavailable for your login:
 go run ./tools/native-smoke --agent codex --agentview bin/agentview --model <available-model>
 ```
 
-These commands start two model-backed turns in a new disposable session using the installed CLI's normal login and persistence. The test harness owns those child processes; AgentView still only reads an explicitly selected file. The harness waits for the initial assistant response through AgentView, resumes that exact session, then requires the new assistant response at a later source offset. It also checks metadata-only output and source integrity. It never uses `--last` or copies credentials. Claude has a $0.50 estimated budget per invocation; both providers have a 90-second default deadline per turn. Logs can contain native metadata, so artifacts are private and must not be published unreviewed. Native test sessions remain in the CLI's store; no shared history is deleted. See the [testing guide](docs/testing.md).
+These commands start up to two model-backed turns in a new disposable session using the installed CLI's login. The test harness owns those child processes; AgentView still only reads an explicitly selected file. Claude/Codex checks require a resumed response at a later source offset. Rovo uses a separate private session store and requires a changed snapshot revision with paired tool evidence; its test allows a literal `printf` command and may need `BILLING_CLOUD_ID` for headless use. All checks verify metadata-only output and source integrity, and never use `--last` or copy credentials. Claude has a $0.50 estimated budget per invocation; all providers have a 90-second default deadline per turn. Logs can contain native metadata, so artifacts are private and must not be published unreviewed. No shared history is deleted. See the [testing guide](docs/testing.md).
 
 See the [adapter extension guide](docs/adapters.md), [architecture](docs/architecture.md), and [testing guide](docs/testing.md).
 

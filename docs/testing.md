@@ -23,15 +23,20 @@ Use `make test`, `make integration`, or `make fuzz` to run a layer independently
 ```sh
 make native-claude
 make native-codex
+make native-rovo
 # Select a model available to the installed Codex login when needed:
 go run ./tools/native-smoke --agent codex --agentview bin/agentview --model <available-model>
 ```
 
 These commands start two model-backed turns in a new disposable session using the installed CLI's normal login and persistence. They may incur usage. They are never run by `make ci`. Optional `--timeout` and `--output` flags configure the harness; the default deadline is 90 seconds per turn. Claude uses a $0.50 estimated budget per invocation, which is not a billing guarantee.
 
-The harness identifies only its newly created session, observes its seed response, then resumes that exact session while the same AgentView follower runs. A pass requires the second assistant marker at a later source offset, expected native identity, metadata-only behavior, and unchanged source bytes. Prompt echoes do not count. The harness owns its test child processes; the product still only reads the chosen file.
+For Claude and Codex, the harness identifies only its newly created session, observes its seed response, then resumes that exact session while the same AgentView follower runs. A pass requires the second assistant marker at a later source offset, expected native identity, metadata-only behavior, and unchanged source bytes. Prompt echoes do not count. The harness owns its test child processes; the product still only reads the chosen file.
 
 Logs can contain native metadata and remain private. Native test sessions remain in the provider's store; the harness does not delete shared history or copy credentials. Missing authentication, unsupported storage, policy blocks, and native failures are not compatibility passes. The [README](../README.md) distinguishes native-tested and fixture-tested adapters.
+
+The Rovo check uses `acli rovodev run` with a fresh config, workspace, empty MCP configuration, and session store beneath its private output directory. It allows a literal `printf` command for each turn, denies other configured tools/commands, and restores only the UUID found in that disposable store. These permissions are CLI settings, not an operating-system sandbox. A pass requires two assistant markers and paired successful tool request/results from their respective snapshot revisions, with a new revision/generation after attachment, metadata-only output, and unchanged source bytes during inspection. Terminal output and prompt echoes cannot satisfy the observation gate. The report records ACLI and Rovo runtime versions separately. Routine CI tests the harness using a synthetic native process and the real AgentView binary; those tests do not establish native compatibility.
+
+Headless Rovo runs may require `BILLING_CLOUD_ID` for the site whose Rovo credits you intend to use. Set that environment variable explicitly if the native CLI asks for a billing site; the isolated test config does not inherit the global config. You can get a site's cloud ID from its `/_edge/tenant_info` endpoint. A missing billing site is a failed precondition, not a successful test. See Atlassian's [session storage documentation](https://support.atlassian.com/rovo/docs/manage-sessions-in-rovo-dev-cli/) and [CLI settings](https://support.atlassian.com/rovo/docs/manage-rovo-dev-cli-settings/).
 
 GitHub Actions runs `make ci` and the Playwright suite on macOS and Linux for pull requests and main pushes. Native model calls remain opt-in. The tag release workflow waits for both platforms, builds four macOS/Linux archives with checksums, and creates a draft GitHub release.
 

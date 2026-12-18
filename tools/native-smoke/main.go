@@ -27,6 +27,10 @@ import (
 type report struct {
 	Agent           string         `json:"agent"`
 	Version         string         `json:"version"`
+	RuntimeVersion  string         `json:"runtime_version,omitempty"`
+	SeedRevision    string         `json:"seed_revision,omitempty"`
+	LiveRevision    string         `json:"post_attach_revision,omitempty"`
+	ToolEvidence    bool           `json:"tool_request_result_verified,omitempty"`
 	ModelOverride   string         `json:"model_override,omitempty"`
 	Outcome         string         `json:"outcome"`
 	Stage           string         `json:"stage"`
@@ -46,14 +50,14 @@ type report struct {
 }
 
 func main() {
-	agent := flag.String("agent", "", "required: claude or codex; starts paid native model calls")
+	agent := flag.String("agent", "", "required: claude, codex, or rovo; starts paid native model calls")
 	binary := flag.String("agentview", "bin/agentview", "built AgentView binary")
 	output := flag.String("output", "test-results", "private artifact parent directory")
 	deadline := flag.Duration("timeout", 90*time.Second, "deadline for each native turn")
 	model := flag.String("model", "", "optional native CLI model override; default uses the CLI's model")
 	flag.Parse()
-	if (*agent != "claude" && *agent != "codex") || *deadline <= 0 || flag.NArg() != 0 {
-		fmt.Fprintln(os.Stderr, "use --agent claude|codex and a positive --timeout; this opts into native model calls")
+	if (*agent != "claude" && *agent != "codex" && *agent != "rovo") || *deadline <= 0 || flag.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "use --agent claude|codex|rovo and a positive --timeout; this opts into native model calls")
 		os.Exit(2)
 	}
 	absBinary, err := filepath.Abs(*binary)
@@ -91,7 +95,7 @@ func main() {
 	fmt.Printf("Native %s smoke: %s (%s)\nReport: %s\n", *agent, r.Outcome, r.Stage, filepath.Join(runDir, "report.json"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		fmt.Fprintln(os.Stderr, "Inspect this run's private stderr files; failure is not a native compatibility pass.")
+		fmt.Fprintln(os.Stderr, "Inspect this run's private stdout/stderr files; failure is not a native compatibility pass.")
 		os.Exit(1)
 	}
 }
@@ -99,6 +103,9 @@ func main() {
 func fatal(err error) { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 
 func run(ctx context.Context, r *report, binary, dir string, deadline time.Duration) (runErr error) {
+	if r.Agent == "rovo" {
+		return runRovo(ctx, r, binary, dir, deadline)
+	}
 	r.Stage = "preflight"
 	if _, err := os.Stat(binary); err != nil {
 		return err
@@ -276,9 +283,23 @@ type observed struct {
 	Captured       bool     `json:"content_captured"`
 	ExecutionState string   `json:"execution_state"`
 	Source         position `json:"source"`
+	ID             string   `json:"occurrence_id"`
+	CaptureMode    string   `json:"capture_mode"`
+	ToolName       string   `json:"tool_name"`
+	ToolCallID     string   `json:"tool_call_id"`
+	IsError        *bool    `json:"is_error"`
+	Correlation    *struct {
+		Status  string `json:"status"`
+		Request *struct {
+			ID string `json:"occurrence_id"`
+		} `json:"request"`
+	} `json:"correlation"`
 }
 
 type position struct {
+	Kind       string `json:"kind"`
+	Revision   string `json:"revision"`
+	ItemIndex  *int   `json:"item_index"`
 	Path       string `json:"path"`
 	Generation int64  `json:"generation"`
 	Offset     int64  `json:"offset"`
