@@ -1,4 +1,4 @@
-.PHONY: build test integration fuzz check ci native-codex native-claude demo
+.PHONY: build test integration fuzz check ci native-codex native-claude native-rovo demo
 
 build:
 	go build -o bin/agentview ./cmd/agentview
@@ -30,6 +30,9 @@ native-codex: build
 
 native-claude: build
 	go run ./tools/native-smoke --agent claude --agentview bin/agentview
+
+native-rovo: build
+	go run ./tools/native-smoke --agent rovo --agentview bin/agentview
 
 demo:
 	go run ./cmd/agentview inspect --agent claude --file testdata/claude.synthetic.jsonl
