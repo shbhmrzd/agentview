@@ -14,7 +14,7 @@ flowchart LR
     E --> O
 ```
 
-`cmd/agentview` parses arguments and drives inspection or polling. `internal/observe` contains the source readers, registered adapters, provider decoders, and normalized event types. The project uses the Go standard library without third-party dependencies.
+`cmd/agentview` parses arguments and drives inspection or polling. `internal/observe` contains the source readers, registered adapters, provider decoders, and normalized event types. `internal/index` uses `modernc.org/sqlite` via `database/sql`. The driver requires Go 1.25+ and supports the existing cgo-free release builds. The CLI and dashboard still operate without creating a database.
 
 Acquisition and interpretation are separate. `Reader` handles appended JSONL for Claude, Codex, and Copilot. `SnapshotReader` handles Rovo replacement documents. Each registered adapter supplies a decoder and declares its capabilities; snapshot adapters also validate candidate documents before accepting them. See the [adapter contract](adapters.md).
 
