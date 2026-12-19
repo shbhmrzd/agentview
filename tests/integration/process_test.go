@@ -26,8 +26,12 @@ const payloadCanary = "INTEGRATION_PRIVATE_PAYLOAD_7d2a"
 var agentviewBinary string
 
 // TestMain builds the actual application exactly once. Child invocations run a
-// deterministic fixture writer, not a coding agent or a model-backed harness.
+// deterministic fixture writer or an isolated test indexer at a crash barrier.
 func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "fault-index-child" {
+		fmt.Fprintln(os.Stderr, runFaultWriter(os.Args[2]))
+		os.Exit(1)
+	}
 	if os.Getenv("AGENTVIEW_FIXTURE_WRITER") == "1" {
 		os.Exit(runFixtureWriter())
 	}
