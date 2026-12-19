@@ -170,6 +170,13 @@ func (n *Normalizer) Normalize(r Record, observedAt time.Time) []Event {
 	for i := range events {
 		e := &events[i]
 		n.calls.Apply(e)
+		// ACP terminal updates can omit the kind of a private tool call.
+		// Status survives a missing match, but its text must not.
+		if e.Agent == "grok" && e.Kind == "tool.result" && e.ContentCaptured &&
+			(e.Call == nil || e.Call.Status != "paired" || e.Call.Request == nil) {
+			e.Content, e.ContentCaptured, e.OutlineAnchor = "", false, ""
+			e.Detail = "Result text omitted without a uniquely paired visible request."
+		}
 		if n.options.SnapshotWindow != nil && e.Kind == "tool.result" && e.Call != nil && e.Call.Status != "paired" {
 			e.EvidenceGap = "Matching request unavailable in the selected snapshot window; inspect adjacent pages."
 		}

@@ -137,6 +137,15 @@ func (c *CallTracker) Apply(e *Event) {
 			c.followupGap = "Preceding results omitted across an uninterpreted record"
 		}
 		c.interruptPending()
+		// A hidden tool call still owns its ID. Reuse must not let a later
+		// visible request claim the private result. Charge the ordinary
+		// bounded identity budget and retain no private request fields.
+		if e.Kind == "record.private" && e.ToolCallID != "" {
+			key := sha256.Sum256([]byte(e.SessionKey + "\x00" + e.ToolCallID))
+			if _, seen := c.seen[key]; !seen && c.remember(key) {
+				c.seen[key] = "interrupted"
+			}
+		}
 		return
 	}
 	if e.Kind == "message.assistant" {
@@ -201,7 +210,7 @@ func (c *CallTracker) Apply(e *Event) {
 			ev.Detail = "Request metadata exceeds the correlation limit"
 			return
 		}
-		request.ContentClipped = len(e.Content) > 1024
+		request.ContentClipped = e.ContentClipped || len(e.Content) > 1024
 		excerpt := e.Content[:min(len(e.Content), 1024)]
 		request.Content = strings.Clone(strings.ToValidUTF8(excerpt, ""))
 		charge := int64(2048 + metadataBytes + len(request.Content))

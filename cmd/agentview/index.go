@@ -42,7 +42,7 @@ func runIndex(ctx context.Context, mode string, args []string, out, errOut io.Wr
 		return 2
 	}
 	if *agent != "" || (mode == "index" && !clearStore) {
-		if a, ok := observe.LookupAdapter(*agent); !ok || a.InputFormat != "jsonl" || (*agent == "copilot" && root != "") {
+		if !index.SupportsProvider(*agent) || (*agent == "copilot" && root != "") {
 			fmt.Fprintln(errOut, "index supports Claude and Codex JSONL, plus explicit Copilot files")
 			return 2
 		}

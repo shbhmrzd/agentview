@@ -75,6 +75,7 @@ func jsonlInfo(name string) AdapterInfo {
 var adapters = map[string]registration{
 	"claude":  {info: jsonlInfo("claude"), newDecoder: func(o NormalizerOptions) decoder { return &claudeDecoder{state(o)} }},
 	"codex":   {info: jsonlInfo("codex"), newDecoder: func(o NormalizerOptions) decoder { return &codexDecoder{state(o)} }},
+	"grok":    {info: grokInfo(), newDecoder: func(o NormalizerOptions) decoder { return &grokDecoder{state(o)} }},
 	"copilot": {info: jsonlInfo("copilot"), newDecoder: func(o NormalizerOptions) decoder { return &copilotDecoder{decoderState: state(o)} }},
 	"rovo": {info: AdapterInfo{Name: "rovo", Version: "0.2.0", InputFormat: "snapshot", Capabilities: Capabilities{
 		History: "partial", Updates: "replacement_snapshots", ToolActivity: "partial", Subagents: "unavailable", ExecutionState: "unknown", SessionIdentity: "native_when_present", Usage: "unavailable", Coordination: "unavailable",

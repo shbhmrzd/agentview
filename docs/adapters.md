@@ -1,6 +1,6 @@
 # Provider adapter contract
 
-Implemented 13 November 2026. Adapters are compiled-in Go implementations. There is no public plugin ABI, remote protocol, or process-control API. Claude, Codex and opt-in Rovo support recursive discovery. Copilot CLI supports [explicit session-state directory observation](directory-observation.md#copilot-cli-directory-discovery) and individual files.
+Implemented 13 November 2026. Adapters are compiled-in Go implementations. There is no public plugin ABI, remote protocol, or process-control API. Claude, Codex and opt-in Rovo support recursive discovery. Copilot CLI supports [explicit session-state directory observation](directory-observation.md#copilot-cli-directory-discovery) and individual files. [Grok Build](grok.md) supports explicit files only.
 
 ## Boundaries
 
@@ -13,7 +13,7 @@ Acquisition and interpretation are separate:
 - `Normalizer` adds shared provenance, observation time, adapter version, capture mode, scoped session keys, and occurrence identities.
 - The CLI selects a registered adapter and reader, then follows the same observation loop for every provider. It owns no native agent process.
 
-The current providers are Claude transcript JSONL, Codex rollout JSONL, Copilot CLI disk event JSONL, and Rovo Dev CLI session-context snapshots. Source evidence is tracked in [provider-format-evidence.md](provider-format-evidence.md) and the current validation levels are summarized in the [README](../README.md).
+The current providers are Claude transcript JSONL, Codex rollout JSONL, Copilot CLI disk event JSONL, Grok Build updates JSONL, and Rovo Dev CLI session-context snapshots. Source evidence is tracked in [provider-format-evidence.md](provider-format-evidence.md) and the current validation levels are summarized in the [README](../README.md).
 
 ## Identity and provenance
 
