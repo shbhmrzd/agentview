@@ -1,4 +1,5 @@
 import {parseOTLP, MAX_OTLP_BYTES} from './otlp.mjs';
+import {appendSDKEvidence} from './sdk-evidence.mjs';
 import {analyzeTrace} from './trace-analysis.mjs';
 import {resolveSessionLinks} from './investigation-links.mjs';
 import {createComparison} from './comparison-panel.mjs';
@@ -132,6 +133,51 @@ export function createInvestigation({api, inventory, selected, navigate, provena
     }
   }
 
+  // OTLP links are navigable evidence, never inferred native ownership.
+  // Only resolved same-trace ancestry comes from the analyzed tree. Search
+  // the bounded import for links in either direction using full span keys.
+  function relationships(span, panel) {
+    const section = element('section',undefined,'inv-relations');
+    section.setAttribute('aria-label','Recorded relationships');
+    const byKey = new Map(data.spans.map(s => [s.key,s]));
+    const numbers = new Map(Array.from($('trace').options,(o,i) => [o.value,i+1]));
+    function group(kind, keys) {
+      const limit = 24;
+      for (const key of keys.slice(0,limit)) {
+        const target = byKey.get(key);
+        if (target?.sdk?.state === 'conflict') {
+          section.append(element('span',kind + ' · Conflicting SDK callbacks · ' + key,'inv-gap'));
+          continue;
+        }
+        if (!target || target.key === span.key) {
+          section.append(element('span',kind + ' · ' + (target ? 'Self-reference' : 'Unavailable') +
+            (key ? ' · ' + key : ''),'inv-gap'));
+          continue;
+        }
+        const label = target.name || target.operation.replaceAll('_',' ');
+        const button = action(kind + ' · ' + label,() => {
+          showTrace(target);
+          $('detail').focus();
+        });
+        button.append(element('small',target.provider + ' · Trace ' + numbers.get(target.traceId) +
+          ' · ' + target.spanId));
+        button.title = key;
+        section.append(button);
+      }
+      if (keys.length > limit) section.append(element('span',kind + ' · ' +
+        (keys.length-limit) + ' more omitted from navigation','inv-gap'));
+    }
+    if (span.relation === 'cycle') section.append(element('span','Parent · Cycle detected','inv-gap'));
+    else if (span.parentKey || span.invalidParent) group('Parent',[span.parentKey]);
+    group('Child',graph.rows.filter(s => s.relation === 'child' && s.parentKey === span.key).map(s => s.key));
+    group('Linked span',span.links);
+    group('Linked from',data.spans.filter(s => s.key !== span.key && s.links.includes(span.key)).map(s => s.key));
+    if (!section.childElementCount) return;
+    section.prepend(element('h4','Recorded relationships'),
+      element('span','Span links alone do not establish handoff or execution order.'));
+    panel.append(section);
+  }
+
   function renderDetail(index) {
     controller?.abort();
     active = index;
@@ -142,6 +188,8 @@ export function createInvestigation({api, inventory, selected, navigate, provena
     const state = span.status === 'unset' ? 'Status unset' : span.status;
     panel.replaceChildren(element('div','Trace · ' + state,'eyebrow'),
       element('h3',span.name || span.operation.replaceAll('_',' ')));
+    panel.append(element('p','Trace provider · ' + span.provider));
+    if (span.excluded) panel.append(element('p','Excluded from trace metrics · ' + span.excluded,'inv-gap'));
     if (session) {
       panel.append(element('p', name(session), 'inv-id'));
       const controls = element('div',undefined,'inv-actions');
@@ -162,6 +210,8 @@ export function createInvestigation({api, inventory, selected, navigate, provena
     } else {
       panel.append(element('p',descriptions[status] + '. No automatic session link.', 'inv-gap'));
     }
+    appendSDKEvidence(panel,span);
+    relationships(span,panel);
     const details = element('details');
     details.append(element('summary','Trace evidence'));
     const ref = span.sessionRef;
@@ -228,6 +278,7 @@ export function createInvestigation({api, inventory, selected, navigate, provena
         renderDetail(i);
         if (matchMedia('(max-width: 760px)').matches) $('detail').focus();
       });
+      button.setAttribute('aria-pressed', String(i === active));
       button.style.paddingInlineStart = 12 + Math.min(span.depth,5) * 10 + 'px';
       const title = span.name || span.operation.replaceAll('_',' ');
       const label = session ? providerName(session.agent) : descriptions[status];
@@ -241,13 +292,21 @@ export function createInvestigation({api, inventory, selected, navigate, provena
     if (force || changed) renderDetail(active);
   }
 
-  function showTrace() {
-    graph = analyzeTrace(data.spans.filter(s => s.traceId === $('trace').value),new Set(data.spans.map(s => s.key)));
-    active = Math.max(0,graph.rows.findIndex(s => s.status === 'error'));
+  function showTrace(target) {
+    const traceId = target?.traceId ?? $('trace').value;
+    const next = analyzeTrace(data.spans.filter(s => s.traceId === traceId),new Set(data.spans.map(s => s.key)));
+    const index = next.rows.findIndex(s => target ? s.key === target.key : s.status === 'error');
+    if (target && index < 0) {
+      message('The selected operation is no longer available.');
+      return;
+    }
+    $('trace').value = traceId;
+    graph = next;
+    active = Math.max(0,index);
     refresh(true);
     $('rows').children[active]?.scrollIntoView({block:'nearest'});
   }
-  $('trace').onchange = showTrace;
+  $('trace').onchange = () => showTrace();
   $('pick').onclick = () => $('file').click();
   $('file').onchange = async event => {
     const file = event.target.files[0];

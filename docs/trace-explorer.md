@@ -37,7 +37,7 @@ Use the [Assessment notebook](assessments.md) to compare a baseline and candidat
 
 ## Investigate your own export
 
-Select a single OTLP JSON request containing `resourceSpans[].scopeSpans[].spans[]`. The explorer does not accept binary protobuf, NDJSON, native agent transcripts or a live stream. Use the conversation dashboard for supported native files. The viewer currently keeps the two sources separate.
+Select a single OTLP JSON request containing `resourceSpans[].scopeSpans[].spans[]`. The explorer does not accept binary protobuf, NDJSON, native agent transcripts or a live stream. Use [Investigation](unified-investigations.md) on the session dashboard to follow explicit span links across traces and check native evidence alongside an export.
 
 The trace selector lists errors per trace. Use **Recorded connections** to follow an explicit parent or span link, even when a link opens a different trace. A link alone cannot tell you whether a parent actually read a reply. **Source evidence** gives the array position, full trace and span IDs and timestamps. Rows are ordered by hierarchy, then siblings by recorded start and ID. Replay reveals whole records, including their recorded outcomes, in this display order. It cannot reconstruct what the agent knew at a given instant.
 

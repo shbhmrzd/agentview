@@ -22,6 +22,14 @@ Open the printed URL and choose **Investigation** in the sidebar. Choose **Inclu
 3. Choose **Open session** to read the review in context. Reopen **Investigation** and choose **Answer the developer → Trace evidence**. The response recommends multiplying by `time.Millisecond`. The recorded workflow has no successful rerun.
 4. Use **Clear** to forget this import and your pins. Closing the panel preserves the investigation in this tab. Reloading the dashboard clears it.
 
+## Follow a handoff across traces
+
+Choose an operation and open **Recorded relationships**. **Parent** and **Child** follow recorded ancestry within one trace. **Linked span** follows a link declared on the selected operation, and **Linked from** takes you back to a span that references it. Both directions can switch traces within the same file. Check **Trace evidence** for the complete IDs. The trace provider is the provider reported by instrumentation. The session label identifies the local recording application.
+
+Links require the exact trace and span IDs. Selecting a relationship never initiates a native lookup. Use **Inspect tool call** on the destination to check its own request and result. A link alone cannot prove that another agent received a message or acted on a result.
+
+Conflicting or missing destinations stay unavailable. Cyclic parent edges and self-references cannot be followed. The panel shows up to 24 relationships of each type and reports any excess. Metadata-only imports use operation types instead of span names.
+
 ## When no trace is available
 
 Select a session and choose **Investigation → Pin selected session**. Close the panel, select another session and repeat. Reopen a pin to compare the original histories. Up to eight pins stay local to the tab. A manual group makes no claim about who called whom. Replaced sources must be selected again.

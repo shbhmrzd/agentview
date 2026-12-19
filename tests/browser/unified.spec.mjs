@@ -140,8 +140,142 @@ test('manually grouped sessions stay separate from automatic evidence, even with
   await expect(page.locator('.inv-chip')).toHaveCount(0);
 });
 
+// Reuse both span IDs and native call IDs across traces. A third trace is
+// absent, even though its linked span ID exists in both loaded traces.
+async function openLinkedTraces(page) {
+  const doc = JSON.parse(await readFile(workflow,'utf8'));
+  const scope = doc.resourceSpans[0].scopeSpans[0];
+  const [parent,failed,review,read] = scope.spans;
+  scope.spans = [parent,failed,review,read];
+  review.traceId = read.traceId = 'b'.repeat(32);
+  delete review.parentSpanId;
+  review.spanId = read.parentSpanId = parent.spanId;
+  read.spanId = failed.spanId;
+  failed.links = [
+    {traceId:read.traceId, spanId:read.spanId},
+    {traceId:'c'.repeat(32), spanId:read.spanId},
+  ];
+  await page.locator('#inv-file').setInputFiles({
+    name:'linked.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(doc)),
+  });
+  await expect(page.locator('#inv-trace')).toHaveValue(failed.traceId);
+  return {failed,read,review};
+}
+
+test('recorded links navigate across traces and back without starting a native lookup', async ({workspace}) => {
+  const {page} = workspace;
+  const lookups = [];
+  page.on('request', req => {
+    if (new URL(req.url()).pathname === '/api/investigation') lookups.push(req.url());
+  });
+  await page.locator('#inv-content').check();
+  const {failed,read,review} = await openLinkedTraces(page);
+  const detail = page.locator('#inv-detail');
+  const paths = detail.getByRole('region',{name:'Recorded relationships'});
+  const current = page.locator('#inv-rows [aria-pressed=true]');
+  await expect(current).toContainText(failed.name);
+  await expect(detail).toContainText('Trace provider · openai');
+  await expect(paths).toContainText('Linked span · Unavailable');
+  const link = paths.getByRole('button',{name:/^Linked span · /});
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveAttribute('title',read.traceId + '/' + read.spanId);
+  await expect(link).toContainText(read.name);
+  await link.click();
+  await expect(page.locator('#inv-trace')).toHaveValue(read.traceId);
+  await expect(current).toContainText(read.name);
+  await expect(detail).toContainText('Claude Code');
+  await expect(detail).toContainText('Trace provider · anthropic');
+
+  await paths.getByRole('button',{name:/^Parent · /}).click();
+  await expect(current).toContainText(review.name);
+  await paths.getByRole('button',{name:/^Child · /}).click();
+  await expect(current).toContainText(read.name);
+  expect(lookups).toHaveLength(0);
+  await detail.getByRole('button',{name:'Inspect tool call'}).click();
+  await expect(detail.locator('.inv-evidence')).toContainText('return 500');
+  const back = paths.getByRole('button',{name:/^Linked from · /});
+  await expect(back).toHaveAttribute('title',failed.traceId + '/' + failed.spanId);
+  await back.click();
+  await expect(page.locator('#inv-trace')).toHaveValue(failed.traceId);
+  await expect(current).toContainText(failed.name);
+  await expect(detail.locator('.inv-evidence')).not.toContainText('return 500');
+  expect(lookups).toHaveLength(1);
+});
+
+test('cycles, conflicts and missing or excess links never choose a fallback span',async ({workspace}) => {
+  const {page} = workspace;
+  const doc = JSON.parse(await readFile(workflow,'utf8'));
+  const scope = doc.resourceSpans[0].scopeSpans[0];
+  const [parent,failed,conflict] = scope.spans;
+  const {traceId,spanId} = failed;
+  parent.parentSpanId = spanId;
+  failed.parentSpanId = parent.spanId;
+  failed.links = [{traceId,spanId},{traceId,spanId:conflict.spanId}];
+  const other = {traceId:'d'.repeat(32),spanId:spanId, name:'omitted conflict'};
+  const incoming = Array.from({length:26},(_,i) => ({
+    traceId:other.traceId,spanId:(100+i).toString(16).padStart(16,'0'),
+    links:[{traceId,spanId}]
+  }));
+  scope.spans = [parent,failed,conflict,{...conflict,name:other.name},other,...incoming];
+  await page.locator('#inv-file').setInputFiles({
+    name:'gaps.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))
+  });
+  const detail = page.locator('#inv-detail');
+  const paths = detail.getByRole('region',{name:'Recorded relationships'});
+  await expect(paths).toContainText('Parent · Cycle detected');
+  await expect(paths).toContainText('Linked span · Self-reference');
+  await expect(paths).toContainText('Linked span · Unavailable');
+  await expect(paths).toContainText('Linked from · 2 more omitted');
+  await expect(paths.getByRole('button')).toHaveCount(24);
+  await expect(paths.getByRole('button',{name:/^Linked from · /})).toHaveCount(24);
+  await expect(detail).toContainText('Excluded from trace metrics · Unresolved parent');
+});
+
+test('a conflicting SDK callback is evidence of a gap, not a parent destination',async ({workspace}) => {
+  const {page} = workspace;
+  const doc = JSON.parse(await readFile(resolve('examples/openai-agents/fixture.json'),'utf8'));
+  const root = doc.resourceSpans[0].scopeSpans[0].spans[0];
+  delete root.startTimeUnixNano;
+  delete root.endTimeUnixNano;
+  for (const key of ['agentview.sdk.kind','gen_ai.operation.name','agentview.sdk.state']) {
+    root.attributes.find(a => a.key === key).value.stringValue =
+      key === 'agentview.sdk.state' ? 'conflict' : 'unsupported';
+  }
+  await page.locator('#inv-file').setInputFiles({
+    name:'callbacks.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))
+  });
+  const detail = page.locator('#inv-detail');
+  const paths = detail.getByRole('region',{name:'Recorded relationships'});
+  await expect(paths).toContainText('Parent · Conflicting SDK callbacks');
+  await expect(paths.getByRole('button',{name:/^Parent/})).toHaveCount(0);
+  await page.locator('#inv-rows button').filter({hasText:'unsupported'}).click();
+  await expect(detail).toContainText('Conflicting callbacks. Parent and timing are unavailable.');
+  await expect(detail).toContainText('Original SDK identifiers');
+});
+
 test.describe('metadata-only session observer',() => {
   test.use({includeContent:false});
+  test('cross-trace navigation preserves metadata-only labels and lookup results', async ({workspace}) => {
+    const {page} = workspace;
+    const {failed,read} = await openLinkedTraces(page);
+    const detail = page.locator('#inv-detail');
+    const paths = detail.getByRole('region',{name:'Recorded relationships'});
+    const panel = page.locator('#investigation');
+    const privateText = /TestRetryDelay|retry\.go|got 500ns|return 500/;
+    const link = paths.getByRole('button',{name:/^Linked span · /});
+    await expect(link).toHaveAttribute('title',read.traceId + '/' + read.spanId);
+    await expect(panel).not.toContainText(privateText);
+    await link.click();
+    await expect(page.locator('#inv-trace')).toHaveValue(read.traceId);
+    await expect(detail).toContainText('Trace provider · anthropic');
+    await detail.getByRole('button',{name:'Inspect tool call'}).click();
+    await expect(detail.locator('.inv-evidence')).toContainText('Content hidden');
+    await expect(panel).not.toContainText(privateText);
+    await paths.getByRole('button',{name:/^Linked from · /}).click();
+    await expect(page.locator('#inv-trace')).toHaveValue(failed.traceId);
+    await expect(panel).not.toContainText(privateText);
+  });
+
   test('local payloads stay hidden and a provider name cannot supply a missing source',async ({workspace}) => {
     const {page} = workspace;
     await expect(page.locator('#inv-content')).toBeDisabled();
@@ -155,7 +289,8 @@ test.describe('metadata-only session observer',() => {
     call.attributes = call.attributes.filter(a => a.key !== 'agentview.source');
     await page.locator('#inv-file').setInputFiles({name:'other.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))});
     await expect(page.locator('#inv-detail')).toContainText('Missing source name');
-    await expect(page.locator('#inv-detail button')).toHaveCount(0);
+    await expect(page.locator('#inv-detail')).toContainText('No automatic session link');
+    await expect(page.locator('#inv-detail').getByRole('button',{name:/^(Open session|Inspect tool call)$/})).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.locator('#theme-select').selectOption('dark');
     await page.locator('#inv-open').click();
