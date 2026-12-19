@@ -3,6 +3,7 @@ import {analyzeTrace} from './trace-analysis.mjs';
 import {mountChecks} from './trace-checks.mjs';
 import {parseBundle, serializeBranch, MAX_BUNDLE_BYTES} from './trace-bundle.mjs';
 import {appendSDKEvidence} from './sdk-evidence.mjs';
+import {mountWaitAnalysis} from './wait-analysis.mjs';
 import {demoTrace} from './trace-demo.mjs';
 
 const $ = id => document.getElementById(id);
@@ -94,6 +95,7 @@ function openTrace(id, target) {
   $('coverage').hidden = !notes.length;
   $('coverage').querySelector('summary').textContent = 'Coverage notes (' + notes.length + ') · ' + (notes[0] || '');
   $('coverage').querySelector('ul').replaceChildren(...notes.map(note => create('li',note)));
+  mountWaitAnalysis($('wait-analysis'), graph, {jump, duration, records});
   $('axis').replaceChildren(create('span','0'),create('span',duration(t.elapsedMs)));
   $('step').max = rows.length;
   $('find-error').disabled = !errors;

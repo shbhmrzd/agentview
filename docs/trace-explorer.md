@@ -21,6 +21,10 @@ Open the URL printed by AgentView. This mode serves the viewer on loopback with 
 4. Choose **Start replay**. Use **+** or the slider's arrow keys to reveal complete spans, parent first. **Next error** advances to a recorded error in the selected trace. **Show all** restores the full tree.
 5. Choose **Download sample JSON** to inspect or modify this synthetic export. Open it again via **Open OTLP file** to see the default metadata view. Enable **Include content on next import** and reopen it to inspect supported text.
 
+## Locate slow work
+
+Open **Where did the time go?** to [break down the selected workflow](wait-analysis.md) and jump to the longest measured calls. Overlapping intervals count once. Uncovered time cannot establish that an agent was idle.
+
 ## Check an expected answer
 
 Select **Answer the developer**, open **Check answer** and enter `The fixture passes 10% but the assertion expects 20%.` Choose **Contains** and run the check. The result is **Supported** because the recorded answer includes that sentence. Switch to **Exact match** and try again. The result becomes **Contradicted** because the full answer also recommends a next step. Both verdicts refer to the chosen text rule. Neither can determine factual accuracy or prove a fix.

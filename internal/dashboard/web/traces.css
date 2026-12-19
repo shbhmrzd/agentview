@@ -41,6 +41,11 @@ p,small,.import label,footer,.heading,dt { color:var(--muted) }
 #metrics strong { display:block; font-size:24px; font-weight:640; letter-spacing:-.6px; font-variant-numeric:tabular-nums }
 #coverage,#error,.missing { padding:12px; border-radius:8px; background:var(--warning-bg); color:var(--warning); margin-bottom:14px; overflow-wrap:anywhere }
 #coverage summary { color:inherit }
+#wait-analysis { margin-bottom:14px; border:1px solid var(--line); border-radius:8px }
+#wait-analysis .note { border:0 }
+#wait-analysis p { max-width:86ch; margin:8px 0 }
+#wait-analysis dl { max-width:360px; font-variant-numeric:tabular-nums }
+#wait-analysis dd { text-align:right }
 .grid { display:grid; gap:18px; grid-template-columns:minmax(0,1.95fr) minmax(350px,1fr); align-items:start }
 .panel { min-width:0; border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:0 2px 7px color-mix(in srgb,var(--shadow) 30%,transparent) }
 .bar { min-height:60px; padding:12px 18px; flex-wrap:wrap; border-bottom:1px solid var(--line) }
