@@ -184,29 +184,36 @@ function project(raw, source, includeContent, includeSessionRefs, warn) {
     if (value && n === null) warn('Invalid token counts were omitted.');
     return n;
   };
-  let input, output, answer = null;
+  let input, output, prompt, answer = null;
+  // The preview may flatten several messages or omit unsupported parts.
+  // Only the original unambiguous message can supply assessment evidence.
+  function complete(messages, text, role) {
+    const only = messages[0];
+    return modelCalls.has(operation) && [0,1].includes(code) && !raw.droppedAttributesCount &&
+      messages.length === 1 && only?.role === role &&
+      (role === 'user' ? Object.keys(only).length === 2 :
+        Object.keys(only).length === 3 && ['stop','end_turn'].includes(only.finish_reason)) &&
+      Array.isArray(only.parts) && only.parts.length === 1 && only.parts[0]?.type === 'text' &&
+      Object.keys(only.parts[0]).length === 2 && text.length <= maxText && text.trim();
+  }
   if (includeContent && operation === 'execute_tool') {
     input = readContent(attr('tool.call.arguments'),warn,toolContent);
     output = readContent(attr('tool.call.result'),warn,toolContent);
   } else if (includeContent) {
-    input = readContent(attr('input.messages'),warn,m => messageText(m,warn));
+    input = readContent(attr('input.messages'),warn,messages => {
+      const text = messageText(messages,warn);
+      if (complete(messages, text, 'user')) prompt = text;
+      return text;
+    });
     output = readContent(attr('output.messages'),warn,messages => {
       const text = messageText(messages,warn);
-      const only = messages[0];
-      // Outcome checks require a single complete answer, not an excerpt,
-      // a tool turn or just one of several alternatives.
-      if (modelCalls.has(operation) && [0,1].includes(code) && !raw.droppedAttributesCount &&
-          messages.length === 1 && only?.role === 'assistant' && ['stop','end_turn'].includes(only.finish_reason) &&
-          Object.keys(only).every(k => ['role','parts','finish_reason'].includes(k)) &&
-          Array.isArray(only.parts) && only.parts.length === 1 && only.parts[0]?.type === 'text' &&
-          Object.keys(only.parts[0]).length === 2 &&
-          text.length <= maxText && text.trim()) answer = text;
+      if (complete(messages, text, 'assistant')) answer = text;
       return text;
     });
   }
   return {
     key:traceId + '/' + spanId, traceId, spanId, parentKey:parent ? traceId + '/' + parent : null,
-    ...(sessionRef ? {sessionRef} : {}),
+    ...(sessionRef ? {sessionRef} : {}), ...(prompt ? {prompt} : {}),
     ...(invalidParent ? {invalidParent:true} : {}), links:[...links], provider, operation, status,
     start, end, source, name:label(raw.name),
     model:label(attr('response.model')?.stringValue ?? attr('request.model')?.stringValue),

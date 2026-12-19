@@ -31,6 +31,10 @@ Select **Answer the developer**, open **Check answer** and enter `The fixture pa
 
 Checks require opt-in content and a single complete assistant text response on a supported model operation with a recognized stop reason. A missing or ambiguous answer, hidden content, an error, truncation or a tool result gives **Insufficient evidence**. The comparison is case-sensitive and normalizes line endings. Spaces count. Expectations are literal text and never run as code. They stay in the current browser panel and clear on a different selection or reload.
 
+## Compare prompt versions
+
+Use the [Assessment notebook](assessments.md) to compare a baseline and candidate against the same criterion. Check how many examples could be graded before interpreting a pass rate.
+
 ## Investigate your own export
 
 Select a single OTLP JSON request containing `resourceSpans[].scopeSpans[].spans[]`. The explorer does not accept binary protobuf, NDJSON, native agent transcripts or a live stream. Use the conversation dashboard for supported native files. The viewer currently keeps the two sources separate.

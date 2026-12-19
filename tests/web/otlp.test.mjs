@@ -112,6 +112,7 @@ test('opt-in model content accepts both structured and stringified messages, fil
   ]}}]}});
   const row = read(operation,input,output(assistant),attr('system','anthropic'),attr('system_instructions','private'));
   assert.equal(row.input,'Question');
+  assert.equal(row.prompt,'Question');
   assert.equal(row.output,part.content);
   assert.equal(row.answer,part.content);
   assert.equal(row.provider,'anthropic');
@@ -120,6 +121,25 @@ test('opt-in model content accepts both structured and stringified messages, fil
   assert.equal(mixed.output,part.content);
   assert.equal(mixed.answer,null);
   assert.doesNotMatch(JSON.stringify(mixed),/private/);
+});
+
+test('a prompt needs a complete user message on a model call with explicit content consent', () => {
+  const question = {role:'user',parts:[{type:'text',content:' private question '}]};
+  const input = (...messages) => attr('input.messages', JSON.stringify(messages));
+  const valid = input(question), raw = withAttrs(operation, valid);
+  assert.equal(read(operation, valid).prompt, ' private question ');
+  assert.doesNotMatch(JSON.stringify(parseOTLP(file(raw))), /private question|prompt/);
+  for (const candidate of [
+    input(question,question),input(assistant),input({...question,extra:true}),
+    input({...question,parts:[part,part]}),input({...question,parts:[{...part,extra:true}]}),
+    input({...question,parts:[{type:'image'},part]}),input({...question,parts:[{...part,content:' '}]}),
+    input({...question,parts:[{...part,content:'x'.repeat(8193)}]}),
+  ]) assert.equal(read(operation,candidate).prompt, undefined);
+  assert.equal(read(attr('operation.name','invoke_agent'),valid).prompt, undefined);
+  assert.equal(read(operation,valid,valid).prompt, undefined);
+  for (const changes of [{droppedAttributesCount:1},{status:{code:2}},{status:{code:99}}]) {
+    assert.equal(parseOTLP(file({...raw,...changes}),verbose).spans[0].prompt, undefined);
+  }
 });
 
 test('only one unambiguous, complete model answer qualifies for a literal check', () => {

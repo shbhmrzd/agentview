@@ -211,7 +211,7 @@ func TestTraceViewerAssets(t *testing.T) {
 		}
 		defer s.Close()
 		handler := s.Handler()
-		for _, path := range []string{"/traces.html", "/traces.css", "/traces.mjs", "/trace-checks.mjs", "/trace-bundle.mjs", "/wait-analysis.mjs", "/trace-analysis.mjs", "/trace-demo.mjs", "/sdk-evidence.mjs", "/otlp.mjs", "/themes.css", "/theme.js"} {
+		for _, path := range []string{"/traces.html", "/traces.css", "/traces.mjs", "/assessments.mjs", "/trace-checks.mjs", "/trace-bundle.mjs", "/wait-analysis.mjs", "/trace-analysis.mjs", "/trace-demo.mjs", "/sdk-evidence.mjs", "/otlp.mjs", "/themes.css", "/theme.js"} {
 			r := httptest.NewRequest(http.MethodGet, "http://"+s.authority+path, nil)
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)

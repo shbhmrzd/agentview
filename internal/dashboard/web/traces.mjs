@@ -4,6 +4,7 @@ import {mountChecks} from './trace-checks.mjs';
 import {parseBundle, serializeBranch, MAX_BUNDLE_BYTES} from './trace-bundle.mjs';
 import {appendSDKEvidence} from './sdk-evidence.mjs';
 import {mountWaitAnalysis} from './wait-analysis.mjs';
+import {createAssessments} from './assessments.mjs';
 import {demoTrace} from './trace-demo.mjs';
 
 const $ = id => document.getElementById(id);
@@ -22,7 +23,7 @@ const duration = ms => {
   if (ms >= 1000) return Number((ms / 1000).toFixed(3)) + ' s';
   return Number(ms.toFixed(3)) + ' ms';
 };
-let records, graph, current, includeContent, isBranch, loadId = 0;
+let assessments, records, graph, current, includeContent, isBranch, loadId = 0;
 const groups = new Map(), byKey = new Map(), incoming = new Map();
 
 function showFile(text, content, kind = 'otlp') {
@@ -33,6 +34,7 @@ function showFile(text, content, kind = 'otlp') {
   records = data;
   isBranch = branch;
   includeContent = !branch && content;
+  assessments = includeContent ? createAssessments(records, jump) : null;
   groups.clear();
   byKey.clear();
   incoming.clear();
@@ -220,6 +222,7 @@ function select(index) {
   for (const key of incoming.get(row.key) ?? []) links.append(reference('Linked from',key));
   if (links.childElementCount) panel.append(create('h4','Recorded connections'), links);
   if (!isBranch) mountChecks(panel, row);
+  assessments?.mount(panel, row);
   const source = create('details',null,'source');
   source.append(create('summary','Source evidence'));
   const relative = ns => ns === null ? null : String(Number(BigInt(ns) / 1000000n));
