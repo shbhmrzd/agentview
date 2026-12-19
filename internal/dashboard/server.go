@@ -203,6 +203,10 @@ func writeJSON(w http.ResponseWriter, value any) {
 }
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/investigation" {
+		s.investigation(w, r)
+		return
+	}
 	if r.URL.Path == "/api/sessions" {
 		writeJSON(w, s.Store.Snapshot())
 		return

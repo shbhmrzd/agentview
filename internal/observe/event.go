@@ -10,6 +10,8 @@ import (
 )
 
 type Event struct {
+	// First block of each JSONL data record only. Retain no raw bytes or public fingerprint.
+	RecordDigest     [sha256.Size]byte `json:"-"`
 	Metadata         *SourceMetadata   `json:"source_metadata,omitempty"`
 	SnapshotCoverage *SnapshotCoverage `json:"snapshot_coverage,omitempty"`
 	// OutlineAnchor identifies a recorded block across content-enabled history reads.
@@ -238,6 +240,9 @@ func ignored(e Event) Event {
 func identify(events []Event, r Record, outlineAnchorScope string) []Event {
 	// Hash a potentially large record once, rather than once per message block.
 	recordDigest := sha256.Sum256(r.Data)
+	if len(events) > 0 && len(r.Data) > 0 && r.Source.Kind == "jsonl" {
+		events[0].RecordDigest = recordDigest
+	}
 	for i := range events {
 		h := sha256.New()
 		position := i

@@ -61,6 +61,7 @@ type Entry struct {
 }
 
 type Session struct {
+	records            recordFingerprint
 	CaptureMode        string                    `json:"capture_mode,omitempty"`
 	SnapshotRevision   string                    `json:"snapshot_revision,omitempty"`
 	SnapshotUpdatedAt  string                    `json:"snapshot_updated_at,omitempty"`
@@ -213,6 +214,10 @@ func (s *Store) apply(e observe.Event) {
 		item = &Session{ID: id, Agent: e.Agent, Path: e.Source.Path, Project: filepath.Base(filepath.Dir(e.Source.Path)), Status: "indexing", Generation: e.Source.Generation}
 		s.sessions[id] = item
 	}
+	if e.Source.ReaderID != item.ReaderID || e.Source.Generation != item.Generation {
+		item.records = recordFingerprint{}
+	}
+	item.records.add(&e)
 	item.CaptureMode = e.CaptureMode
 	if e.Kind == "snapshot.updated" {
 		item.events = nil
