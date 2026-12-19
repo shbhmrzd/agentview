@@ -28,6 +28,8 @@ Open the printed URL or choose **Trace explorer** in the regular dashboard. [Wal
 
 [Share a redacted trace branch](docs/trace-bundles.md) with a maintainer. Preview exactly what travels or [try the synthetic issue attachment](testdata/trace-branch.synthetic.json) using **Open branch**. Branches keep relative timing and relationships, which may still identify a workflow.
 
+[Try the OpenAI Agents SDK example](examples/openai-agents/README.md) to inspect an explicit handoff and a failed function offline. Open its synthetic JSON directly in **Trace explorer** or use the optional Python processor in a dedicated application.
+
 ## What can I debug?
 
 **Follow one task across agents.** Start with the failing command, see why a reviewer was called and check what came back. [Explore a worked example with the agent tree](docs/debugging.md#understand-a-delegated-task). Each link should lead to recorded evidence. Where the trace runs out, AgentView shows the gap.

@@ -12,7 +12,7 @@ const providers = new Set([
 ]);
 const operations = new Set([
   'unknown','chat','generate_content','text_completion','create_agent','embeddings',
-  'execute_tool','invoke_agent','invoke_workflow','retrieval',
+  'execute_tool','invoke_agent','invoke_workflow','retrieval','handoff','unsupported',
 ]);
 const statuses = new Set(['ok','error','unset']);
 const integer = (value, max) => Number.isSafeInteger(value) && value >= 0 && value <= max;

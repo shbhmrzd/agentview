@@ -2,6 +2,7 @@ import {parseOTLP, MAX_OTLP_BYTES} from './otlp.mjs';
 import {analyzeTrace} from './trace-analysis.mjs';
 import {mountChecks} from './trace-checks.mjs';
 import {parseBundle, serializeBranch, MAX_BUNDLE_BYTES} from './trace-bundle.mjs';
+import {appendSDKEvidence} from './sdk-evidence.mjs';
 import {demoTrace} from './trace-demo.mjs';
 
 const $ = id => document.getElementById(id);
@@ -196,6 +197,7 @@ function select(index) {
     pair('Tokens', (row.inputTokens ?? '?') + ' in · ' + (row.outputTokens ?? '?') + ' out');
   }
   panel.append(info);
+  appendSDKEvidence(panel, row);
   if (row.relation === 'cycle') panel.append(create('p', 'Parent cycle. Ordering is uncertain.', 'missing'));
   if (row.invalidParent) panel.append(create('p', 'Invalid parent ID.', 'missing'));
   if (includeContent) {

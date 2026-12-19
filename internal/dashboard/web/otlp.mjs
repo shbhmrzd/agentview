@@ -1,3 +1,5 @@
+import {sdkMapping, applySDKMapping, enforceSDKAliases} from './sdk-evidence.mjs';
+
 // Local OTLP/JSON ExportTraceServiceRequest, mapping v1. Only explicit IDs
 // form edges. Neither the resource nor an inferred model identifies a provider.
 export const MAX_OTLP_BYTES = 8 * 1024 * 1024;
@@ -248,16 +250,16 @@ export function parseOTLP(text, {includeContent = false, includeSessionRefs = fa
           continue;
         }
         const key = trace + '/' + span;
-        const previous = records.get(key);
+        const previous = records.get(key), mapping = sdkMapping(scope.scope, raw);
         if (previous) {
-          if (sameRecord(previous.raw,raw)) duplicates++;
+          if (previous.mapping === mapping && sameRecord(previous.raw,raw)) duplicates++;
           else {
             omitted += previous.raw ? 2 : 1;
             previous.raw = null;
             warn('Conflicting records for the same span ID were excluded.');
           }
         } else if (records.size < MAX_OTLP_SPANS) {
-          records.set(key, {raw, source:`resourceSpans[${i}].scopeSpans[${j}].spans[${k}]`});
+          records.set(key, {raw, mapping, source:`resourceSpans[${i}].scopeSpans[${j}].spans[${k}]`});
         } else {
           omitted++;
           warn('Only the first 500 distinct span IDs were considered.');
@@ -265,10 +267,22 @@ export function parseOTLP(text, {includeContent = false, includeSessionRefs = fa
       }
     }
   }
-  const spans = [];
-  for (const {raw, source} of records.values()) {
-    if (raw) spans.push(project(raw, source, includeContent === true, includeSessionRefs === true, warn));
+  const projected = [];
+  for (const {raw, source, mapping} of records.values()) {
+    if (!raw) continue;
+    if (!mapping) {
+      projected.push(project(raw, source, includeContent === true, includeSessionRefs === true, warn));
+      continue;
+    }
+    const row = project({...raw, attributes:[], links:[]}, source, false, false, warn);
+    if (applySDKMapping(row, raw, mapping, includeContent, warn)) projected.push(row);
+    else {
+      omitted++;
+      warn('Invalid OpenAI Agents SDK records were omitted.');
+    }
   }
+  const spans = enforceSDKAliases(projected, warn);
+  omitted += projected.length - spans.length;
   if (!spans.length) warn('No usable spans in this export.');
   return {spans, warnings:[...warnings], duplicates, omitted};
 }
