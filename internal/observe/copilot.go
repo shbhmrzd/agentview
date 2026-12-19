@@ -22,7 +22,8 @@ func (id *copilotID) UnmarshalJSON(raw []byte) error {
 
 type copilotDecoder struct {
 	decoderState
-	child bool
+	child      bool
+	expectedID string // Directory discovery only. An explicit file may have an arbitrary name.
 }
 
 // Copilot mixes agent-scoped and root events in one log. A root selection
@@ -70,6 +71,10 @@ func (n *copilotDecoder) Decode(r Record, base Event) []Event {
 	}
 	setTimestamp(&base, row.Timestamp)
 	n.child = row.AgentID != ""
+	if n.expectedID != "" && n.sessionID == "" && row.Type != "session.start" {
+		base.EvidenceGap = "Missing matching Copilot session header"
+		return []Event{invalid(base)}
+	}
 	switch row.Type {
 	case "subagent.started", "subagent.completed", "subagent.failed":
 		// These describe the delegation call. They are neither additional
@@ -222,7 +227,8 @@ func (n *copilotDecoder) sessionContext(raw json.RawMessage, base Event) Event {
 	switch base.NativeType {
 	case "session.start", "session.resume":
 		if base.NativeType == "session.start" {
-			if data.SessionID == "" {
+			if data.SessionID == "" || n.expectedID != "" && string(data.SessionID) != n.expectedID {
+				base.EvidenceGap = "Missing or mismatched Copilot session identity"
 				return invalid(base)
 			}
 			n.sessionID, base.SessionID = string(data.SessionID), string(data.SessionID)

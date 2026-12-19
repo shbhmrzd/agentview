@@ -1,6 +1,6 @@
 # Provider adapter contract
 
-Implemented 13 November 2026. Adapters are compiled-in Go implementations. There is no public plugin ABI, remote protocol, or process-control API. Recursive directory discovery is available for Claude, Codex, and opt-in Rovo; Copilot currently requires an explicit file.
+Implemented 13 November 2026. Adapters are compiled-in Go implementations. There is no public plugin ABI, remote protocol, or process-control API. Claude, Codex and opt-in Rovo support recursive discovery. Copilot CLI supports [explicit session-state directory observation](directory-observation.md#copilot-cli-directory-discovery) and individual files.
 
 ## Boundaries
 

@@ -55,7 +55,7 @@ func main() {
 
 func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
-		fmt.Fprintln(out, "AgentView local session observer\nUsage: agentview serve [--agent all|claude|codex|rovo] [--include-rovo] [--include-content]\n       agentview serve --agent <claude|codex|rovo> --dir <root> [--listen 127.0.0.1:7433]\n       agentview serve --traces-only [--listen 127.0.0.1:7433]\n       agentview <inspect|follow> --agent <adapter> --file <source> [--include-content]\n       agentview <inspect|follow> --agent <claude|codex|rovo> --dir <root> [--history none|all]\n       agentview index --store <private-dir> --agent <adapter> (--file <source> | --dir <root>)\n       agentview search --store <private-dir> [--failures] [--context 2]\n       agentview adapters\nServe opens a local browser dashboard; use the printed URL. By default it discovers Claude/Codex roots. Use --traces-only to inspect local OTLP exports without observing session files. Rovo requires --agent rovo or --include-rovo; --dir overrides a single provider root.\nDirectory follow defaults to history none; inspect defaults to all.\nCLI output: text in terminals, JSONL in pipes (--format text|jsonl). Process state stays unknown. Only index and search use a persistent store.")
+		fmt.Fprintln(out, "AgentView local session observer\nUsage: agentview serve [--agent all|claude|codex|rovo] [--include-rovo] [--include-content]\n       agentview serve --agent <claude|codex|rovo> --dir <root> [--listen 127.0.0.1:7433]\n       agentview serve --traces-only [--listen 127.0.0.1:7433]\n       agentview <inspect|follow> --agent <adapter> --file <source> [--include-content]\n       agentview <inspect|follow> --agent <claude|codex|copilot|rovo> --dir <root> [--history none|all]\n       agentview index --store <private-dir> --agent <adapter> (--file <source> | --dir <root>)\n       agentview search --store <private-dir> [--failures] [--context 2]\n       agentview adapters\nServe opens a local browser dashboard; use the printed URL. By default it discovers Claude/Codex roots. Use --traces-only to inspect local OTLP exports without observing session files. Rovo requires --agent rovo or --include-rovo; --dir overrides a single provider root.\nCopilot inspect/follow --dir takes the session-state directory.\nDirectory follow defaults to history none; inspect defaults to all.\nCLI output: text in terminals, JSONL in pipes (--format text|jsonl). Process state stays unknown. Only index and search use a persistent store.")
 		return 0
 	}
 	mode := args[0]
@@ -87,7 +87,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	flags.SetOutput(errOut)
 	agent := flags.String("agent", "", "adapter name (required; see agentview adapters)")
 	path := flags.String("file", "", "explicit regular source file (required; final-component symlinks rejected)")
-	dir := flags.String("dir", "", "session directory to discover recursively (claude/codex/rovo; mutually exclusive with --file)")
+	dir := flags.String("dir", "", "session root (claude/codex/rovo recursive, copilot session-state only; mutually exclusive with --file)")
 	history := flags.String("history", "", "directory startup history: none or all (follow defaults to none, inspect to all)")
 	format := flags.String("format", "auto", "output: auto (text in terminals, JSONL in pipes), text, or jsonl")
 	content := flags.Bool("include-content", false, "include user-facing messages and tool payloads; reasoning remains omitted")
