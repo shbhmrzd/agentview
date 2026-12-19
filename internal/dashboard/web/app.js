@@ -1,4 +1,4 @@
-import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, parentFollowupTarget, titleSourceLabel, splitDiagnostics, providerName, providerIcon} from './helpers.mjs';
+import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, spawnInstruction, toolEvidence, parentFollowupTarget, titleSourceLabel, splitDiagnostics, providerName, providerIcon} from './helpers.mjs';
 import {createTour} from './tour.mjs';
 import {groupConversations, visibleConversations, conversationActivity, shortID} from './conversations.mjs';
 import {createOutline} from './outline.mjs';
@@ -109,13 +109,24 @@ function provenance(e) {
   return details;
 }
 
-function appendEvidence(pane, e, parent = session()) {
+function appendEvidence(pane, e, parent = session(), {spawn = false} = {}) {
   if (e.kind === 'message.assistant' && parent?.context?.parent_thread_id) appendParentFollowup(pane, parent, e);
+  const pair = spawn ? element('div', 'spawn-pair') : pane;
   if (e.request) {
-    const request=element('details','paired-request'); request.dataset.key = `paired:${parent?.id}:${e.id || e.sequence}`;
+    const request = element('details','paired-request');
+    request.dataset.key = spawn ? `paired:${pane.dataset.key}` : `paired:${parent?.id}:${e.id || e.sequence}`;
+    request.open = spawn;
     request.append(element('summary','','Matched input payload'),element('pre','',e.request.captured ? prettyContent(e.request.content) : 'Content hidden'),provenance(e.request));
-    if(e.request.clipped) request.append(element('p','muted',parent?.agent === 'rovo' ? 'Paired request excerpt is bounded. Inspect the tool call in this window, or use the CLI for larger supported payloads.' : 'Request excerpt capped at 1 KiB; its history page contains the full supported payload.'));
-    pane.append(request);
+    if(e.request.clipped) request.append(element('p','muted',parent?.agent === 'rovo' ? 'Paired request excerpt is bounded. Inspect the tool call in this window, or use the CLI for larger supported payloads.' : 'Request excerpt capped at 1 KiB. See the history page for the full supported payload.'));
+    pair.append(request);
+  }
+  if (spawn) {
+    if (!e.request) pair.append(element('p', 'tree-caution', 'No matched input payload in the retained records.'));
+    const receipt = element('div', 'spawn-result');
+    receipt.append(element('div', 'payload-label', 'Spawn result'), element('pre', 'spawn-receipt', e.captured ? prettyContent(e.content) : 'Content hidden'), provenance(e));
+    if (e.clipped) receipt.append(element('p', 'clipped', 'Display limited to 8 KiB.'));
+    pair.append(receipt);
+    pane.append(pair, element('p', 'spawn-note', 'The spawn result can contain just an agent ID. Check Latest reply for the child’s own words.'));
   }
   if (e.call_id && parent && parent.agent !== 'rovo') {
     if (e.kind === 'tool.requested') pane.append(evidenceButton('Find result', parent, {call:e.call_id, kind:'tool.result'}));
@@ -135,7 +146,7 @@ function appendEvidence(pane, e, parent = session()) {
     pane.append(element('p','coordination',`${e.communication.author || 'Unknown sender'} → ${e.communication.recipient || 'Unknown recipient'} · ${e.communication.evidence}`));
     for (const [label,id] of [['Open sender',e.communication.author],['Open recipient',e.communication.recipient]]) { const target=resolveTarget(snapshot.sessions,parent,id);if(target){const b=element('button','agent-node',label);b.onclick=()=>navigateAgent(target.id);pane.append(b);} }
   }
-  const related = linkedChildren(currentTree?.sessions || snapshot.sessions, parent, e);
+  const related = linkedChildren(currentTree && !currentTree.limited ? currentTree.sessions : snapshot.sessions, parent, e);
   for (const child of related) { const b=element('button','agent-node','Open linked child →');b.onclick=()=>navigateAgent(child.id);pane.append(b); }
   if ((e.related_agent_ids?.length || e.related_agent_paths?.length) && !related.length) pane.append(element('p','tree-caution','Spawn returned a child reference, but no unique child source with this parent is available.'));
 
@@ -166,6 +177,7 @@ function renderSources() {
   document.querySelector('[data-provider="all"]').classList.toggle('selected', provider === 'all');
 }
 
+function countLabel(count, label) { return `${count} ${label}${count === 1 ? '' : 's'}`; }
 function renderList() {
   const grouped = listMode === 'conversations';
   const rows = grouped ? visibleConversations(inventory.conversations, provider, $('search').value, $('window').value) : visibleSessions(snapshot.sessions, provider, $('search').value, $('window').value);
@@ -178,7 +190,7 @@ function renderList() {
   $('recent-count').textContent = connected ? (grouped ? visibleConversations(inventory.conversations,'all','','updates').length : visibleSessions(snapshot.sessions,'all','','updates').length) : '—';
   $('recent-label').textContent = `${grouped ? 'conversations' : 'sources'} with recent changes · 2 min`;
   $('visible-count').textContent = `${rows.length} ${grouped ? (rows.length === 1 ? 'conversation' : 'conversations') : (rows.length === 1 ? 'source' : 'sources')}`;
-  $('inventory-note').textContent = grouped ? `${inventory.conversations.length} conversations from ${snapshot.sessions.length} sources · children grouped by recorded IDs` : `${snapshot.sessions.length} transcript files · source rows can belong to the same conversation`;
+  $('inventory-note').textContent = grouped ? `${countLabel(inventory.conversations.length, 'conversation')} from ${countLabel(snapshot.sessions.length, 'source')} · children grouped by recorded IDs` : `${snapshot.sessions.length} transcript files · source rows can belong to the same conversation`;
   $('list-foot').textContent = grouped ? 'Sorted by activity across the whole conversation' : 'Sorted by source activity · updated every second';
   renderSources();
   const signature = JSON.stringify([rows, selected, listMode, connected, rows.map(row => activityFor(row).kind), Math.floor(Date.now()/60000)]);
@@ -203,7 +215,7 @@ function renderList() {
     const activityBadge = element('span', `activity-label activity-${activity.kind}`, activity.label); activityBadge.title = activity.detail;
     bottom.append(activityBadge);
     if (grouped) {
-      bottom.append(element('span', '', `${s.source_count} ${s.source_count === 1 ? 'source' : 'sources'}${s.child_count ? ` · ${s.child_count} child sources` : ''}`));
+      bottom.append(element('span', '', `${s.source_count} ${s.source_count === 1 ? 'source' : 'sources'}${s.child_count ? ` · ${countLabel(s.child_count, 'child source')}` : ''}`));
       if (s.main_missing) bottom.append(element('span', 'row-problem', 'Main source unavailable'));
       if (s.members.some(member => member.id === selected) && selected !== s.primary.id) bottom.append(element('span', '', 'Viewing an agent in this conversation'));
     } else if (source.context?.parent_thread_id) bottom.append(element('span', '', `Child of ${shortID(source.context.parent_thread_id)}`));
@@ -287,7 +299,8 @@ function renderTimeline(force = false) {
   const focused = document.activeElement;
   const pageFocus = ['next-history','previous-history'].includes(focused.id) ? focused.id : '';
   const focusedTreeKey = pane.contains(focused) ? focused.closest('details')?.dataset.key : null;
-  const focusedTreeAction = focused.classList?.contains('tree-open') ? '.tree-open' : ':scope > summary';
+  const focusedTreeAction = focused.classList?.contains('tree-open') ? ':scope > .tree-body > .tree-open' :
+    focused.classList?.contains('tree-tools') ? ':scope > .tree-body > .tree-tools' : ':scope > summary';
   pane.replaceChildren();
   if (mode === 'agents') {
     renderAgentTree(pane, treeExpansion); restoreExpansion(); pane.scrollTop = force ? 0 : scroll;
@@ -475,12 +488,24 @@ function renderAgentTree(pane, expansion) {
     $('view-note').textContent = 'Rovo relationship evidence is unavailable.';
     pane.append(element('p','muted','Fork metadata does not establish a spawned-agent relationship. Rovo sessions remain independent until native lineage can be validated.'));return;
   }
-  $('view-note').textContent = 'Recorded parent → child links. Requests and replies are excerpts; a latest reply is not necessarily a final result. Group membership alone does not establish a parent.';
+  $('view-note').textContent = 'Recorded parent → child links and tool counts per source. Latest replies can be progress updates. Group membership alone cannot identify a parent.';
   if (!currentTree || currentTree.error) { pane.append(element('p', 'muted', currentTree?.error || 'Loading agent relationships and message excerpts…')); return; }
   if (currentTree.limited) pane.append(element('p', 'notice', 'Showing at most 100 related sources. Some parents or children may be outside this view.'));
   if (!snapshot.include_content) pane.append(element('p', 'muted', 'Start with --include-content to see recorded requests and replies.'));
   const list = element('ul', 'agent-tree'); list.setAttribute('aria-label', 'Agent relationships');
   const preview = (entry, fallback) => entry?.content ? prettyContent(entry.content) : fallback;
+  // Resolve each result once, even when its parent has many children. A
+  // truncated tree cannot establish uniqueness without the source inventory.
+  const linksByChild = new Map();
+  const candidates = currentTree.limited ? snapshot.sessions : currentTree.sessions;
+  for (const parent of currentTree.sessions) {
+    for (const link of parent.delegations || []) {
+      const [child] = linkedChildren(candidates, parent, link.result);
+      if (!child) continue;
+      if (!linksByChild.has(child.id)) linksByChild.set(child.id, []);
+      linksByChild.get(child.id).push(link);
+    }
+  }
   function branch(node, depth) {
     const s = node.session, overview = s.overview || {}, item = element('li', 'tree-branch');
     const details = element('details', `tree-node ${s.id === selected ? 'selected' : ''}`);
@@ -489,9 +514,22 @@ function renderAgentTree(pane, expansion) {
     const heading = element('summary', ''), top = element('div', 'tree-heading');
     const activity = sessionActivity(s, connected);
     top.append(element('strong', '', agentName(s)), element('span', `activity-label activity-${activity.kind}`, activity.label));
-    heading.append(top, element('span', 'tree-identity', `${s.session_id || 'Identity pending'}${node.children.length ? ` · ${node.children.length} direct child sources` : ''}`));
-    for (const [label, entry, empty] of [['First request', overview.first_request, 'Not available in indexed records'], ['Latest reply', overview.latest_reply, 'No recorded reply available']]) {
-      const line = element('div', 'tree-excerpt'); line.append(element('b', '', `${label}: `), document.createTextNode(preview(entry, snapshot.include_content ? empty : 'Content hidden'))); heading.append(line);
+    heading.append(top, element('span', 'tree-identity', `${s.session_id || 'Identity pending'}${node.children.length ? ` · ${countLabel(node.children.length, 'direct child source')}` : ''}`));
+    const parent = node.parent?.session;
+    const links = parent ? linksByChild.get(s.id) || [] : [];
+    const evidence = element('div', 'tree-evidence');
+    if (s.context?.parent_thread_id) {
+      const label = links.length > 1 ? `${links.length} spawn results linked` : links.length ? 'Spawn linked' : 'Spawn evidence unavailable';
+      evidence.append(element('span', links.length ? 'spawn-linked' : 'evidence-gap', label));
+    }
+    for (const {label, warning} of toolEvidence(s.metrics)) evidence.append(element('span', warning ? 'evidence-gap' : '', label));
+    heading.append(evidence);
+    const task = snapshot.include_content ? spawnInstruction(links) : '';
+    const request = task ? ['Spawn instructions', {content: task}] : ['First request', overview.first_request, 'Not available in indexed records'];
+    for (const [label, entry, empty] of [request, ['Latest reply', overview.latest_reply, 'No recorded reply available']]) {
+      const line = element('div', 'tree-excerpt');
+      line.append(element('b', '', label), ' ', document.createTextNode(preview(entry, snapshot.include_content ? empty : 'Content hidden')));
+      heading.append(line);
     }
     details.append(heading);
     const body = element('div', 'tree-body');
@@ -509,13 +547,25 @@ function renderAgentTree(pane, expansion) {
       message.append(provenance(entry)); information.append(message);
     }
     information.append(element('p', 'muted', `Last recorded turn: ${s.metrics?.last_turn || 'unavailable'}. The first request may include inherited context where the source does not identify its boundary; it is not a verified spawn instruction.`));
-    if (s.delegations_omitted) information.append(element('p','tree-caution',`${s.delegations_omitted} older delegation links omitted from the tree cache; their source records remain available through History.`));
-    const parent = node.parent?.session;
-    const links = parent?.delegations?.filter(d => linkedChildren(currentTree.sessions, parent, d.result).some(child => child.id === s.id)) || [];
-    for (const link of links) { const card=element('details','tool');card.dataset.key=`spawn:${s.id}:${link.result.id}`;card.append(element('summary','','Recorded spawn request & result'),element('pre','',link.result.captured ? prettyContent(link.result.content) : 'Content hidden'));appendEvidence(card,link.result,parent);information.append(card); }
-    if (parent && !links.length) information.append(element('p','tree-caution','Spawn call/result is not linked to this child in retained evidence. The first request above is not a verified spawn instruction.'));
+    if (s.delegations_omitted) body.append(element('p', 'tree-caution', `${s.delegations_omitted} older delegation links omitted from the tree cache. Check History for the original records.`));
+    for (const {result} of links) {
+      const card = element('details', 'tree-delegation tool');
+      card.dataset.key = `spawn:${s.id}:${result.id}`;
+      card.append(element('summary', '', result.request ? 'Recorded spawn request & result' : 'Recorded spawn result'));
+      appendEvidence(card, result, parent, {spawn: true});
+      body.append(card);
+    }
+    if (parent && !links.length) body.append(element('p', 'tree-caution', 'No unique spawn result links this child to the parent in retained evidence. The first request may include inherited context.'));
     body.append(information);
     if (s.context?.parent_thread_id) appendParentFollowup(body, s, overview.latest_reply);
+    const tools = element('button', 'tree-tools', 'View tools');
+    tools.addEventListener('click', () => {
+      $('event-type').value = 'tool.';
+      $('trace-search').value = '';
+      currentHistory = null;
+      searchSession({query: '', kind: 'tool.'}, s.id);
+    });
+    body.append(tools);
     const open = element('button', 'tree-open', 'Open trace →');
     open.addEventListener('click', () => { mode = 'history'; navigateAgent(s.id); }); body.append(open); details.append(body); item.append(details);
     if (node.children.length) {

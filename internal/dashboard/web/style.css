@@ -1240,6 +1240,63 @@ dialog { background: var(--surface); }
 .tree-body { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; }
 .tree-inspect { flex: 1; margin: 0; min-width: 150px; }
 .tree-inspect[open], .tree-caution { flex-basis: 100%; }
+.tree-heading strong { min-width: 0; overflow-wrap: anywhere; }
+.tree-excerpt b { margin-right: 8px; }
+.tree-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 8px 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.tree-evidence span { overflow-wrap: anywhere; }
+.tree-evidence :is(.spawn-linked, .evidence-gap) { padding: 3px 7px; border-radius: 4px; font-weight: 600; }
+.tree-evidence .spawn-linked { background: var(--user-bg); color: var(--user-ink); }
+.tree-evidence .evidence-gap { background: var(--warning-bg); color: var(--warning); }
+.tree-body > * { min-width: 0; overflow-wrap: anywhere; }
+.tree-tools, .tree-body > .agent-node {
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--accent);
+  white-space: normal;
+}
+.tree-tools:hover, .tree-body > .agent-node:hover { background: var(--hover); }
+.tree-delegation {
+  flex: 1 1 100%;
+  margin: 0;
+  border-left: 3px solid var(--user-ink);
+}
+.tree-delegation > summary, .spawn-pair > .paired-request > summary {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.tree-delegation.tool > summary::after { content: none; }
+.spawn-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1px;
+  background: var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.spawn-pair > * { background: var(--surface); min-width: 0; }
+.spawn-pair > .paired-request > summary { color: var(--user-ink); }
+.spawn-result .payload-label { color: var(--ink); padding: 12px; font-size: 12px; letter-spacing: normal; text-transform: none; }
+.spawn-pair pre { font-size: 11px; color: var(--ink); }
+.tree-delegation > p, .spawn-pair .muted { margin: 10px 12px; font-size: 11px; line-height: 1.6; color: var(--muted); }
+.tree-delegation > .agent-node { margin: 0 0 8px 10px; max-width: calc(100% - 20px); white-space: normal; font-size: 11px; }
+@media (max-width: 600px) {
+  .tree-body { padding: 10px; gap: 8px; }
+  .tree-body .tree-inspect { flex-basis: 100%; min-width: 0; }
+  .tree-evidence { gap: 5px 9px; }
+}
 
 .trace-filters { flex-wrap: wrap; }
 .trace-filters .agent-node { white-space: nowrap; }

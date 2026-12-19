@@ -12,10 +12,13 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 ## What can I debug?
 
+**Follow one task across agents.** Start with the failing command, see why a reviewer was called and check what came back. [Explore a worked example with the agent tree](docs/debugging.md#understand-a-delegated-task). Each link should lead to recorded evidence. Where the trace runs out, AgentView shows the gap.
+
 | Your question | Start here | Evidence you can inspect |
 |---|---|---|
 | “Did that test or tool call fail?” | History → Failures → Search session | Supported failure flags/exit codes, input payload, result and following reply |
-| “Why was this child spawned?” | Agent tree → child → Inspect messages & provenance | Recorded spawn instructions/result, linked child trace and reply excerpts |
+| “Why was this child spawned?” | Agent tree → child → Recorded spawn request & result | Delegation instructions, launch receipt and the child's own reply |
+| “What tools did the child use?” | Agent tree → child → View tools | Calls, recorded results, reported failures and unknown outcomes |
 | “What did the parent do after this child's answer?” | Child answer → Find parent follow-up | Matching Codex agent-message return and following parent actions, with provenance |
 | “Which session is receiving updates?” | New activity (2 min) → Live activity | Newly observed messages and tool events, including child-source activity |
 | “Why is the agent repeating work?” | Tools or Context changes → Search session | Repeated requests/results and supported compaction markers to investigate |
@@ -42,7 +45,7 @@ Choose **New activity (2 min)** to find sessions with newly observed messages, t
 
 **Conversations** shows one row per main conversation and its related child sources, with request excerpts as titles when content is enabled. Child activity updates that conversation; separate chats in the same project stay separate. Use **List view → All sources** for individual files.
 
-**Agent tree** groups recorded parent/child relationships with request and reply excerpts. **Payload guide** opens an interactive sample call/result. Use **Theme** in the top bar to switch between light and dark; your browser remembers the choice.
+**Agent tree** follows a delegation from the parent's request to the child's work. Expand a child to compare the launch receipt with its recorded reply, then choose **View tools** to investigate a failure. **Payload guide** opens an interactive sample call and result. Use **Theme** in the top bar to switch between light and dark.
 
 - Select a session, then an agent in its recorded family.
 - **History** pages through the file’s initial boundary; **Live activity** follows newly observed records.

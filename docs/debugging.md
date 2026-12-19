@@ -20,7 +20,7 @@ Open the complete URL printed in the terminal. This serves only the bundled synt
 2. On the **Main agent** card, choose **Open trace →** to open its history. Select **Failures** and click **Search session**.
 3. Expand the `exec_command` result. It records exit code `1` and `got 900 cents, want 800 cents`.
 4. Expand **Matched input payload** to see `go test ./...`. **Open full request** opens the matching request in a fresh history search; **Find result** takes you back to its result. Expand that result again and use **Find following reply** to read the parent's next recorded response.
-5. Open **Agent tree**, expand `pricing_review`, then **Inspect messages & provenance → Recorded spawn request & result**. The matched input shows the review instructions; the result contains a child reference. **Open linked child →** opens the reviewer's source.
+5. Open **Agent tree**, expand `pricing_review`, then **Recorded spawn request & result**. The input shows the review instructions. The result contains a child reference. **Open linked child →** opens the reviewer's source.
 6. Read the reviewer's finding: the test supplies a 10% discount while expecting 20%. Click **Find parent follow-up** beneath that answer (or the child's latest-reply preview in Agent tree). The parent history shows the same answer recorded from the reviewer, followed by the parent's response. **Back to child answer** returns to the matching child text. There is no successful rerun in this example, so the trace does not establish a fix.
 
 The demo is historical. To try live observation, start AgentView against your normal agent directories and continue a session in the agent's own application. Stop the demo with Ctrl-C when finished.
@@ -39,11 +39,13 @@ This can reveal a wrong argument, working directory, failing assertion, or failu
 
 ## Understand a delegated task
 
-**Question:** “Why did the main agent spawn this child, and what did it return?”
+![A parent asks pricing_review to explain a failed discount test. The tree shows the instructions, launch receipt, tool counts and the child’s diagnosis.](images/agent-delegation.png)
+
+In this sample, the launch receipt identifies `pricing_review`. The child's reply explains the disagreement between the 10% input and the 20% expectation. To check whether the parent received that diagnosis, follow the return back into the parent trace.
 
 1. Open the conversation's **Agent tree** and expand the child.
-2. Open **Inspect messages & provenance → Recorded spawn request & result**, when available. The matched input contains the recorded delegation instructions. A spawn result may contain only a child ID or path; it is not the child's answer.
-3. Choose **Open linked child →** or **Open trace →** and inspect the child's own messages and tool results. Use **History** for earlier records or **Live activity** for newly observed work.
+2. Open **Recorded spawn request & result** when available. Compare the delegation instructions with the launch receipt. A receipt may contain only a child ID or path. Check the child's latest reply and its source before drawing conclusions about the work.
+3. Choose **View tools** to search the child's trace for calls and results. Check unknown outcomes and coverage warnings alongside failures. A tool can fail during a successful diagnosis. **Open trace →** shows messages as well. Use **History** for earlier records or **Live activity** for newly observed work.
 4. On a Codex or Claude child's answer or latest-reply preview, choose **Find parent follow-up**. For Codex, AgentView searches the parent's source for a native agent message with the child's recorded ID (or unique task path), the parent as recipient, and the exact full answer text. It also recognizes the native `FINAL_ANSWER` wrapper when its sender/recipient header agrees with the structured message and its payload matches exactly. For Claude, it requires a uniquely paired completed Agent/Task result with the child’s native agent ID and the exact answer in both completion metadata and returned text. It also links native Claude background completion notifications to the previously paired launch for the same child and call ID. Launch acknowledgements and user-written notification lookalikes do not count as answers. It shows the original return and up to three following assistant/tool records in parent source order. The next step may be a tool call rather than a prose reply. **Back to child answer** returns to the originating answer text. Cross-source jumps clear inventory filters that would hide the destination.
 5. For unsupported returns, use **Coordination → Search session** in the parent's trace to inspect recorded communication manually. Unrecognized Claude notification/hand-back frames, Codex wait-result envelopes, transformed/split text and messages without the required identity evidence are not yet matched by this shortcut.
 
