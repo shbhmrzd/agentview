@@ -1,12 +1,36 @@
 package observe
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+	"unicode"
+)
 
-type copilotDecoder struct{ decoderState }
+type copilotDecoder struct {
+	decoderState
+	child bool
+}
+
+// Copilot mixes agent-scoped and root events in one log. A root selection
+// does not establish which model or directory a child used.
+func (n *copilotDecoder) WorkingDirectory() string {
+	if n.child {
+		return ""
+	}
+	return n.workingDirectory
+}
+
+func (n *copilotDecoder) DebugContext() AgentContext {
+	if n.child {
+		return AgentContext{}
+	}
+	return n.debug
+}
 
 // Disk event envelope, not the CLI's --output-format transport stream.
 // See docs/provider-format-evidence.md for the pinned upstream contract.
 func (n *copilotDecoder) Decode(r Record, base Event) []Event {
+	n.child = false
 	var row struct {
 		ID         string          `json:"id"`
 		Type       string          `json:"type"`
@@ -25,8 +49,15 @@ func (n *copilotDecoder) Decode(r Record, base Event) []Event {
 		base.ParentID = *row.ParentID
 	}
 	setTimestamp(&base, row.Timestamp)
+	n.child = row.AgentID != ""
+	switch row.Type {
+	case "session.start", "session.resume", "session.context_changed", "session.model_change", "session.model_deselected":
+		if n.child {
+			return []Event{ignored(base)}
+		}
+		return []Event{n.sessionContext(row.Data, base)}
+	}
 	var data struct {
-		SessionID    string          `json:"sessionId"`
 		Content      *string         `json:"content"`
 		MessageID    string          `json:"messageId"`
 		TurnID       string          `json:"turnId"`
@@ -51,12 +82,6 @@ func (n *copilotDecoder) Decode(r Record, base Event) []Event {
 	}
 	base.TurnID, base.MessageID = data.TurnID, data.MessageID
 	switch row.Type {
-	case "session.start":
-		if data.SessionID == "" {
-			return []Event{invalid(base)}
-		}
-		n.sessionID, base.SessionID = data.SessionID, data.SessionID
-		base.Kind = "session.metadata"
 	case "user.message":
 		if data.Content == nil {
 			return []Event{invalid(base)}
@@ -128,4 +153,61 @@ func (n *copilotDecoder) Decode(r Record, base Event) []Event {
 		base = unsupported(base)
 	}
 	return []Event{base}
+}
+
+// Decode optional fields independently. An unexpected model shape should
+// neither hide a valid session ID nor be stringified into metadata.
+func (n *copilotDecoder) sessionContext(raw json.RawMessage, base Event) Event {
+	var data struct {
+		SessionID     string          `json:"sessionId"`
+		Context       json.RawMessage `json:"context"`
+		SelectedModel json.RawMessage `json:"selectedModel"`
+		Cwd           json.RawMessage `json:"cwd"`
+		NewModel      json.RawMessage `json:"newModel"`
+	}
+	if json.Unmarshal(raw, &data) != nil || string(raw) == "null" {
+		return invalid(base)
+	}
+	base.Kind = "session.context"
+	switch base.NativeType {
+	case "session.start", "session.resume":
+		if base.NativeType == "session.start" {
+			if data.SessionID == "" {
+				return invalid(base)
+			}
+			n.sessionID, base.SessionID = data.SessionID, data.SessionID
+			base.Kind = "session.metadata"
+		}
+		// A start or resume reports a fresh selection. Missing values are
+		// unknown, even when the preceding session supplied them.
+		var context struct {
+			Cwd json.RawMessage `json:"cwd"`
+		}
+		n.workingDirectory = ""
+		if json.Unmarshal(data.Context, &context) == nil {
+			n.workingDirectory = copilotLabel(context.Cwd, 4096)
+		}
+		n.debug.Model = copilotLabel(data.SelectedModel, 256)
+	case "session.context_changed":
+		n.workingDirectory = copilotLabel(data.Cwd, 4096)
+		if n.workingDirectory == "" {
+			return invalid(base)
+		}
+	case "session.model_change":
+		n.debug.Model = copilotLabel(data.NewModel, 256)
+		if n.debug.Model == "" {
+			return invalid(base)
+		}
+	case "session.model_deselected":
+		n.debug.Model = ""
+	}
+	return base
+}
+
+func copilotLabel(raw json.RawMessage, limit int) string {
+	var value string
+	if json.Unmarshal(raw, &value) != nil || len(value) > limit || strings.TrimSpace(value) == "" || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+		return ""
+	}
+	return value
 }
