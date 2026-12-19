@@ -18,7 +18,7 @@ Rovo's bundled Pydantic AI version is established by its installed `pydantic_ai_
 
 ## Copilot persisted events
 
-GitHub documents `<copilot-home>/session-state/<session-id>/events.jsonl` with adjacent workspace metadata and checkpoints. The installed environment help documents `COPILOT_HOME`, defaulting to `~/.copilot`. Read only the explicitly selected event file; workspace artifacts are not implicit permission to read more files. [Storage documentation](https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-best-practices)
+GitHub documents `<copilot-home>/session-state/<session-id>/events.jsonl` with adjacent workspace metadata and checkpoints. The installed environment help documents `COPILOT_HOME`, defaulting to `~/.copilot`. Read only an explicitly selected event file or the matching session logs in an [explicit session-state root](directory-observation.md#copilot-cli-directory-discovery). Workspace artifacts stay outside the observation scope. [Storage documentation](https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-best-practices)
 
 The event envelope contains `id`, `timestamp`, `parentId`, `type`, and `data`, with optional `agentId`, `ephemeral`, and, in the pinned current source, `checkpoint`. `id` identifies the native event; `parentId` links the previous event and is null at the beginning. `checkpoint: true` identifies a physical replay-checkpoint record. Retain both native identity and physical source occurrence. Do not silently collapse checkpoint rows or call every physical row a new semantic action. [Event-envelope documentation](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/streaming-events)
 

@@ -127,18 +127,43 @@ func TestDashboardProcessesDiscoverAndFollow(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			child := startFixtureWriter(t, childPath)
+			// The writer signals readiness with an empty, open file. Stage its
+			// first write outside the discovery pattern so a poll cannot capture
+			// a zero-byte boundary and correctly classify the seed as an update.
+			child := startFixtureWriter(t, childPath+".pending")
 			if agent == "codex" {
 				child.send(t, "append", []byte(`{"ordinal":0,"type":"session_meta","payload":{"id":"child","session_id":"parent","parent_thread_id":"parent","subagent_history_start_ordinal":3}}`+"\n"+`{"ordinal":1,"type":"session_meta","payload":{"id":"parent"}}`+"\n"+`{"ordinal":2,"type":"response_item","payload":{"type":"message","role":"user","content":"inherited context"}}`+"\n"))
 			} else {
 				child.send(t, "append", []byte(`{"type":"user","sessionId":"child","agentId":"child","message":{"content":"child seed"}}`+"\n"))
 			}
+			if err := os.Rename(child.path, childPath); err != nil {
+				t.Fatal(err)
+			}
+			child.path = childPath // Subsequent appends use the writer's open descriptor.
+			// The stream includes displayed backfill events. Only an append
+			// after discovery should light up the new-activity indicator.
+			var backfill uint64
 			wait(func(s dashboard.Snapshot) bool {
 				for _, item := range s.Sessions {
 					if item.SessionID == "child" && item.Context.ParentThreadID == "parent" && item.Status == "watching" {
+						backfill = item.LiveCount
 						if item.LastUpdateAt != "" {
 							t.Fatal("discovered history presented as new activity")
 						}
+						return true
+					}
+				}
+				return false
+			})
+			// The same descriptor must deliver post-discovery writes as live events.
+			if agent == "codex" {
+				child.send(t, "append", []byte(`{"ordinal":3,"type":"response_item","payload":{"type":"message","role":"assistant","content":"child update"}}`+"\n"))
+			} else {
+				child.send(t, "append", []byte(`{"type":"assistant","sessionId":"child","agentId":"child","message":{"content":"child update"}}`+"\n"))
+			}
+			wait(func(s dashboard.Snapshot) bool {
+				for _, item := range s.Sessions {
+					if item.SessionID == "child" && item.LiveCount == backfill+1 && item.LastUpdateAt != "" {
 						return true
 					}
 				}

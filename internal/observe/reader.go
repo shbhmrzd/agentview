@@ -73,22 +73,24 @@ type Batch struct {
 }
 
 type Reader struct {
-	id            string
-	path          string
-	maxRecord     int
-	batchBytes    int
-	identity      os.FileInfo
-	generation    int64
-	offset        int64
-	lineStart     int64
-	pending       []byte
-	discarding    bool
-	prefix        []byte
-	anchor        []byte
-	snapshot      bool
-	snapshotLimit int64
-	rereadPartial bool // Directory readers retain no per-source incomplete payload.
-	progress      *lineProgress
+	id             string
+	path           string
+	maxRecord      int
+	batchBytes     int
+	identity       os.FileInfo
+	generation     int64
+	offset         int64
+	lineStart      int64
+	pending        []byte
+	discarding     bool
+	prefix         []byte
+	anchor         []byte
+	snapshot       bool
+	snapshotLimit  int64
+	rereadPartial  bool // Directory readers retain no per-source incomplete payload.
+	progress       *lineProgress
+	validateHeader func(*os.File) error // Optional directory admission rule, rechecked on the same descriptor as the read.
+	rejectedHeader bool
 }
 
 func NewReader(path string, maxRecord, batchBytes int) (*Reader, error) {
@@ -160,6 +162,12 @@ func (r *Reader) ReadBatch() (Batch, error) {
 	if !info.Mode().IsRegular() {
 		return b, fmt.Errorf("source must be a regular file")
 	}
+	if r.validateHeader != nil {
+		if err := r.validateHeader(f); err != nil {
+			r.rejectedHeader = true
+			return b, err
+		}
+	}
 	changed := ""
 	if r.identity != nil {
 		switch {
@@ -167,6 +175,8 @@ func (r *Reader) ReadBatch() (Batch, error) {
 			changed = "source.replaced"
 		case info.Size() < r.offset || info.Size() < r.identity.Size():
 			changed = "source.truncated"
+		case r.rejectedHeader:
+			changed = "source.rewritten"
 		default:
 			matches, err := matchesAt(f, r.prefix, 0)
 			if err != nil {
@@ -183,6 +193,7 @@ func (r *Reader) ReadBatch() (Batch, error) {
 			}
 		}
 	}
+	r.rejectedHeader = false
 	if changed != "" {
 		r.generation++
 		r.offset, r.lineStart = 0, 0

@@ -147,3 +147,71 @@ func TestDirectoryProcessesHistoryAndRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestCopilotDirectoryWritersAndPartialHeader(t *testing.T) {
+	root := directoryRoot(t)
+	writer := func(id string) *fixtureWriter {
+		t.Helper()
+		dir := filepath.Join(root, id)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		return startFixtureWriter(t, filepath.Join(dir, "events.jsonl"))
+	}
+	existing := writer("existing")
+	existing.send(t, "append", seed("copilot", "existing"))
+	v := startViewerArgs(t, "follow", "--agent", "copilot", "--dir", root, "--poll", "100ms")
+	initial := directoryBoundary(t, v, "source.ready", existing.path, false)
+	if initial[len(initial)-1].SessionID != "existing" {
+		t.Fatal("hidden history lost native identity")
+	}
+
+	added := writer("new")
+	data := seed("copilot", "new")
+	added.send(t, "append", data[:10])
+	coverage := v.next(t, "directory.copilot_coverage")
+	if !bytes.Contains(coverage.Raw, []byte("1 incomplete")) {
+		t.Fatalf("unexpected coverage: %s", coverage.Raw)
+	}
+	added.send(t, "append", data[10:])
+	events := directoryBoundary(t, v, "source.ready", added.path, false)
+	var prompt bool
+	for _, e := range events {
+		if e.Kind == "message.user" {
+			assertEvent(t, e, "copilot", "new", "native-seed", added.path, 1, false)
+			prompt = bytes.Contains(e.Raw, []byte("discovered_history"))
+		}
+	}
+	if !prompt {
+		t.Fatal("did not discover the completed transcript")
+	}
+
+	existing.send(t, "append", copilotLine("session.resume", "native-resume", "native-seed", map[string]any{}))
+	if e := v.next(t, "session.context"); e.SessionID != "existing" {
+		t.Fatal("resume lost original identity")
+	}
+	existing.send(t, "append", tool("copilot", "existing", false))
+	added.send(t, "append", tool("copilot", "new", false))
+	paths := map[string]string{"new": added.path, "existing": existing.path}
+	for _, kind := range []string{"tool.requested", "tool.result"} {
+		if kind == "tool.result" {
+			added.send(t, "append", tool("copilot", "new", true))
+			existing.send(t, "append", tool("copilot", "existing", true))
+		}
+		seen := map[string]bool{}
+		for range 2 {
+			e := v.next(t, kind)
+			if e.Source.Path != paths[e.SessionID] || seen[e.SessionID] || e.ContentCaptured || bytes.Contains(e.Raw, []byte(payloadCanary)) {
+				t.Fatalf("participant scope or content changed: %s", e.Raw)
+			}
+			if kind == "tool.result" && !bytes.Contains(e.Raw, []byte(`"status":"paired"`)) {
+				t.Fatalf("result not paired: %s", e.Raw)
+			}
+			seen[e.SessionID] = true
+		}
+	}
+	v.stop(t, os.Interrupt)
+	added.send(t, "append", copilotLine("assistant.turn_end", "native-end", "native-result", map[string]any{"turnId": "1"}))
+	existing.assertUnchanged(t)
+	added.assertUnchanged(t)
+}

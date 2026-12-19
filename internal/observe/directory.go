@@ -45,21 +45,25 @@ type directorySource struct {
 // Directory owns independent reader/decoder state and schedules one bounded
 // batch per source per round. No model processes or durable storage are owned.
 type Directory struct {
-	options      DirectoryOptions
-	root         string
-	sources      map[string]*directorySource
-	order        []*directorySource
-	scanID       uint64
-	scanProblem  string
-	inspectError bool
-	maxSources   int
-	maxEntries   int
-	inventory    map[string]fs.FileInfo // VisitJSONL collects metadata only, without readers or normalizers.
+	options        DirectoryOptions
+	root           string
+	sources        map[string]*directorySource
+	order          []*directorySource
+	scanID         uint64
+	scanProblem    string
+	copilotSkipped copilotSkipped
+	inspectError   bool
+	maxSources     int
+	maxEntries     int
+	inventory      map[string]fs.FileInfo // VisitJSONL collects metadata only, without readers or normalizers.
 }
 
 func NewDirectory(options DirectoryOptions) (*Directory, error) {
-	if options.Agent != "claude" && options.Agent != "codex" && options.Agent != "rovo" {
-		return nil, fmt.Errorf("directory observation supports claude, codex, and opt-in rovo")
+	if options.Agent != "claude" && options.Agent != "codex" && options.Agent != "copilot" && options.Agent != "rovo" {
+		return nil, fmt.Errorf("directory observation supports claude, codex, copilot, and rovo")
+	}
+	if options.Agent == "copilot" && options.Normalizer.SnapshotWindow != nil {
+		return nil, fmt.Errorf("Copilot JSONL observation does not support snapshot windows")
 	}
 	if options.Agent == "rovo" {
 		if options.Normalizer.SnapshotWindow == nil {
@@ -171,7 +175,10 @@ func (d *Directory) run(ctx context.Context, poll time.Duration, emit func(Event
 	}
 }
 
-func (d *Directory) candidate(name string) bool {
+func (d *Directory) candidate(name string, depth int) bool {
+	if d.options.Agent == "copilot" {
+		return depth == 1 && name == "events.jsonl"
+	}
 	if d.options.Agent == "rovo" {
 		return name == "session_context.json"
 	}
@@ -212,9 +219,16 @@ func (d *Directory) safePath(path string) error {
 	return nil
 }
 
+func sourceChanged(s *directorySource, info fs.FileInfo) bool {
+	return s.failed || !os.SameFile(s.info, info) || s.info.Size() != info.Size() || !s.info.ModTime().Equal(info.ModTime())
+}
+
 func (d *Directory) scan(ctx context.Context, initial bool, emit func(Event) error) error {
 	d.scanID++
 	entries := 0
+	copilot := d.options.Agent == "copilot"
+	var skipped copilotSkipped
+	candidates, wrongRoot := 0, false
 	problem := ""
 	var outputErr error
 	var walk func(string, int)
@@ -251,13 +265,16 @@ func (d *Directory) scan(ctx context.Context, initial bool, emit func(Event) err
 				if entry.Type()&os.ModeSymlink != 0 {
 					continue
 				}
+				if copilot && depth == 0 && (entry.IsDir() && entry.Name() == "session-state" || !entry.IsDir() && entry.Name() == "events.jsonl") {
+					wrongRoot = true
+				}
 				if entry.IsDir() {
-					if !strings.HasPrefix(entry.Name(), ".") {
+					if (!copilot || depth == 0) && !strings.HasPrefix(entry.Name(), ".") {
 						walk(child, depth+1)
 					}
 					continue
 				}
-				if !d.candidate(entry.Name()) {
+				if !d.candidate(entry.Name(), depth) {
 					continue
 				}
 				info, err := entry.Info()
@@ -267,6 +284,26 @@ func (d *Directory) scan(ctx context.Context, initial bool, emit func(Event) err
 				}
 				if !info.Mode().IsRegular() {
 					continue
+				}
+				if copilot {
+					candidates++
+					if candidates > d.maxSources {
+						problem = "directory.limit"
+						continue
+					}
+					if s := d.sources[child]; s == nil || sourceChanged(s, info) {
+						if err := d.checkCopilotCandidate(child, info); err != nil {
+							switch {
+							case errors.Is(err, errCopilotIncomplete):
+								skipped.incomplete++
+							case errors.Is(err, errCopilotUnsupported):
+								skipped.unsupported++
+							default:
+								problem = "directory.unavailable"
+							}
+							continue
+						}
+					}
 				}
 				if d.inventory != nil {
 					if len(d.inventory) >= d.maxSources {
@@ -278,7 +315,7 @@ func (d *Directory) scan(ctx context.Context, initial bool, emit func(Event) err
 				}
 				if s, ok := d.sources[child]; ok {
 					s.seen = d.scanID
-					s.dirty = s.dirty || s.failed || !os.SameFile(s.info, info) || s.info.Size() != info.Size() || !s.info.ModTime().Equal(info.ModTime())
+					s.dirty = s.dirty || sourceChanged(s, info)
 					s.info = info
 					if s.snapshot != nil {
 						d.markRovoMetadata(s)
@@ -313,6 +350,15 @@ func (d *Directory) scan(ctx context.Context, initial bool, emit func(Event) err
 	}
 	if ctx.Err() != nil {
 		return nil
+	}
+	if copilot && initial && wrongRoot && candidates == 0 && problem == "" {
+		return fmt.Errorf("select the Copilot session-state directory with --dir, or select one events.jsonl with --file")
+	}
+	if skipped != d.copilotSkipped {
+		if err := d.notice("directory.copilot_coverage", skipped.detail(), emit); err != nil {
+			return err
+		}
+		d.copilotSkipped = skipped
 	}
 	for _, s := range d.order {
 		if s.seen != d.scanID {
@@ -353,6 +399,14 @@ func (d *Directory) add(path string, info fs.FileInfo, initial bool) (*directory
 	n, err := NewNormalizerWithOptions(d.options.Agent, d.options.Normalizer)
 	if err != nil {
 		return nil, err
+	}
+	if d.options.Agent == "copilot" {
+		expected := filepath.Base(filepath.Dir(path))
+		n.decoder.(*copilotDecoder).expectedID = expected
+		limit := d.options.MaxRecordBytes
+		r.validateHeader = func(f *os.File) error {
+			return validateCopilotHeader(f, expected, limit)
+		}
 	}
 	s := &directorySource{reader: r, normalizer: n, info: info, boundary: -1, generation: 1, initial: initial, dirty: true, seen: d.scanID}
 	if err := d.safePath(path); err == nil {
