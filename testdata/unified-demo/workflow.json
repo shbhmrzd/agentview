@@ -1,0 +1,98 @@
+{
+  "resourceSpans": [{
+    "scopeSpans": [{
+      "scope": {"name": "agentview.synthetic"},
+      "spans": [
+        {
+          "traceId": "9a3102fd470641e0b574127d092cb39e", "spanId": "0000000000000001",
+          "name": "Investigate the retry delay",
+          "startTimeUnixNano": "1795082401000000000", "endTimeUnixNano": "1795082409000000000",
+          "status": {"code": 1},
+          "attributes": [
+            {"key":"agentview.source","value":{"stringValue":"codex"}},
+            {"key":"gen_ai.conversation.id","value":{"stringValue":"demo-codex-build"}},
+            {"key":"gen_ai.provider.name","value":{"stringValue":"openai"}},
+            {"key":"gen_ai.operation.name","value":{"stringValue":"invoke_agent"}},
+            {"key":"gen_ai.input.messages","value":{"stringValue":"[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Why is TestRetryDelay failing? Ask a reviewer to check the implementation.\"}]}]"}}
+          ]
+        },
+        {
+          "traceId": "9a3102fd470641e0b574127d092cb39e", "spanId": "0000000000000002",
+          "parentSpanId": "0000000000000001",
+          "name": "Run TestRetryDelay",
+          "startTimeUnixNano": "1795082402000000000", "endTimeUnixNano": "1795082403000000000",
+          "status": {"code": 2},
+          "attributes": [
+            {"key":"agentview.source","value":{"stringValue":"codex"}},
+            {"key":"gen_ai.conversation.id","value":{"stringValue":"demo-codex-build"}},
+            {"key":"gen_ai.provider.name","value":{"stringValue":"openai"}},
+            {"key":"gen_ai.operation.name","value":{"stringValue":"execute_tool"}},
+            {"key":"gen_ai.tool.call.id","value":{"stringValue":"call-01"}},
+            {"key":"gen_ai.tool.name","value":{"stringValue":"exec_command"}},
+            {"key":"gen_ai.tool.call.arguments","value":{"stringValue":"{\"cmd\":\"go test -run TestRetryDelay ./...\",\"workdir\":\"/demo/retry\"}"}},
+            {"key":"gen_ai.tool.call.result","value":{"stringValue":"{\"exit_code\":1,\"output\":\"--- FAIL: TestRetryDelay\\n    retry_test.go:12: got 500ns, want 500ms\"}"}}
+          ]
+        },
+        {
+          "traceId": "9a3102fd470641e0b574127d092cb39e", "spanId": "0000000000000003",
+          "parentSpanId": "0000000000000001",
+          "name": "Review the delay calculation",
+          "startTimeUnixNano": "1795082404000000000", "endTimeUnixNano": "1795082407000000000",
+          "status": {"code": 1},
+          "attributes": [
+            {"key":"agentview.source","value":{"stringValue":"claude"}},
+            {"key":"gen_ai.conversation.id","value":{"stringValue":"demo-claude-review"}},
+            {"key":"gen_ai.provider.name","value":{"stringValue":"anthropic"}},
+            {"key":"gen_ai.operation.name","value":{"stringValue":"invoke_agent"}},
+            {"key":"gen_ai.input.messages","value":{"stringValue":"[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Review the units used by RetryDelay in retry.go.\"}]}]"}}
+          ]
+        },
+        {
+          "traceId": "9a3102fd470641e0b574127d092cb39e", "spanId": "0000000000000004",
+          "parentSpanId": "0000000000000003",
+          "name": "Read retry.go",
+          "startTimeUnixNano": "1795082405000000000", "endTimeUnixNano": "1795082406000000000",
+          "status": {"code": 1},
+          "attributes": [
+            {"key":"agentview.source","value":{"stringValue":"claude"}},
+            {"key":"gen_ai.conversation.id","value":{"stringValue":"demo-claude-review"}},
+            {"key":"gen_ai.provider.name","value":{"stringValue":"anthropic"}},
+            {"key":"gen_ai.operation.name","value":{"stringValue":"execute_tool"}},
+            {"key":"gen_ai.tool.call.id","value":{"stringValue":"call-01"}},
+            {"key":"gen_ai.tool.name","value":{"stringValue":"Read"}},
+            {"key":"gen_ai.tool.call.arguments","value":{"stringValue":"{\"file_path\":\"/demo/retry/retry.go\"}"}},
+            {"key":"gen_ai.tool.call.result","value":{"stringValue":"func RetryDelay() time.Duration { return 500 }"}}
+          ]
+        },
+        {
+          "traceId": "9a3102fd470641e0b574127d092cb39e", "spanId": "0000000000000005",
+          "parentSpanId": "0000000000000003",
+          "name": "Identify the unit mismatch",
+          "startTimeUnixNano": "1795082406000000000", "endTimeUnixNano": "1795082407000000000",
+          "status": {"code": 1},
+          "attributes": [
+            {"key":"agentview.source","value":{"stringValue":"claude"}},
+            {"key":"gen_ai.conversation.id","value":{"stringValue":"demo-claude-review"}},
+            {"key":"gen_ai.provider.name","value":{"stringValue":"anthropic"}},
+            {"key":"gen_ai.operation.name","value":{"stringValue":"chat"}},
+            {"key":"gen_ai.output.messages","value":{"stringValue":"[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"RetryDelay returns 500 nanoseconds. The test expects 500 milliseconds.\"}],\"finish_reason\":\"stop\"}]"}}
+          ]
+        },
+        {
+          "traceId": "9a3102fd470641e0b574127d092cb39e", "spanId": "0000000000000006",
+          "parentSpanId": "0000000000000001",
+          "name": "Answer the developer",
+          "startTimeUnixNano": "1795082408000000000", "endTimeUnixNano": "1795082409000000000",
+          "status": {"code": 1},
+          "attributes": [
+            {"key":"agentview.source","value":{"stringValue":"codex"}},
+            {"key":"gen_ai.conversation.id","value":{"stringValue":"demo-codex-build"}},
+            {"key":"gen_ai.provider.name","value":{"stringValue":"openai"}},
+            {"key":"gen_ai.operation.name","value":{"stringValue":"chat"}},
+            {"key":"gen_ai.output.messages","value":{"stringValue":"[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"The implementation returns 500 nanoseconds. Use 500 * time.Millisecond to match the test, then rerun it. No fix has been verified.\"}],\"finish_reason\":\"stop\"}]"}}
+          ]
+        }
+      ]
+    }]
+  }]
+}

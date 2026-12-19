@@ -104,7 +104,35 @@ function messageText(messages, warn) {
   return text.join('\n');
 }
 
-function project(raw, source, includeContent, warn) {
+const sessionSources = new Set(['codex', 'claude', 'copilot', 'rovo']);
+
+// Identity must survive exact comparison, never the display label's clipping,
+// case folding, whitespace normalization or replacement of invalid characters.
+function usableIdentifier(value) {
+  return typeof value === 'string' && /^[!-~]{1,256}$/.test(value) &&
+    !value.includes('...') && /[A-Za-z0-9]/.test(value) &&
+    !/^(?:[<[(]?(?:unknown|none|null|undefined|n\/a|pending|redacted|missing)[>\])]?|[0-]+)$/i.test(value);
+}
+
+// These are span-level declarations only. A resource, a provider label or a
+// parent span can refer to a different native session. Retain no partial IDs.
+function sessionReference(attrs, operation, dropped) {
+  const scoped = attrs.has('agentview.source');
+  if (!scoped && !attrs.has('gen_ai.conversation.id')) return;
+  const sessionID = attrs.get('gen_ai.conversation.id')?.stringValue;
+  const source = attrs.get('agentview.source')?.stringValue;
+  const tool = attrs.has('gen_ai.tool.call.id');
+  const callID = tool ? attrs.get('gen_ai.tool.call.id')?.stringValue : '';
+  // A repeated or malformed key is present with an undefined value.
+  if (dropped || !usableIdentifier(sessionID) || (scoped && !sessionSources.has(source)) ||
+      (tool && (operation !== 'execute_tool' || !usableIdentifier(callID)))) {
+    return {status:'invalid'};
+  }
+  if (!scoped) return {status:'unscoped'};
+  return {source, sessionID, callID};
+}
+
+function project(raw, source, includeContent, includeSessionRefs, warn) {
   const traceId = raw.traceId.toLowerCase(), spanId = raw.spanId.toLowerCase();
   const parent = id(raw.parentSpanId,16);
   const invalidParent = !parent && raw.parentSpanId !== undefined && raw.parentSpanId !== '';
@@ -128,7 +156,8 @@ function project(raw, source, includeContent, warn) {
   const attrs = new Map();
   if (raw.attributes !== undefined && !Array.isArray(raw.attributes)) warn('Malformed span attributes were omitted.');
   for (const a of Array.isArray(raw.attributes) ? raw.attributes : []) {
-    if (typeof a?.key !== 'string' || !a.key.startsWith('gen_ai.')) continue;
+    if (typeof a?.key !== 'string') continue;
+    if (!a.key.startsWith('gen_ai.') && !(includeSessionRefs && a.key === 'agentview.source')) continue;
     if (attrs.has(a.key)) {
       attrs.set(a.key, undefined);
       warn('Repeated attribute keys were omitted.');
@@ -146,6 +175,7 @@ function project(raw, source, includeContent, warn) {
   };
   const provider = field(attrs.has('gen_ai.provider.name') ? 'provider.name' : 'system', providers);
   const operation = field('operation.name', operations);
+  const sessionRef = includeSessionRefs && sessionReference(attrs, operation, raw.droppedAttributesCount);
   const tokens = name => {
     const value = attr('usage.' + name + '_tokens');
     const n = count(value?.intValue);
@@ -174,6 +204,7 @@ function project(raw, source, includeContent, warn) {
   }
   return {
     key:traceId + '/' + spanId, traceId, spanId, parentKey:parent ? traceId + '/' + parent : null,
+    ...(sessionRef ? {sessionRef} : {}),
     ...(invalidParent ? {invalidParent:true} : {}), links:[...links], provider, operation, status,
     start, end, source, name:label(raw.name),
     model:label(attr('response.model')?.stringValue ?? attr('request.model')?.stringValue),
@@ -183,7 +214,7 @@ function project(raw, source, includeContent, warn) {
   };
 }
 
-export function parseOTLP(text, {includeContent = false} = {}) {
+export function parseOTLP(text, {includeContent = false, includeSessionRefs = false} = {}) {
   if (typeof text !== 'string' || text.length > MAX_OTLP_BYTES ||
       new TextEncoder().encode(text).length > MAX_OTLP_BYTES) throw Error('Choose an OTLP JSON file up to 8 MiB.');
   let doc;
@@ -236,7 +267,7 @@ export function parseOTLP(text, {includeContent = false} = {}) {
   }
   const spans = [];
   for (const {raw, source} of records.values()) {
-    if (raw) spans.push(project(raw, source, includeContent === true, warn));
+    if (raw) spans.push(project(raw, source, includeContent === true, includeSessionRefs === true, warn));
   }
   if (!spans.length) warn('No usable spans in this export.');
   return {spans, warnings:[...warnings], duplicates, omitted};
