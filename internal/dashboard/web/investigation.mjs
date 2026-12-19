@@ -166,6 +166,11 @@ export function createInvestigation({api, inventory, selected, navigate, provena
     panel.scrollTop = 0;
   }
 
+  function evidenceState(link) {
+    const s = link?.session;
+    return s ? JSON.stringify([identity(s),s.last_activity,s.last_update_at,s.live_count]) : link?.status;
+  }
+
   function refresh(force = false) {
     if (!dialog.open) return;
     const snapshot = inventory();
@@ -175,9 +180,17 @@ export function createInvestigation({api, inventory, selected, navigate, provena
     const signature = JSON.stringify([
       !!snapshot, selected(), !!snapshot?.include_content,
       sources.filter(s => s.id === selected() || (pins.size && pins.has(identity(s)))).map(s => [identity(s),s.status]),
-      next.map(link => link.session ? [identity(link.session),link.session.last_activity,link.session.live_count] : link.status)
+      next.map(link => link.session ? identity(link.session) : link.status)
     ]);
-    if (!force && signature === version) return;
+    // A busy sibling must not abort a lookup or erase its result. Keep the
+    // inventory fresh even when neither the list nor the active row changed.
+    const changed = evidenceState(links[active]) !== evidenceState(next[active]) ||
+      $('content').disabled !== !snapshot?.include_content;
+    links = next;
+    if (!force && signature === version) {
+      if (graph && changed) renderDetail(active);
+      return;
+    }
     version = signature;
     $('content').disabled = !snapshot?.include_content;
     if ($('content').disabled) $('content').checked = false;
@@ -188,7 +201,6 @@ export function createInvestigation({api, inventory, selected, navigate, provena
     $('intro').hidden = !!graph;
     $('workflow').hidden = !graph;
     if (!graph) return;
-    links = next;
     const linked = links.filter(link => link.session);
     const count = new Set(linked.map(link => link.session.id)).size;
     $('summary').textContent = linked.length + ' of ' + links.length + ' operations linked · ' +
@@ -213,7 +225,7 @@ export function createInvestigation({api, inventory, selected, navigate, provena
     const focused = Array.from($('rows').children).indexOf(document.activeElement);
     $('rows').replaceChildren(...buttons);
     if (focused >= 0) buttons[focused]?.focus({preventScroll:true});
-    renderDetail(active);
+    if (force || changed) renderDetail(active);
   }
 
   function showTrace() {

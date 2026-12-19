@@ -173,3 +173,34 @@ test('a late response cannot overwrite the next operation or a cleared investiga
   await page.locator('#inv-clear').click();
   await expect(page.locator('#inv-detail')).toBeEmpty();
 });
+
+test('other linked sessions can change while inspecting a stable source', async ({workspace}) => {
+  const {page,dir} = workspace;
+  await page.locator('#inv-file').setInputFiles(workflow);
+  await page.locator('#inv-rows button').nth(3).click();
+  const source = join(dir,'codex/sessions/rollout-build.jsonl');
+  const lines = (await readFile(source,'utf8')).trim().split('\n');
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/investigation?*',async route => {
+    await gate;
+    await route.continue().catch(() => {});
+  });
+  const pending = page.waitForRequest('**/api/investigation?*');
+  await page.getByRole('button',{name:'Inspect tool call'}).click();
+  await pending;
+  try {
+    await appendFile(source,lines[2] + '\n');
+    await page.waitForResponse(async response => {
+      if (!response.url().endsWith('/api/sessions')) return false;
+      const data = await response.json();
+      return data.sessions.some(s => s.agent === 'codex' && s.live_count > 0);
+    },{timeout:7000});
+  } finally {
+    release();
+  }
+  await expect(page.locator('.inv-evidence')).toContainText('return 500');
+  await cp(source,join(dir,'codex/sessions/rollout-duplicate.jsonl'));
+  await expect(page.locator('#inv-rows')).toContainText('Multiple sources match');
+  await expect(page.locator('.inv-evidence')).toContainText('return 500');
+});
