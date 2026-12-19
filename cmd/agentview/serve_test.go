@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -33,5 +34,30 @@ func TestRovoServeOptInRoots(t *testing.T) {
 		if code := runServe(context.Background(), args, &output, &output); code != 2 {
 			t.Fatalf("invalid combination: %v = %d", args, code)
 		}
+	}
+}
+
+func TestServeTracesOnly(t *testing.T) {
+	t.Setenv("HOME", "")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // Allow startup to complete without holding the listener open.
+	var out bytes.Buffer
+	args := []string{"--traces-only", "--listen", "127.0.0.1:0"}
+	if code := runServe(ctx, args, &out, &out); code != 0 {
+		t.Fatalf("cannot serve traces without a home directory: %d %s", code, out.String())
+	}
+	printed := out.String()
+	if !strings.HasPrefix(printed, "AgentView dashboard: http://127.0.0.1:") || !strings.Contains(printed, "/traces.html\n") || strings.Contains(printed, "token=") {
+		t.Fatalf("unexpected trace viewer address: %s", printed)
+	}
+	for _, observer := range []string{"--agent=all", "--dir=/test/custom", "--include-rovo=false", "--include-content", "--poll=1s", "--max-record-bytes=4096"} {
+		out.Reset()
+		if code := runServe(ctx, append(args, observer), &out, &out); code != 2 || !strings.Contains(out.String(), "--traces-only") {
+			t.Fatalf("expected %s to conflict with traces-only: %d %s", observer, code, out.String())
+		}
+	}
+	out.Reset()
+	if code := runServe(ctx, []string{"--traces-only", "--listen", "0.0.0.0:0"}, &out, &out); code != 1 || !strings.Contains(out.String(), "loopback") {
+		t.Fatalf("expected loopback policy: %d %s", code, out.String())
 	}
 }

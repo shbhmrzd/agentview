@@ -60,18 +60,18 @@ function decode(value, depth = 0) {
 }
 
 function readContent(value, warn, project) {
-  if (value === undefined) return '';
+  if (value === undefined) return null;
   try {
     const original = decode(value);
     let data = original;
     if (typeof data === 'string' && /^\s*[\[{]/.test(data)) data = JSON.parse(data);
     const text = project(data, original);
-    if (text.length <= maxText) return text;
+    if (text.length <= maxText) return {text, clipped:false};
     warn('Some inputs or outputs were shortened to 8,192 characters.');
-    return text.slice(0, maxText);
+    return {text:text.slice(0, maxText), clipped:true};
   } catch {
     warn('Some recorded content could not be interpreted and was omitted.');
-    return '';
+    return null;
   }
 }
 
@@ -90,11 +90,12 @@ function toolContent(data, original) {
 function messageText(messages, warn) {
   if (!Array.isArray(messages)) throw Error();
   const text = [];
-  for (const message of messages) {
+  for (const [index, message] of messages.entries()) {
     if (!['user','assistant'].includes(message?.role) || !Array.isArray(message.parts)) {
       warn('Only user and assistant text parts are shown.');
       continue;
     }
+    if (messages.length > 1) text.push('[' + (index + 1) + ' · ' + message.role + ']');
     for (const part of message.parts) {
       if (part?.type === 'text' && typeof part.content === 'string') text.push(part.content);
       else warn('Only user and assistant text parts are shown.');
@@ -151,7 +152,7 @@ function project(raw, source, includeContent, warn) {
     if (value && n === null) warn('Invalid token counts were omitted.');
     return n;
   };
-  let input = '', output = '', answer = null;
+  let input, output, answer = null;
   if (includeContent && operation === 'execute_tool') {
     input = readContent(attr('tool.call.arguments'),warn,toolContent);
     output = readContent(attr('tool.call.result'),warn,toolContent);
@@ -176,7 +177,9 @@ function project(raw, source, includeContent, warn) {
     ...(invalidParent ? {invalidParent:true} : {}), links:[...links], provider, operation, status,
     start, end, source, name:label(raw.name),
     model:label(attr('response.model')?.stringValue ?? attr('request.model')?.stringValue),
-    input, output, answer, inputTokens:tokens('input'), outputTokens:tokens('output'), tool:label(attr('tool.name')?.stringValue),
+    input:input?.text ?? '', output:output?.text ?? '', answer,
+    inputClipped:input?.clipped ?? false, outputClipped:output?.clipped ?? false,
+    inputTokens:tokens('input'), outputTokens:tokens('output'), tool:label(attr('tool.name')?.stringValue),
   };
 }
 

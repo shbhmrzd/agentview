@@ -17,6 +17,7 @@ import (
 func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(errOut)
+	tracesOnly := flags.Bool("traces-only", false, "open the local OTLP viewer without reading session directories (only --listen may also be set)")
 	agent := flags.String("agent", "all", "agents: all (claude/codex), claude, codex, or opt-in rovo")
 	dir := flags.String("dir", "", "custom session root (requires a single --agent)")
 	includeRovo := flags.Bool("include-rovo", false, "opt into Rovo's default root alongside --agent all")
@@ -34,29 +35,46 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "unexpected positional arguments")
 		return 2
 	}
-	if *agent != "all" && *agent != "claude" && *agent != "codex" && *agent != "rovo" {
-		fmt.Fprintln(errOut, "serve supports all, claude, codex, or rovo")
-		return 2
+	options := dashboard.Options{TracesOnly: *tracesOnly}
+	if *tracesOnly {
+		var conflict string
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name != "traces-only" && f.Name != "listen" {
+				conflict = f.Name
+			}
+		})
+		if conflict != "" {
+			fmt.Fprintf(errOut, "--traces-only cannot be combined with --%s\n", conflict)
+			return 2
+		}
+	} else {
+		if *agent != "all" && *agent != "claude" && *agent != "codex" && *agent != "rovo" {
+			fmt.Fprintln(errOut, "serve supports all, claude, codex, or rovo")
+			return 2
+		}
+		if *dir != "" && *agent == "all" {
+			fmt.Fprintln(errOut, "--dir requires --agent claude, codex, or rovo")
+			return 2
+		}
+		if *includeRovo && *agent != "all" {
+			fmt.Fprintln(errOut, "--include-rovo requires --agent all; use --agent rovo for Rovo alone")
+			return 2
+		}
+		if *poll < 100*time.Millisecond || *maxRecord < 1 || *maxRecord > observe.MaxRecordBytes {
+			fmt.Fprintln(errOut, "invalid poll interval or maximum record size")
+			return 2
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		options.Roots = serveRoots(home, *agent, *dir, *includeRovo)
+		options.IncludeContent = *content
+		options.Poll = *poll
+		options.MaxRecordBytes = *maxRecord
 	}
-	if *dir != "" && *agent == "all" {
-		fmt.Fprintln(errOut, "--dir requires --agent claude, codex, or rovo")
-		return 2
-	}
-	if *includeRovo && *agent != "all" {
-		fmt.Fprintln(errOut, "--include-rovo requires --agent all; use --agent rovo for Rovo alone")
-		return 2
-	}
-	if *poll < 100*time.Millisecond || *maxRecord < 1 || *maxRecord > observe.MaxRecordBytes {
-		fmt.Fprintln(errOut, "invalid poll interval or maximum record size")
-		return 2
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	roots := serveRoots(home, *agent, *dir, *includeRovo)
-	if err := dashboard.Serve(ctx, *listen, dashboard.Options{Roots: roots, IncludeContent: *content, Poll: *poll, MaxRecordBytes: *maxRecord}, out); err != nil {
+	if err := dashboard.Serve(ctx, *listen, options, out); err != nil {
 		fmt.Fprintf(errOut, "dashboard: %q\n", err.Error())
 		return 1
 	}

@@ -29,7 +29,7 @@ test('metadata keeps only known identifiers, status, usage and explicit relation
     key:traceId+'/'+spanId,traceId,spanId,parentKey:traceId+'/'+other,links:['f'.repeat(32)+'/'+other],
     provider:'openai',operation:'chat',status:'error',start:span.startTimeUnixNano,end:span.endTimeUnixNano,
     source:'resourceSpans[0].scopeSpans[0].spans[0]', name:'',model:'',tool:'',input:'',output:'',answer:null,
-    inputTokens:105,outputTokens:0,
+    inputClipped:false,outputClipped:false,inputTokens:105,outputTokens:0,
   }]);
   assert.doesNotMatch(JSON.stringify(parseOTLP(text,{includeContent:'true'})),/private|Assistant answer/);
   const details = parseOTLP(text,verbose).spans[0];
@@ -135,6 +135,12 @@ test('only one unambiguous, complete model answer qualifies for a literal check'
   assert.equal(parseOTLP(file({...withAttrs(operation,output(assistant)),droppedAttributesCount:1}),verbose).spans[0].answer,null);
 });
 
+test('separate answers keep visible boundaries and cannot be scored as a single result', () => {
+  const result = read(operation,output(assistant,{...assistant,parts:[{...part,content:'Alternative'}]}));
+  assert.equal(result.output,'[1 · assistant]\nAssistant answer\n[2 · assistant]\nAlternative');
+  assert.equal(result.answer,null);
+});
+
 test('unsafe timings, malformed counts and missing status stay unavailable', () => {
   const result = parseOTLP(file({...withAttrs(attr('usage.input_tokens',{intValue:'9007199254740993'}),
     attr('usage.output_tokens',{intValue:-1})), startTimeUnixNano:'0', endTimeUnixNano:'18446744073709551616'}));
@@ -156,5 +162,7 @@ test('bounds projection, checks for conflicts beyond the limit and uses safe par
   assert.throws(() => parseOTLP('{"other":"private"}'),/resourceSpans/);
   const result2 = parseOTLP(file(withAttrs(attr('operation.name','execute_tool'),attr('tool.call.result','x'.repeat(9000)))),verbose);
   assert.equal(result2.spans[0].output.length,8192);
+  assert.equal(result2.spans[0].outputClipped,true);
+  assert.equal(result2.spans[0].inputClipped,false);
   assert.match(result2.warnings.join(' '),/shortened/);
 });
