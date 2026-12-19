@@ -102,6 +102,10 @@ Use **History → Earlier page / Later page** for older records. Changed snapsho
 
 The dashboard selects the latest 120 non-private parts, with omitted counts and revision/part provenance. Each read validates the entire snapshot (default 1 MiB, configurable up to 16 MiB with `--max-record-bytes`); displayed payloads are capped at 8 KiB. Titles from adjacent `metadata.json` require `--include-content` and are observed separately. See the [Rovo dashboard contract](docs/dashboard.md#rovo-saved-snapshots) for metadata, export and cache limits.
 
+## Find repeated work
+
+Select a session and open [Repeated work](docs/repeated-work.md) to inspect recurring tool requests, their results and nearby compaction records. Exact argument comparisons require content. A repeat following a failure is a possible retry.
+
 ## Walk through a failed test
 
 1. Select a conversation and the agent that ran the command, then open **History**.

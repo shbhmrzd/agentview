@@ -27,6 +27,7 @@ type historyRead struct {
 	scanned       int
 	page          int
 	last          historyPage
+	owner         historyOwner
 	followup      *parentFollowup
 	lastPromptEnd int64  // Multiple text blocks in one native user record form one outline item.
 	parentAnchor  string // Most recent visible prompt before any uninterpreted record.
@@ -137,6 +138,7 @@ func (q historyQuery) matches(e observe.Event) bool {
 }
 
 type historyPage struct {
+	OwnerConflict    bool                      `json:"owner_conflict,omitempty"`
 	SnapshotCoverage *observe.SnapshotCoverage `json:"snapshot_coverage,omitempty"`
 	Previous         string                    `json:"previous_cursor,omitempty"`
 	Events           []Entry                   `json:"events"`
@@ -285,7 +287,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 			return
 		}
 		key = rand.Text()
-		h = &historyRead{id: session.ID, pager: pager, query: query, followup: followup}
+		h = &historyRead{id: session.ID, pager: pager, query: query, followup: followup, owner: expectedOwner(session, query)}
 		s.histories[key] = h
 	}
 	if h == nil || h.id != session.ID {
@@ -301,6 +303,9 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		writeAPIError(w, 409, "cursor_expired", "History cursor expired.", "refresh")
 		return
 	}
+	if h.owner != expectedOwner(session, h.query) {
+		h.last.OwnerConflict = true
+	}
 	if page == h.page {
 		h.last.write(w)
 		return
@@ -310,6 +315,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		return
 	}
 	result := historyPage{Events: []Entry{}, Diagnostics: map[string]int{}, ReadAt: h.pager.ReadAt().UTC().Format(time.RFC3339Nano), Page: page, Query: h.query, Coverage: "Frozen first-open boundary; append-only consistency checks, not an atomic filesystem snapshot. Missing/oversized/unsupported records remain diagnostics. Search preserves source order and never treats a following reply as acknowledgement."}
+	result.OwnerConflict = h.last.OwnerConflict
 	limit := 200
 	if h.query.active() || h.query.Anchor != "" && !h.anchorFound {
 		limit = 5000
@@ -344,7 +350,9 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		h.buffer = h.buffer[1:]
 		processed++
 		h.scanned++
-		if entry, ok := h.entry(e); ok {
+		entry, ok := h.entry(e)
+		result.OwnerConflict = result.OwnerConflict || h.owner.conflict(e, ok)
+		if ok {
 			result.Events = append(result.Events, entry)
 			bytes += len(entry.Content)
 		} else if e.UninterpretedRecord() {

@@ -2,6 +2,7 @@ import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, fil
 import {createTour} from './tour.mjs';
 import {groupConversations, visibleConversations, conversationActivity, shortID} from './conversations.mjs';
 import {createInvestigation} from './investigation.mjs';
+import {createWorkFindings} from './work-findings.mjs';
 import {createOutline} from './outline.mjs';
 
 const $ = id => document.getElementById(id);
@@ -20,6 +21,7 @@ try { tourStorage = localStorage; } catch { /* Private browser settings may disa
 const tour = createTour({document, storage: tourStorage, getContext: () => ({sessions: snapshot.sessions.length, includeContent: snapshot.include_content, agent: session()?.agent, hasRovo: snapshot.roots.some(root => root.agent === 'rovo')})});
 const outline = createOutline({document, api, onJump: anchor => loadHistory('', anchor)});
 
+const workFindings = createWorkFindings({api, inventory: () => connected ? snapshot : null, selected: () => selected, provenance});
 const investigation = createInvestigation({
   api, inventory: () => connected ? snapshot : null, selected: () => selected,
   navigate: id => { mode = 'history'; navigateAgent(id); }, provenance
@@ -701,6 +703,7 @@ async function poll() {
   } finally {
     setTimeout(poll, 1000);
     investigation.refresh();
+    workFindings.refresh();
   }
 }
 poll();
