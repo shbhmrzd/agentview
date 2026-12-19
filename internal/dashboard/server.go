@@ -167,7 +167,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		switch r.URL.Path {
-		case "/traces.html", "/traces.css", "/traces.mjs", "/trace-checks.mjs", "/trace-analysis.mjs", "/trace-demo.mjs", "/otlp.mjs", "/themes.css", "/theme.js":
+		case "/traces.html", "/traces.css", "/traces.mjs", "/trace-checks.mjs", "/trace-bundle.mjs", "/trace-analysis.mjs", "/trace-demo.mjs", "/otlp.mjs", "/themes.css", "/theme.js":
 			files.ServeHTTP(w, r)
 			return
 		}

@@ -98,6 +98,13 @@ footer { text-align:center; padding:22px 0 }
 .trc-checks [data-verdict] { border-radius:6px; padding:10px; background:var(--wash); color:var(--ink) }
 .trc-checks [data-verdict=supported] { color:var(--success); background:var(--success-bg) }
 .trc-checks [data-verdict=contradicted] { color:var(--warning); background:var(--warning-bg) }
+#branch-preview { width:min(94vw,620px); max-height:92dvh; padding:20px; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:12px }
+#branch-preview .controls { position:sticky; bottom:-20px; margin:0 -20px -20px; padding:12px 20px; background:var(--surface); border-top:1px solid var(--line) }
+#branch-preview::backdrop { background:var(--overlay) }
+#branch-preview p { font-size:13px; margin-top:8px }
+#branch-preview strong { color:var(--ink) }
+#branch-counts { grid-template-columns:1fr auto; margin:10px 0 }
+#branch-json { max-height:24dvh; margin-bottom:16px }
 @media (max-width:1000px) {
   .grid { grid-template-columns:minmax(0,1fr) }
   #details { max-height:none }
@@ -108,7 +115,8 @@ footer { text-align:center; padding:22px 0 }
 @media (max-width:720px) {
   .where { display:none }
   .hero { align-items:flex-start; flex-direction:column; padding-top:20px; gap:15px }
-  .import label,.controls { justify-content:flex-start }
+  .import { width:100% }
+  .import label,.import .controls { justify-content:flex-start }
   #metrics { grid-template-columns:repeat(2,minmax(0,1fr)) }
   #metrics div:last-child { grid-column:span 2; display:flex; align-items:center; gap:12px; padding-block:5px }
   #metrics strong { font-size:19px }

@@ -1,0 +1,61 @@
+{
+  "format": "agentview.trace-branch",
+  "version": 1,
+  "originalImport": {
+    "omitted": 0,
+    "duplicates": 0,
+    "hasWarnings": false
+  },
+  "omitted": 3,
+  "omittedParent": true,
+  "omittedLinks": 0,
+  "spans": [
+    {
+      "parent": null,
+      "links": [],
+      "provider": "anthropic",
+      "operation": "invoke_agent",
+      "status": "ok",
+      "startMs": 0,
+      "endMs": 2870
+    },
+    {
+      "parent": 0,
+      "links": [],
+      "provider": "anthropic",
+      "operation": "execute_tool",
+      "status": "error",
+      "startMs": 190,
+      "endMs": 1020
+    },
+    {
+      "parent": 0,
+      "links": [],
+      "provider": "anthropic",
+      "operation": "execute_tool",
+      "status": "ok",
+      "startMs": 350,
+      "endMs": 1200
+    },
+    {
+      "parent": 0,
+      "links": [
+        1
+      ],
+      "provider": "anthropic",
+      "operation": "execute_tool",
+      "status": "ok",
+      "startMs": 1350,
+      "endMs": 1880
+    },
+    {
+      "parent": 0,
+      "links": [],
+      "provider": "anthropic",
+      "operation": "chat",
+      "status": "ok",
+      "startMs": 2010,
+      "endMs": 2790
+    }
+  ]
+}
