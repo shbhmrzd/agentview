@@ -1,5 +1,6 @@
 import {parseOTLP, MAX_OTLP_BYTES} from './otlp.mjs';
 import {analyzeTrace} from './trace-analysis.mjs';
+import {mountChecks} from './trace-checks.mjs';
 import {demoTrace} from './trace-demo.mjs';
 
 const $ = id => document.getElementById(id);
@@ -205,6 +206,7 @@ function select(index) {
   for (const key of row.links) links.append(reference('Links to', key));
   for (const key of incoming.get(row.key) ?? []) links.append(reference('Linked from',key));
   if (links.childElementCount) panel.append(create('h4','Recorded connections'), links);
+  mountChecks(panel, row);
   const source = create('details',null,'source');
   source.append(create('summary','Source evidence'));
   for (const [name, value] of [['Location',row.source],['Trace ID',row.traceId],['Span ID',row.spanId],
