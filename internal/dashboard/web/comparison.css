@@ -1,0 +1,13 @@
+#inv-compare .inv-actions select { flex:1 1 210px; min-width:0; text-overflow:ellipsis }
+#inv-compare .cmp-results:not(:empty) { padding:16px 0 0; margin-top:16px; border-top:1px solid var(--line) }
+#inv-compare .cmp-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:10px }
+#inv-compare .cmp-grid>section { background:var(--surface); padding:14px; border:1px solid var(--line); border-radius:8px }
+#inv-compare .cmp-grid pre { overflow:auto; max-height:210px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink) }
+#inv-compare table { width:100%; table-layout:fixed; font-size:13px; border-collapse:collapse; font-variant-numeric:tabular-nums }
+#inv-compare th,#inv-compare td { padding:8px 4px; border-bottom:1px solid var(--line); text-align:right }
+#inv-compare th:first-child { text-align:left; width:31% }
+#inv-compare p { font-size:13px }
+@media(max-width:760px) {
+  #inv-compare .cmp-grid { grid-template-columns:minmax(0,1fr) }
+  #inv-compare th,#inv-compare td { font-size:11px; padding:6px 2px }
+}
