@@ -25,7 +25,7 @@ AgentView exposes recorded evidence. It cannot establish process liveness, wheth
 
 ## Open the dashboard
 
-From source on macOS or Linux, with Git, Make and Go 1.24+ installed (the module selects Go 1.26.10 automatically):
+To build from source on macOS or Linux, install Git, Make and Go 1.25+. The module selects Go 1.26.10 automatically.
 
 ```sh
 git clone https://github.com/shbhmrzd/agentview.git
@@ -99,7 +99,7 @@ Open the printed URL, choose **All history**, and select **Investigate the faili
 
 ## Run the experiment
 
-Use Go on macOS or Linux. The module requires Go 1.24+ and selects Go 1.26.10 with Go’s automatic toolchain management. The older Go 1.22 linker can produce binaries rejected by recent macOS versions. Runtime code uses the Go standard library and embedded HTML/CSS/JavaScript; no frontend build or third-party runtime dependencies are needed. Node.js 20+ is required only for browser view-model tests.
+Use Go on macOS or Linux. The module requires Go 1.25+ and selects Go 1.26.10 with Go’s automatic toolchain management. The older Go 1.22 linker can produce binaries rejected by recent macOS versions. The internal index uses a Go SQLite driver that builds without cgo. The dashboard embeds its HTML, CSS and JavaScript. No separate database server or frontend build is required. Node.js 20+ is required only for browser view-model tests.
 
 ```sh
 go build -o bin/agentview ./cmd/agentview
