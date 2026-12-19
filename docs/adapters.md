@@ -25,6 +25,16 @@ Occurrence IDs include provider, scope, source path, generation, record position
 
 Copilot's envelope event ID, message ID, optional native agent ID, and optional checkpoint-replay flag remain distinct. A checkpointed physical row can replay earlier activity. Neither an agent ID nor a record-parent ID automatically establishes a subagent tree.
 
+## Copilot CLI session metadata
+
+For a selected `events.jsonl` file, the Copilot adapter exposes the recorded working directory as `working_directory` and the selected model as `agent_context.model`. Both are visible in metadata-only output. Treat paths as sensitive when sharing traces. Model selection describes session configuration and cannot establish which model answered an individual request.
+
+- [Start](https://github.com/github/copilot-sdk/blob/540dc4e1ccd4aa174e7602465099a2aa93fab176/nodejs/src/generated/session-events.ts#L2442-L2556) and [resume](https://github.com/github/copilot-sdk/blob/540dc4e1ccd4aa174e7602465099a2aa93fab176/nodejs/src/generated/session-events.ts#L2643-L2716) read `data.context.cwd` and `data.selectedModel` independently. Each replaces prior values. Missing, malformed, blank or control-bearing values stay unknown. Paths are limited to 4,096 bytes and model names to 256 bytes.
+- [Context changes](https://github.com/github/copilot-sdk/blob/540dc4e1ccd4aa174e7602465099a2aa93fab176/nodejs/src/generated/session-events.ts#L5107-L5142) use `data.cwd`. [Model changes and deselection](https://github.com/github/copilot-sdk/blob/540dc4e1ccd4aa174e7602465099a2aa93fab176/nodejs/src/generated/session-events.ts#L3433-L3602) use `data.newModel` or clear the selection. These updates affect subsequent root events.
+- [Child events](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/streaming-events) carry `agentId` in the same log. The adapter keeps root settings off those events and ignores child changes to root configuration.
+
+Coverage follows the pinned SDK schema and synthetic fixtures. Native CLI version compatibility remains unverified.
+
 ## Snapshot semantics
 
 Rovo tool results preserve explicitly recorded `success`, `failed`, and `denied` values in `outcome.native_status`, with `outcome.basis: "native_outcome"`. The normalized `outcome.status` remains `success` or `failure`; both `failed` and `denied` retain `is_error: true` for existing consumers. Missing or null native outcomes produce `outcome.status: "unknown"` with no `native_status` or `is_error` field. Result text and library defaults do not establish an outcome. This evidence is available in metadata-only output and does not establish whether a process ran or the overall task succeeded.

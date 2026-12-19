@@ -24,6 +24,9 @@ const (
 // ReaderID namespaces JSONL generations. Generation is local to that reader,
 // not a durable restart cursor or a revision comparable across history/live.
 type Source struct {
+	// BlockIndex identifies an event within one normalized JSONL record,
+	// before display filtering. It is local to this decoder version.
+	BlockIndex int    `json:"-"`
 	ReaderID   string `json:"reader_id,omitempty"`
 	Kind       string `json:"kind,omitempty"`
 	Path       string `json:"path"`
@@ -64,6 +67,9 @@ type Batch struct {
 	Discarding   bool
 	Generation   int64
 	ReadThrough  int64 // Byte position reached before an optional partial-tail rewind.
+	// Checkpoint readers only. Never persist these fields on a read error.
+	CompleteThrough int64
+	PrefixDigest    [32]byte
 }
 
 type Reader struct {
@@ -82,6 +88,7 @@ type Reader struct {
 	snapshot      bool
 	snapshotLimit int64
 	rereadPartial bool // Directory readers retain no per-source incomplete payload.
+	progress      *lineProgress
 }
 
 func NewReader(path string, maxRecord, batchBytes int) (*Reader, error) {
@@ -181,6 +188,9 @@ func (r *Reader) ReadBatch() (Batch, error) {
 		r.offset, r.lineStart = 0, 0
 		r.pending, r.prefix, r.anchor = nil, nil, nil
 		r.discarding = false
+		if r.progress != nil {
+			r.progress = newLineProgress()
+		}
 		b.Records = append(b.Records, Record{Source: r.Location(), Diagnostic: changed})
 		if r.snapshot {
 			return b, fmt.Errorf("source changed during inspection; retry against a stable copy")
@@ -213,6 +223,10 @@ func (r *Reader) ReadBatch() (Batch, error) {
 				consumed++
 				r.offset++
 				if c == '\n' {
+					if r.progress != nil && r.progress.oversized != nil {
+						b.Records = append(b.Records, *r.progress.oversized)
+						r.progress.oversized = nil
+					}
 					if !r.discarding && len(r.pending) > 0 {
 						line := bytes.TrimSuffix(r.pending, []byte{'\r'})
 						b.Records = append(b.Records, Record{Source: r.Location(), Data: bytes.Clone(line)})
@@ -225,7 +239,14 @@ func (r *Reader) ReadBatch() (Batch, error) {
 						header := readPartialHeader(r.pending)
 						r.pending = nil
 						r.discarding = true
-						b.Records = append(b.Records, Record{Source: r.Location(), Diagnostic: "record.oversized", Header: header})
+						diagnostic := Record{Source: r.Location(), Diagnostic: "record.oversized", Header: header}
+						if r.progress != nil {
+							// Keep the prefix range for partial evidence. The line
+							// becomes safe to checkpoint only at its newline.
+							r.progress.oversized = &diagnostic
+						} else {
+							b.Records = append(b.Records, diagnostic)
+						}
 					} else {
 						r.pending = append(r.pending, c)
 					}
@@ -235,12 +256,18 @@ func (r *Reader) ReadBatch() (Batch, error) {
 				}
 			}
 			r.remember(buf[:consumed])
+			if r.progress != nil {
+				r.progress.consume(buf[:consumed])
+			}
 			remaining -= int64(consumed)
 		}
 		if readErr != nil {
 			// A source truncated during this batch is not an atomic snapshot.
 			// Preserve returned observations, report uncertainty, revalidate next poll.
 			if readErr == io.EOF {
+				if r.progress != nil {
+					return Batch{}, ErrPrefixChanged
+				}
 				b.Records = append(b.Records, Record{Source: r.Location(), Diagnostic: "source.changed_during_read"})
 				break
 			}
@@ -258,6 +285,9 @@ func (r *Reader) ReadBatch() (Batch, error) {
 	b.Discarding = r.discarding
 	b.Generation = r.generation
 	b.ReadThrough = r.offset
+	if r.progress != nil {
+		b.CompleteThrough, b.PrefixDigest = r.lineStart, r.progress.digest
+	}
 	if r.rereadPartial && len(r.pending) > 0 {
 		// Re-read an incomplete tail next time instead of retaining up to one
 		// max-sized payload for every discovered source. Directory batches are

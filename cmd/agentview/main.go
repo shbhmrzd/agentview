@@ -32,7 +32,7 @@ func main() {
 			return
 		}
 		// A stalled pipe consumer must not swallow termination indefinitely.
-		// There is no durable store to flush in M0. This exits only AgentView.
+		// Pending index transactions recover at the preceding complete batch.
 		_ = os.Stdout.SetWriteDeadline(time.Now())
 		go os.Stdout.Close()
 		timer := time.NewTimer(500 * time.Millisecond)
@@ -55,10 +55,13 @@ func main() {
 
 func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
-		fmt.Fprintln(out, "AgentView local session observer\nUsage: agentview serve [--agent all|claude|codex|rovo] [--include-rovo] [--include-content]\n       agentview serve --agent <claude|codex|rovo> --dir <root> [--listen 127.0.0.1:7433]\n       agentview <inspect|follow> --agent <adapter> --file <source> [--include-content]\n       agentview <inspect|follow> --agent <claude|codex|rovo> --dir <root> [--history none|all]\n       agentview adapters\nServe opens a local browser dashboard; use the printed URL. It discovers default Claude/Codex roots. Rovo requires --agent rovo or --include-rovo; --dir overrides a single provider root.\nDirectory follow defaults to history none; inspect defaults to all.\nCLI output: text in terminals, JSONL in pipes (--format text|jsonl). Process state stays unknown. No durable store or restart checkpoints yet.")
+		fmt.Fprintln(out, "AgentView local session observer\nUsage: agentview serve [--agent all|claude|codex|rovo] [--include-rovo] [--include-content]\n       agentview serve --agent <claude|codex|rovo> --dir <root> [--listen 127.0.0.1:7433]\n       agentview <inspect|follow> --agent <adapter> --file <source> [--include-content]\n       agentview <inspect|follow> --agent <claude|codex|rovo> --dir <root> [--history none|all]\n       agentview index --store <private-dir> --agent <adapter> (--file <source> | --dir <root>)\n       agentview search --store <private-dir> [--failures] [--context 2]\n       agentview adapters\nServe opens a local browser dashboard; use the printed URL. It discovers default Claude/Codex roots. Rovo requires --agent rovo or --include-rovo; --dir overrides a single provider root.\nDirectory follow defaults to history none; inspect defaults to all.\nCLI output: text in terminals, JSONL in pipes (--format text|jsonl). Process state stays unknown. Only index and search use a persistent store.")
 		return 0
 	}
 	mode := args[0]
+	if mode == "index" || mode == "search" {
+		return runIndex(ctx, mode, args[1:], out, errOut)
+	}
 	if mode == "version" || mode == "--version" {
 		fmt.Fprintln(out, "agentview", version)
 		return 0

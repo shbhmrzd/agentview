@@ -241,6 +241,9 @@ func identify(events []Event, r Record, outlineAnchorScope string) []Event {
 	for i := range events {
 		h := sha256.New()
 		position := i
+		if r.Source.Kind == "jsonl" {
+			events[i].Source.BlockIndex = i
+		}
 		if r.Source.Kind == "snapshot" && events[i].Source.ItemIndex != nil {
 			position = *events[i].Source.ItemIndex + 1
 		}

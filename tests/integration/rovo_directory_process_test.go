@@ -61,8 +61,14 @@ func TestRovoDirectoryProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	newPath := filepath.Join(nested, "session_context.json")
-	second := startFixtureWriter(t, newPath)
+	// The writer creates an empty file before accepting its first command.
+	// Publish only the completed snapshot under the discoverable filename.
+	second := startFixtureWriter(t, newPath+".pending")
 	second.send(t, "snapshot", document("new-session", "DISCOVERED_HISTORY"))
+	if err := os.Rename(second.path, newPath); err != nil {
+		t.Fatal(err)
+	}
+	second.path = newPath // assertUnchanged checks the published file after the final ping.
 	boundary = until("snapshot.updated", newPath)
 	phase(boundary, "discovered_history")
 	message = v.next(t, "message.assistant")
