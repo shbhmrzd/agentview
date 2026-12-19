@@ -3,6 +3,7 @@ import {createTour} from './tour.mjs';
 import {groupConversations, visibleConversations, conversationActivity, shortID} from './conversations.mjs';
 import {createInvestigation} from './investigation.mjs';
 import {createWorkFindings} from './work-findings.mjs';
+import {createReplay} from './replay-panel.mjs';
 import {createOutline} from './outline.mjs';
 
 const $ = id => document.getElementById(id);
@@ -21,6 +22,7 @@ try { tourStorage = localStorage; } catch { /* Private browser settings may disa
 const tour = createTour({document, storage: tourStorage, getContext: () => ({sessions: snapshot.sessions.length, includeContent: snapshot.include_content, agent: session()?.agent, hasRovo: snapshot.roots.some(root => root.agent === 'rovo')})});
 const outline = createOutline({document, api, onJump: anchor => loadHistory('', anchor)});
 
+const replay = createReplay({api, inventory: () => connected ? snapshot : null, provenance, navigate: id => { mode = 'history'; navigateAgent(id); }});
 const workFindings = createWorkFindings({api, inventory: () => connected ? snapshot : null, selected: () => selected, provenance});
 const investigation = createInvestigation({
   api, inventory: () => connected ? snapshot : null, selected: () => selected,
@@ -574,6 +576,11 @@ function renderAgentTree(pane, expansion) {
       searchSession({query: '', kind: 'tool.'}, s.id);
     });
     body.append(tools);
+    if (['codex','claude'].includes(s.agent)) {
+      const button = element('button', 'tree-tools replay-open', 'Replay coordination');
+      button.onclick = () => replay.open(s);
+      body.append(button);
+    }
     const open = element('button', 'tree-open', 'Open trace →');
     open.addEventListener('click', () => { mode = 'history'; navigateAgent(s.id); }); body.append(open); details.append(body); item.append(details);
     if (node.children.length) {
@@ -704,6 +711,7 @@ async function poll() {
     setTimeout(poll, 1000);
     investigation.refresh();
     workFindings.refresh();
+    replay.refresh();
   }
 }
 poll();
