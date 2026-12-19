@@ -2,7 +2,7 @@
 
 A local browser for investigating coding-agent sessions: inspect tool failures, follow delegated work, and trace each observation back to its source. Attach to existing Claude Code and Codex transcripts, including sessions that started before AgentView. No agent-side SDK or instrumentation is required for the supported file formats.
 
-**Status: local browser preview.** Browse Claude Code and Codex sessions, navigate recorded agent relationships, inspect history or live activity, and examine available token and tool metrics. Opt-in Rovo discovery adds saved snapshot browsing; CLI inspection also supports experimental Copilot sources. There is no durable history or agent-control API.
+**Status: local browser preview.** Browse Claude Code and Codex sessions, navigate recorded agent relationships, inspect history or live activity, and examine available token and tool metrics. Opt-in Rovo discovery adds saved snapshot browsing; CLI inspection also supports experimental Copilot sources. The optional CLI index saves searchable JSONL metadata locally. AgentView leaves agent processes independent.
 
 AgentView is useful when a long transcript makes it hard to connect a command to its result, a child agent's work, or the parent's next reply. It suits developers debugging their own agent-assisted work and maintainers investigating supported transcript formats. Everything runs locally; AgentView reads files and leaves the agent processes independent.
 
@@ -97,6 +97,38 @@ After building, run this instead of the normal `serve` command:
 
 Open the printed URL, choose **All history**, and select **Investigate the failing discount test…**. The bundled example contains a failed test, a delegated reviewer, and the parent's follow-up. It reads only [synthetic files](testdata/debugging-demo/README.md); no commands execute and no model is called. Follow the [demo walkthrough](docs/debugging.md#try-the-demo) to inspect the failure and child task. The first-visit tour and **Payload guide** are also available.
 
+## Search recorded failures across sessions
+
+Only the explicit `index` and `search` commands use SQLite. Try them with a dedicated private directory and the bundled synthetic transcripts. Each index run prints one JSON report per selected file.
+
+```sh
+store="$(mktemp -d)"
+./bin/agentview index --store "$store" --agent claude --file testdata/claude.synthetic.jsonl
+./bin/agentview index --store "$store" --agent codex --file testdata/codex.synthetic.jsonl
+./bin/agentview search --store "$store" --failures --context 2 --verify
+```
+
+Each match has a file path, generation, byte offset and block number. The Claude failure points back to its recorded tool request. With `--context`, the request is included even if it falls outside the neighboring events. Use `--tool bash`, `--session <session_key>`, `--project <directory>`, `--kind tool.result`, or RFC3339 `--since` and `--until` filters. The lower time bound is inclusive and the upper bound is exclusive. Time filters exclude records without a source timestamp. Results are metadata only. A missing failure flag does not establish success.
+
+For your own transcripts, pick a private directory outside your repository on a local filesystem. Rerun the index command to pick up retained changes. Each run scans once and replays saved prefixes to restore request pairing. Recovery time grows with the number of bytes already indexed.
+
+```sh
+store="$HOME/.agentview-index"
+./bin/agentview index --store "$store" --agent codex --dir "${CODEX_HOME:-$HOME/.codex}/sessions"
+./bin/agentview index --store "$store" --agent claude --dir "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+./bin/agentview search --store "$store" --failures --limit 10
+```
+
+Claude and Codex support directory discovery. Copilot accepts explicit JSONL files. Rovo replacement documents remain available through the existing observer. The browser dashboard, `inspect` and `follow` continue to work independently of this index.
+
+### Check coverage and retention
+
+- Search covers previously indexed sources. A partial final line waits for a newline. A scan error returns a nonzero exit code. Files that never reached a checkpoint can be absent from coverage. Review index output for errors and pending tails.
+- Coverage counts current sources for the selected provider, including size changes and unavailability. Size alone cannot detect rewrites. With `--verify`, AgentView rereads the stored prefix of matched current files. A matching prefix may still have newer unindexed data. Existing rows remain searchable after a file disappears.
+- A changed prefix starts a new generation. Use `--archived` to include earlier generations. Identical prefixes across file replacement can look like appends. Copied files are separate observations. Session counts and inherited records cannot establish unique executions.
+- Paths, hashes, structured tool categories, source times, failure evidence and event links are sensitive. The store excludes prompts, commands and tool payloads. Unknown tools map to `other`. Query output contains local paths. Keep the directory private and avoid sharing it.
+- To clear all generations in the selected index, run `./bin/agentview index --store "$store" --clear`. This removes the searchable rows. Physical erasure of storage pages and backups is outside its scope. To rebuild, index the desired sources again. Clearing loses retained metadata for missing originals. For a reversible rebuild, use a new directory and check the coverage first.
+
 ## Run the experiment
 
 Use Go on macOS or Linux. The module requires Go 1.25+ and selects Go 1.26.10 with Go’s automatic toolchain management. The older Go 1.22 linker can produce binaries rejected by recent macOS versions. The internal index uses a Go SQLite driver that builds without cgo. The dashboard embeds its HTML, CSS and JavaScript. No separate database server or frontend build is required. Node.js 20+ is required only for browser view-model tests.
@@ -154,7 +186,7 @@ Text output summarizes initialization, hides intentionally ignored reasoning/dup
 
 `inspect` reads through the byte size at the first successful open. It reports an incomplete final line without parsing it and exits. It does not chase appends past that boundary. A detected source replacement or rewrite during inspection fails the command; use a stable copy if needed. This is a bounded inspection, not an atomic filesystem snapshot.
 
-With `--file`, `follow` reads existing history and then checks for appends every second. Use `--poll 500ms` to change the interval (minimum 100 ms). Ctrl-C stops AgentView only. On termination, the CLI attempts graceful cancellation and uses a 500 ms fallback to exit its own process if output is blocked. Pending output can be dropped and the final JSONL line can be partial; there is no durable store yet. After the first successful read, missing/inaccessible sources produce a diagnostic and are retried. On detected replacement, truncation, or rewrite, the reader reports a new generation and starts from the beginning; repeated or missing history is possible and explicitly reported.
+With `--file`, `follow` reads existing history and then checks for appends every second. Use `--poll 500ms` to change the interval (minimum 100 ms). Ctrl-C stops AgentView only. On termination, the CLI attempts graceful cancellation and uses a 500 ms fallback to exit its own process if output is blocked. Pending output can be dropped and the final JSONL line can be partial. The live stream has no persistent checkpoint. After the first successful read, missing/inaccessible sources produce a diagnostic and are retried. On detected replacement, truncation, or rewrite, the reader reports a new generation and starts from the beginning; repeated or missing history is possible and explicitly reported.
 
 Rovo uses replacement snapshots rather than appended records. `follow --agent rovo` reads a bounded complete JSON document and emits a `snapshot.updated` boundary followed by its current contents. Replace the prior snapshot projection; do not append those contents as new execution. Every event carries `capture_mode: snapshot_observation` and a source revision; part positions are revision-local indices, not byte offsets or invented native message IDs. Identical bytes are suppressed even after inode replacement. Invalid JSON or unsupported known shapes retain the last accepted revision. A revision change may represent pruning or an empty history, not new activity.
 
@@ -194,7 +226,7 @@ Exit codes: 0 means the inspection completed or following was cancelled; 1 means
 - Copilot preserves `checkpoint_replay` and `native_agent_id` when supplied. These are source facts; a subagent tree and current execution state are not inferred from them.
 - Content-free diagnostics describe malformed, unsupported, skipped, and changing input without printing raw record contents.
 
-Each source follows physical record order; directory output interleaves sources without claiming a global causal order. Reconstructing compacted/branched conversations, current approval state, complete native subagent lineage, SQLite history, persistent checkpoints, and configurable retention are future work. Redacted structural investigation exports are available from the dashboard. The browser provides source-level search, partial recorded relationships, paired tool timing, and available usage counters. Native smoke tests have exercised newly created Claude Code 2.1.316 and Codex CLI 0.149.0 JSONL sessions. Those checks covered a seed response and a second response after resuming the same disposable session while AgentView followed its file; they do not establish compatibility with other versions or storage formats. Some Codex histories use other storage formats and are not covered by this JSONL reader.
+Each source follows physical record order; directory output interleaves sources without claiming a global causal order. Reconstructing compacted/branched conversations, current approval state, complete native subagent lineage, browser access to the CLI index, and configurable retention are future work. Redacted structural investigation exports are available from the dashboard. The browser provides source-level search, partial recorded relationships, paired tool timing, and available usage counters. Native smoke tests have exercised newly created Claude Code 2.1.316 and Codex CLI 0.149.0 JSONL sessions. Those checks covered a seed response and a second response after resuming the same disposable session while AgentView followed its file; they do not establish compatibility with other versions or storage formats. Some Codex histories use other storage formats and are not covered by this JSONL reader.
 
 The reader checks file identity plus bounded prefix and pre-cursor content anchors. It detects common same-inode truncate/regrow cases, but cannot detect every edit outside those windows or changes that occur and are reverted between reads. It cannot recover source records deleted before observation. There is no complete-history or exactly-once claim.
 

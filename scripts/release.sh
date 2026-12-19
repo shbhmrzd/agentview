@@ -11,6 +11,7 @@ for release_os in darwin linux; do
     release_name="agentview_${release_version}_${release_os}_${release_arch}"
     mkdir -p "$release_stage/$release_name"
     CGO_ENABLED=0 GOOS="$release_os" GOARCH="$release_arch" go build -trimpath -ldflags "-s -w -X main.version=$release_version" -o "$release_stage/$release_name/agentview" ./cmd/agentview
+    CGO_ENABLED=0 GOOS="$release_os" GOARCH="$release_arch" GOPROXY=off python3 scripts/release-notices.py ./cmd/agentview > "$release_stage/$release_name/THIRD_PARTY_NOTICES.txt"
     cp LICENSE README.md "$release_stage/$release_name/"
     COPYFILE_DISABLE=1 tar -czf "dist/$release_name.tar.gz" -C "$release_stage" "$release_name"
   done
