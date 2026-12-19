@@ -20,10 +20,16 @@ type Report struct {
 	Indexed    int        `json:"indexed"`
 }
 
+// SupportsProvider keeps new JSONL readers out of the durable index until
+// their replay and event semantics have been reviewed for persistence.
+func SupportsProvider(name string) bool {
+	return name == "claude" || name == "codex" || name == "copilot"
+}
+
 // resume verifies the committed bytes while rebuilding the decoder and call
 // tracker. Freeze bounds this pass even if the agent keeps appending records.
 func resume(ctx context.Context, src Source, cp Checkpoint) (*observe.Reader, *observe.Normalizer, error) {
-	if info, ok := observe.LookupAdapter(src.Provider); !ok || info.InputFormat != "jsonl" {
+	if !SupportsProvider(src.Provider) {
 		return nil, nil, fmt.Errorf("indexing requires a JSONL provider")
 	}
 	if src.Scope == "" || !filepath.IsAbs(src.Path) || filepath.Clean(src.Path) != src.Path {

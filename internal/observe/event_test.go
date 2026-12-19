@@ -40,7 +40,7 @@ func fixtureEvents(t *testing.T, agent string, content bool) []Event {
 }
 
 func TestFixturesOmitContentByDefault(t *testing.T) {
-	for _, agent := range []string{"claude", "codex", "copilot", "rovo"} {
+	for _, agent := range []string{"claude", "codex", "copilot", "grok", "rovo"} {
 		t.Run(agent, func(t *testing.T) {
 			events := fixtureEvents(t, agent, false)
 			if len(events) < 5 {
@@ -67,7 +67,7 @@ func TestFixturesOmitContentByDefault(t *testing.T) {
 }
 
 func TestContentExcludesReasoningAndClassifiesToolResults(t *testing.T) {
-	for _, agent := range []string{"claude", "codex", "copilot", "rovo"} {
+	for _, agent := range []string{"claude", "codex", "copilot", "grok", "rovo"} {
 		events := fixtureEvents(t, agent, true)
 		data, err := json.Marshal(events)
 		if err != nil {
@@ -150,7 +150,7 @@ func TestMessageProjectionBound(t *testing.T) {
 }
 
 func FuzzNormalize(f *testing.F) {
-	for _, agent := range []string{"claude", "codex", "copilot", "rovo"} {
+	for _, agent := range []string{"claude", "codex", "copilot", "grok", "rovo"} {
 		suffix := ".synthetic.jsonl"
 		if agent == "rovo" {
 			suffix = ".synthetic.json"

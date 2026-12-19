@@ -2,7 +2,7 @@
 
 A local browser for investigating coding-agent sessions: inspect tool failures, follow delegated work, and trace each observation back to its source. Attach to existing Claude Code and Codex transcripts, including sessions that started before AgentView. No agent-side SDK or instrumentation is required for the supported file formats.
 
-**Status: local browser preview.** Browse Claude Code and Codex sessions, navigate recorded agent relationships, inspect history or live activity, and examine available token and tool metrics. Opt-in Rovo discovery adds saved snapshots. [Copilot CLI sessions](docs/dashboard.md) are available with `--include-copilot`, including participant filters for interleaved events. The optional CLI index saves searchable JSONL metadata locally. AgentView leaves agent processes independent.
+**Status: local browser preview.** Browse Claude Code and Codex sessions, navigate recorded agent relationships, inspect history or live activity, and examine available token and tool metrics. Opt-in Rovo discovery adds saved snapshots. [Copilot CLI sessions](docs/dashboard.md) are available with `--include-copilot`, including participant filters for interleaved events. [Grok Build](docs/grok.md) supports explicit CLI files. The optional CLI index saves searchable JSONL metadata locally. AgentView leaves agent processes independent.
 
 AgentView is useful when a long transcript makes it hard to connect a command to its result, a child agent's work, or the parent's next reply. It suits developers debugging their own agent-assisted work and maintainers investigating supported transcript formats. Everything runs locally; AgentView reads files and leaves the agent processes independent.
 
@@ -167,6 +167,7 @@ go build -o bin/agentview ./cmd/agentview
 ./bin/agentview inspect --agent claude --file testdata/claude.synthetic.jsonl
 ./bin/agentview inspect --agent codex --file testdata/codex.synthetic.jsonl
 ./bin/agentview inspect --agent copilot --file testdata/copilot.synthetic.jsonl
+./bin/agentview inspect --agent grok --file testdata/grok.synthetic.jsonl --format jsonl
 ./bin/agentview inspect --agent rovo --file testdata/rovo.synthetic.json
 ./bin/agentview adapters
 ```
@@ -178,9 +179,10 @@ All demo inputs are [original synthetic fixtures](testdata/README.md). No agent 
 | `claude` | Native transcript JSONL | Fixture/process tests and native seed/resume checks |
 | `codex` | Native rollout JSONL | Fixture/process tests and native seed/resume checks |
 | `copilot` | Copilot CLI `events.jsonl` | Source-backed fixtures/process tests; native access blocked by account policy |
+| `grok` | [Grok Build `updates.jsonl`](docs/grok.md) | Pinned schema and synthetic CLI tests, explicit files only |
 | `rovo` | Rovo CLI `session_context.json` | Native seed/resume and paired tool checks with `rovo legacy` 202612.18.1; fixtures/process tests |
 
-Copilot and Rovo are experimental adapters. This does not advertise Copilot IDE/cloud or Rovo cloud agent support. See [provider format evidence](docs/provider-format-evidence.md).
+Copilot, Grok Build and Rovo are experimental adapters. This does not advertise Copilot IDE/cloud or Rovo cloud agent support. See [provider format evidence](docs/provider-format-evidence.md).
 
 To inspect a real source, explicitly supply its path:
 
