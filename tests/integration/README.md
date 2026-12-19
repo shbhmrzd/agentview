@@ -14,7 +14,7 @@ For race instrumentation in the test runner, fixture writers, and built AgentVie
 AGENTVIEW_QA_RACE=1 go test -race -tags=integration ./tests/integration -count=1 -v
 ```
 
-The suite runs on macOS and Linux. Its build tag keeps it out of default package tests. It uses the caller's Go cache; restricted environments can set `GOCACHE` to a writable temporary directory. No external Go modules are required.
+The suite runs on macOS and Linux. Its build tag keeps it out of default package tests. It uses the caller's Go cache; restricted environments can set `GOCACHE` to a writable temporary directory. The first build may need to download the Go modules listed in `go.mod`.
 
 Append-log coverage includes Claude, Codex, and Copilot synthetic record shapes, native/session identifiers, tool call correlation, metadata-only and content-enabled output, initial history and subsequent activity, incomplete records, rotation while a partial record exists, missing-source recovery, source bytes and permissions, bounded observer shutdown, and a still-running producer accepting writes after the observer exits.
 
@@ -33,3 +33,40 @@ Directory tests run independent Claude/Codex fixture writers beneath a shared ro
 Dashboard process cases start the actual `serve` command on an ephemeral loopback port, use its per-launch token, verify old history versus new activity, discover a child agent written by an independent process, and prove both writers continue after the observer exits. These are deterministic HTTP integration tests; browser interaction is additionally checked manually through the local dashboard. No native model call is part of CI.
 
 Rovo directory process tests use independent replacement writers and the built CLI to verify history suppression, new nested source discovery, revision phases, incomplete saves, same-byte reappearance, empty replacement, source integrity, and producer survival. Real browser tests separately start the dashboard binary against disposable Rovo-shaped stores, including discovery and partial/pruned/replaced snapshots. No login or model calls are made by these regressions.
+
+## Reproduce a recovery or correlation failure
+
+Run the same seed (41) as the macOS and Linux integration jobs from the repository root.
+
+```sh
+go test -tags=integration ./tests/integration -run '^TestFaultScenarios$' -count=1 -v -timeout 120s
+```
+
+All files and databases are synthetic and disposable. Each subprocess observes a file sync, a viewer event or a specific test indexer exit code before the next step. Only the child test process registers temporary SQLite triggers. The production binary has no crash controls.
+
+| Subtest | Barrier and expected evidence |
+| --- | --- |
+| `index/before_write` | Exit before advancing the existing checkpoint. Only the original three blocks are durable. |
+| `index/mid_batch` | Exit after the first new block. The checkpoint and both new blocks must roll back together. |
+| `index/before_commit` | Exit after the second new block inside the transaction. The original checkpoint must survive. |
+| `index/before_ack` | Exit after indexing commits, before the child can acknowledge delivery. All five blocks must already be searchable. |
+| `parent_first`, `child_first` | Discover two Codex sources in opposite orders. A delayed spawn receipt and a duplicate share the child's call ID. Only the first receipt identifies the child, and each result can pair only within its own source. |
+| `pruned_snapshot` | A pending Rovo request disappears before its return. The return stays unpaired until both appear in one revision. The outcome remains unknown. |
+
+Each index run splits one Claude record at a seeded byte offset. After the crash, search checks the last committed blocks while the source is missing. The writer restores the source and appends results during downtime. Recovery must index the remaining blocks once, then add zero on replay. Both uninterrupted and recovered searches must agree with the fixture's nine expected physical positions and its one allowed request link. A failed tool result, an ambiguous reused ID, an absent request and a repeated result exercise independent expectations.
+
+Verbose reports count lost and mismatched rows against expected positions, duplicates and unexpected rows against delivered rows, incorrect links against emitted request links, and missed links against required links. Explicit unknowns count matched unknown outcomes against expected unknown outcomes. A zero denominator means no such evidence was expected or emitted. Timing is one observation per restart, including the CLI launch and catch-up. Correctness checks and hang deadlines gate CI. Recovery latency has no performance threshold.
+
+To isolate a failed boundary, keep its seed and subtest path from the failure log.
+
+```sh
+go test -tags=integration ./tests/integration -run '^TestFaultScenarios$/^seed_41$/^index$/^mid_batch$' -count=1 -v -timeout 120s
+```
+
+A larger local run varies the split and fixture IDs. `AGENTVIEW_FAULT_SEEDS` accepts 1 through 20 consecutive seeds starting at 41. Keep that setting when rerunning a seed above 41.
+
+```sh
+AGENTVIEW_FAULT_SEEDS=10 go test -tags=integration ./tests/integration -run '^TestFaultScenarios$' -count=1 -v -timeout 10m
+```
+
+The suite exercises process death on a running machine. Power loss, disk failure and genuine model behavior remain outside its scope.
