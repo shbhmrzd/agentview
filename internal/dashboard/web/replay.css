@@ -1,0 +1,23 @@
+#av-replay { padding:22px; width:min(1000px,95vw); max-height:90dvh; background:var(--surface); color:var(--ink); border-radius:14px; overflow-wrap:anywhere }
+#av-replay::backdrop { background:var(--overlay) }
+#av-replay h2 { margin:0 auto 0 0; font-size:22px }
+#av-replay h3 { margin:0 0 10px; font-size:17px }
+#av-replay p { margin:9px 0; color:var(--muted); font-size:13px }
+#av-replay pre { white-space:pre-wrap; max-height:280px; overflow:auto; padding:12px; font:12px/1.5 var(--mono); background:var(--wash); border-radius:8px }
+#av-replay button { max-width:100%; color:var(--ink); font-weight:550; font-size:13px; padding:8px 12px; border:1px solid var(--line); border-radius:7px; background:var(--surface); overflow-wrap:anywhere }
+#av-replay button:hover { background:var(--hover) }
+#av-replay button[aria-pressed=true] { background:var(--accent-surface); color:var(--accent); border-color:var(--accent-border) }
+#av-replay button:disabled { opacity:.45 }
+#av-replay .rp-warning { color:var(--warning); background:var(--warning-bg); padding:10px; border-radius:8px }
+.rp-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.rp-controls input { flex:1; min-width:110px; max-width:100%; accent-color:var(--accent) }
+.rp-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:18px; border-top:1px solid var(--line); padding-top:14px }
+.rp-list,.rp-detail { max-height:52dvh; overflow:auto }
+.rp-list button { display:block; text-align:left; width:100%; margin-bottom:6px }
+.rp-list small { display:block; font:12px var(--mono); margin-top:4px }
+#av-replay details { margin-top:12px; font-size:13px }
+@media(max-width:760px) {
+  .rp-layout { grid-template-columns:minmax(0,1fr) }
+  .rp-list { max-height:23dvh }
+  .rp-controls input { flex-basis:100%; order:-1 }
+}

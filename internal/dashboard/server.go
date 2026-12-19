@@ -189,7 +189,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		switch r.URL.Path {
-		case "/", "/app.js", "/style.css", "/investigation.mjs", "/investigation.css", "/investigation-links.mjs", "/helpers.mjs", "/tour.mjs", "/conversations.mjs", "/outline.mjs", "/work-findings.mjs", "/work-findings.css", "/repeated-work.mjs", "/session-comparison.mjs", "/comparison-panel.mjs", "/comparison.css":
+		case "/", "/app.js", "/style.css", "/investigation.mjs", "/investigation.css", "/investigation-links.mjs", "/helpers.mjs", "/tour.mjs", "/conversations.mjs", "/outline.mjs", "/work-findings.mjs", "/work-findings.css", "/repeated-work.mjs", "/session-comparison.mjs", "/comparison-panel.mjs", "/comparison.css", "/coordination-replay.mjs", "/replay-panel.mjs", "/replay.css":
 			files.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)

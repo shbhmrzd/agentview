@@ -22,6 +22,8 @@ const (
 )
 
 type Entry struct {
+	Inherited          bool   `json:"inherited,omitempty"`
+	ReturnState        string `json:"return_state,omitempty"`
 	FailureAnchor      string `json:"failure_anchor,omitempty"`
 	ParentPromptAnchor string `json:"parent_prompt_anchor,omitempty"`
 	Workdir            string `json:"workdir,omitempty"`
@@ -155,6 +157,10 @@ func displayEvent(e observe.Event) (Entry, bool) {
 		}
 	}
 	entry := Entry{RelatedAgentPaths: e.RelatedAgentPaths, PartialRecord: e.PartialRecord, Outcome: e.Outcome, Communication: e.Communication, RelatedAgentIDs: e.RelatedAgentIDs, Detail: e.Detail, ID: e.ID, NativeID: e.NativeID, TurnID: e.TurnID, TimeStatus: e.TimeStatus, ObservedAt: e.ObservedAt, Kind: e.Kind, Time: e.OccurredAt, Tool: e.ToolName, CallID: e.ToolCallID, Content: strings.Clone(content), Captured: e.ContentCaptured, Clipped: clipped, Phase: e.ObservationPhase, Error: e.Failed(), Source: e.Source, NativeType: e.NativeType, Coordination: e.Coordination, PrecedingCalls: e.PrecedingCalls, Gap: e.EvidenceGap}
+	entry.Inherited = e.Inherited
+	if e.ContentCaptured && e.AgentReturn != nil && (e.AgentReturn.Status == "async_launched" || e.AgentReturn.Status == "completed") {
+		entry.ReturnState = e.AgentReturn.Status
+	}
 	if e.Kind == "message.assistant" {
 		entry.AnswerHash = answerHash(e)
 	}

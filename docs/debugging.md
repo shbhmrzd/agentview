@@ -4,6 +4,8 @@ AgentView helps answer questions about recorded work: what a tool was asked to d
 
 Start with the [README quickstart](../README.md#open-the-dashboard). Use `--include-content` to inspect prompts and payloads; those fields are hidden by default. The browser supports Claude Code and Codex. A conversation may contain several sources, so select the relevant agent before searching its history. Search session scans that selected source, not every agent in the family.
 
+See [Replay coordination](coordination-replay.md) to reveal one transcript step by step and inspect launch receipts, results and later actions.
+
 ## Try the demo
 
 From the repository root, after `make build`:
