@@ -1,6 +1,8 @@
 package dashboard
 
 import (
+	"math/big"
+
 	"github.com/shbhmrzd/agentview/internal/observe"
 )
 
@@ -26,7 +28,7 @@ type Metrics struct {
 	UsageAt            string                 `json:"usage_at,omitempty"`
 	Partial            bool                   `json:"partial"`
 	Tools              map[string]ToolMetric  `json:"tools"`
-	usageMessages      map[string]observe.TokenUsage
+	claude             *claudeUsage
 }
 
 type ToolMetric struct {
@@ -37,18 +39,68 @@ type ToolMetric struct {
 	TotalMS int64  `json:"total_ms"`
 }
 
-func value(p *int64) int64 {
-	if p == nil {
-		return 0
-	}
-	return *p
+const maxClaudeMessages = 10000
+
+// Each accepted usage snapshot replaces all four fields for its message.
+// Keep exact sums so a later correction can recover from int64 overflow.
+type claudeUsage struct {
+	latest   map[string][4]int64 // input, cache read, cache write, output. -1 means missing.
+	reported [4]int
+	sums     [4]big.Int
+	limited  bool
 }
-func addCounter(total, old, next *int64) *int64 {
-	if total == nil && old == nil && next == nil {
-		return nil
+
+func (m *Metrics) applyClaudeUsage(e observe.Event) {
+	if m.claude == nil {
+		m.claude = &claudeUsage{latest: make(map[string][4]int64)}
 	}
-	n := value(total) - value(old) + value(next)
-	return &n
+	c := m.claude
+	if c.limited {
+		return
+	}
+	old, replaced := c.latest[e.UsageID]
+	if e.UsageID == "" || !replaced && len(c.latest) >= maxClaudeMessages {
+		// No subsequent replacement can account for a message we lost.
+		m.claude = &claudeUsage{limited: true}
+		m.Partial = true
+		m.Usage, m.UsageBasis, m.UsageAt = nil, "", ""
+		return
+	}
+	messages := len(c.latest)
+	if !replaced {
+		messages++
+	}
+	var latest [4]int64
+	var values [4]*int64
+	var amount, total big.Int
+	complete := true
+	for i, next := range [4]*int64{e.Usage.Input, e.Usage.Cached, e.Usage.CacheWrite, e.Usage.Output} {
+		sum := &c.sums[i]
+		if replaced && old[i] >= 0 {
+			sum.Sub(sum, amount.SetInt64(old[i]))
+			c.reported[i]--
+		}
+		latest[i] = -1
+		if next != nil && *next >= 0 {
+			latest[i] = *next
+			sum.Add(sum, amount.SetInt64(*next))
+			c.reported[i]++
+		}
+		if c.reported[i] != messages || !sum.IsInt64() {
+			complete = false
+			continue
+		}
+		n := sum.Int64()
+		values[i] = &n
+		total.Add(&total, sum)
+	}
+	c.latest[e.UsageID] = latest
+	m.Usage = &observe.TokenUsage{Input: values[0], Cached: values[1], CacheWrite: values[2], Output: values[3]}
+	if complete && total.IsInt64() {
+		n := total.Int64()
+		m.Usage.Total = &n
+	}
+	m.UsageBasis, m.UsageAt = "claude_message_totals", e.OccurredAt
 }
 
 func (m *Metrics) apply(e observe.Event) *int64 {
@@ -58,7 +110,6 @@ func (m *Metrics) apply(e observe.Event) *int64 {
 	}
 	if m.Tools == nil {
 		m.Tools = make(map[string]ToolMetric)
-		m.usageMessages = make(map[string]observe.TokenUsage)
 	}
 	if e.Kind == "message.user" || e.Kind == "message.assistant" {
 		m.Messages++
@@ -96,25 +147,7 @@ func (m *Metrics) apply(e observe.Event) *int64 {
 	}
 	if e.Usage != nil {
 		if e.UsageBasis == "claude_message" {
-			old, exists := m.usageMessages[e.UsageID]
-			if !exists && len(m.usageMessages) >= 10000 {
-				m.Partial = true
-				return nil
-			}
-			if m.Usage == nil {
-				m.Usage = &observe.TokenUsage{}
-			}
-			u, n := m.Usage, e.Usage
-			u.Input = addCounter(u.Input, old.Input, n.Input)
-			u.Cached = addCounter(u.Cached, old.Cached, n.Cached)
-			u.CacheWrite = addCounter(u.CacheWrite, old.CacheWrite, n.CacheWrite)
-			u.Output = addCounter(u.Output, old.Output, n.Output)
-			if u.Input != nil && u.Output != nil {
-				total := value(u.Input) + value(u.Cached) + value(u.CacheWrite) + value(u.Output)
-				u.Total = &total
-			}
-			m.usageMessages[e.UsageID] = *e.Usage
-			m.UsageBasis, m.UsageAt = "claude_message_totals", e.OccurredAt
+			m.applyClaudeUsage(e)
 		} else if e.UsageBasis == "codex_thread_cumulative" || m.UsageBasis != "codex_thread_cumulative" {
 			copy := *e.Usage
 			m.Usage, m.UsageBasis, m.UsageAt = &copy, e.UsageBasis, e.OccurredAt
@@ -169,7 +202,7 @@ func (m *Metrics) apply(e observe.Event) *int64 {
 }
 
 func (m Metrics) copy() Metrics {
-	m.usageMessages = nil
+	m.claude = nil
 	if m.Usage != nil {
 		usage := *m.Usage
 		m.Usage = &usage
@@ -183,7 +216,7 @@ func (m Metrics) copy() Metrics {
 }
 
 func (m Metrics) summary() Metrics {
-	m.usageMessages, m.Tools = nil, nil
+	m.claude, m.Tools = nil, nil
 	if m.Usage != nil {
 		usage := *m.Usage
 		m.Usage = &usage
