@@ -28,6 +28,7 @@ Open the printed URL or choose **Trace explorer** in the regular dashboard. [Wal
 
 | Your question | Start here | Evidence you can inspect |
 |---|---|---|
+| “Did the answer include the expected finding?” | Trace explorer → select a model call → Check answer | Local exact or substring comparison against a complete text answer |
 | “Which tools overlapped across providers?” | Trace explorer → Open OTLP file | Recorded parent links, tool intervals, overlap and missing evidence |
 | “Did that test or tool call fail?” | History → Failures → Search session | Supported failure flags/exit codes, input payload, result and following reply |
 | “Why was this child spawned?” | Agent tree → child → Recorded spawn request & result | Delegation instructions, launch receipt and the child's own reply |

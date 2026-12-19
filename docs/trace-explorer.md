@@ -21,6 +21,12 @@ Open the URL printed by AgentView. This mode serves the viewer on loopback with 
 4. Choose **Start replay**. Use **+** or the slider's arrow keys to reveal complete spans, parent first. **Next error** advances to a recorded error in the selected trace. **Show all** restores the full tree.
 5. Choose **Download sample JSON** to inspect or modify this synthetic export. Open it again via **Open OTLP file** to see the default metadata view. Enable **Include content on next import** and reopen it to inspect supported text.
 
+## Check an expected answer
+
+Select **Answer the developer**, open **Check answer** and enter `The fixture passes 10% but the assertion expects 20%.` Choose **Contains** and run the check. The result is **Supported** because the recorded answer includes that sentence. Switch to **Exact match** and try again. The result becomes **Contradicted** because the full answer also recommends a next step. Both verdicts refer to the chosen text rule. Neither can determine factual accuracy or prove a fix.
+
+Checks require opt-in content and a single complete assistant text response on a supported model operation with a recognized stop reason. A missing or ambiguous answer, hidden content, an error, truncation or a tool result gives **Insufficient evidence**. The comparison is case-sensitive and normalizes line endings. Spaces count. Expectations are literal text and never run as code. They stay in the current browser panel and clear on a different selection or reload.
+
 ## Investigate your own export
 
 Select a single OTLP JSON request containing `resourceSpans[].scopeSpans[].spans[]`. The explorer does not accept binary protobuf, NDJSON, native agent transcripts or a live stream. Use the conversation dashboard for supported native files. The viewer currently keeps the two sources separate.

@@ -89,6 +89,15 @@ summary { font-weight:600; color:var(--accent) }
 .source small { margin-top:9px }
 code { font:12px var(--mono) }
 footer { text-align:center; padding:22px 0 }
+.trc-checks form { margin-top:12px }
+.trc-checks textarea { margin-top:6px; display:block; width:100%; resize:vertical; padding:10px; font:13px/1.5 var(--mono) }
+.trc-check-actions { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap }
+.trc-check-actions button { background:var(--primary); color:var(--on-primary) }
+.trc-check-actions button:not(:disabled):hover { background:var(--primary-hover) }
+.trc-checks small,.trc-checks p { margin-top:10px }
+.trc-checks [data-verdict] { border-radius:6px; padding:10px; background:var(--wash); color:var(--ink) }
+.trc-checks [data-verdict=supported] { color:var(--success); background:var(--success-bg) }
+.trc-checks [data-verdict=contradicted] { color:var(--warning); background:var(--warning-bg) }
 @media (max-width:1000px) {
   .grid { grid-template-columns:minmax(0,1fr) }
   #details { max-height:none }
