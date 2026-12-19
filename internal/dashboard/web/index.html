@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><script type="module" src="/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><script type="module" src="/app.js"></script></head>
 <body>
 <aside class="sidebar">
   <a class="brand" href="/" aria-label="AgentView home"><span class="logo">a<span>v</span></span>AgentView<span class="preview">preview</span></a>
@@ -29,7 +29,7 @@
         <div id="activity-hint" class="activity-hint"></div>
         <div id="agent-family" class="agent-family" aria-label="Agents in this session"></div>
         <div id="metric-strip" class="metric-strip"></div>
-        <div class="detail-tabs"><button id="history-tab" class="active">History</button><button id="live-tab"><span id="live-label">Live activity</span> <span id="live-count">0</span></button><button id="agents-tab">Agent tree</button><button id="metrics-tab">Metrics</button><button id="export-investigation" title="Download structural evidence with content removed and identifiers aliased">Export redacted evidence</button><button id="refresh-history" class="refresh">↻ Refresh</button></div>
+        <div class="detail-tabs"><button id="history-tab" class="active">History</button><button id="live-tab"><span id="live-label">Live activity</span> <span id="live-count">0</span></button><button id="agents-tab">Agent tree</button><button id="metrics-tab">Metrics</button><button id="work-open" aria-haspopup="dialog">Repeated work</button><button id="export-investigation" title="Download structural evidence with content removed and identifiers aliased">Export redacted evidence</button><button id="refresh-history" class="refresh">↻ Refresh</button></div>
         <form id="trace-filters" class="trace-filters" role="search" aria-label="Trace search">
           <label><span class="sr-only">Event type</span><select id="event-type"><option value="all">All events</option><option value="message.">Messages</option><option value="tool.">Tools</option><option value="failures">Failures</option><option value="context.">Context changes</option><option value="coordination">Coordination</option><option value="turn.">Turns</option></select></label>
           <input id="trace-search" type="search" placeholder="Find in this trace" aria-label="Find in this trace">
