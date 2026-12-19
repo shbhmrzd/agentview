@@ -1370,3 +1370,15 @@ dialog { background: var(--surface); }
   .conversation-outline:not([hidden]) ~ .timeline { flex: none; height: max(12rem, 40vh); }
 }
 button[aria-disabled="true"] { opacity: .6; cursor: wait; }
+
+.copilot-lane {
+  color:var(--accent);
+  background:var(--accent-surface);
+  padding:6px 10px;
+  margin:10px 0 4px;
+  border-radius:6px;
+  font-size:12px;
+  font-weight:600;
+  overflow-wrap:anywhere;
+}
+.root-state.copilot-coverage { white-space:normal; line-height:1.45; overflow-wrap:anywhere; }

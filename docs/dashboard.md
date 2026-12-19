@@ -2,6 +2,35 @@
 
 Run `agentview serve --include-content` and open the complete printed URL. The Go binary contains the browser assets; it needs no Node.js runtime, package installation, cloud account, or frontend build. Default roots cover Claude Code and Codex. Select a provider with `--agent`; use `--dir` with a specific provider to override its root. `--listen` accepts loopback IPs only and defaults to `127.0.0.1:7433`.
 
+## Copilot CLI participants
+
+Copilot is opt-in. Choose one command to use the default session-state folder, a specific folder or additional providers.
+
+```sh
+./bin/agentview serve --agent copilot
+./bin/agentview serve --agent copilot --dir /path/to/session-state
+./bin/agentview serve --include-copilot
+```
+
+The first and third commands resolve `$COPILOT_HOME/session-state`, falling back to `~/.copilot/session-state`. The third adds Copilot to Claude Code and Codex. You can combine it with `--include-rovo`. To keep the dashboard on one provider, use `--agent copilot`. Add `--include-content` only when you want recorded text and payloads visible in the browser.
+
+The dashboard uses [the same session folder and header checks as directory observation](directory-observation.md#what-qualifies-as-a-session). It repeats the header check when reading history or preparing an export. Check the Copilot sidebar entry and **View diagnostics** for incomplete, unsupported or mismatched headers. The counts update as incomplete files become readable. An unavailable source can leave previously loaded events on screen. Refresh history after the file recovers.
+
+### Follow one call across interleaved messages
+
+Use the synthetic directory setup in [Copilot CLI directory discovery](directory-observation.md#copilot-cli-directory-discovery), then run this from the same shell.
+
+```sh
+./bin/agentview serve --agent copilot --dir "$demo/session-state" --include-content
+```
+
+1. Select the Copilot conversation. **All participants** preserves source order. **Main / session** shows root and session events. Other lanes use the [recorded envelope agent ID](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/streaming-events#event-envelope). An invalid record can appear under **Unattributed**. The selector lists up to 32 observed participants. Additional events remain visible in **All participants**.
+2. Choose **Agent · child-1**. Expand the failed `view` result, then **Matched input payload**. An execution start has its own marker and arguments. **Find following reply** opens only the next recorded assistant message linked to this participant's result. A reply establishes chronology and cannot prove that the agent used the result.
+3. Choose **Main / session**. The successful `task` uses the same call ID. Its request and following reply belong to the main agent. **Live activity** filters the retained updates by participant. **History** searches across the selected file, including other pages.
+4. Check **Record provenance** for the source position, call ID and participant. **Export redacted evidence** covers the whole selected file, even while viewing one lane. It aliases the participant and scopes call references to that participant. Checkpoint replays are marked and excluded from pairing and session metrics.
+
+Totals describe the whole session. A displayed model is the root session selection. A lifecycle marker identifies a delegation call but cannot map an arbitrary participant to the agent who spawned it. Copilot's agent tree, prompt outline, repeated-work analysis and cross-provider call lookup remain unavailable because they would require stronger participant or lineage evidence. Explicit session links and manual investigation pins still work.
+
 ## Sessions and agents
 
 The default **Conversations** list has one row per recorded conversation family: the main source, child agents, and related exports. Grouping uses provider-scoped session, group, and parent IDs. It never merges chats just because they share a project directory, a title, or fork provenance. Missing parents remain visible as incomplete families. A conversation's activity is the latest activity across its members, so an active child brings its older main conversation into the default 24-hour window. **All history** includes older conversations.

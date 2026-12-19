@@ -18,8 +18,9 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	tracesOnly := flags.Bool("traces-only", false, "open the local OTLP viewer without reading session directories (only --listen may also be set)")
-	agent := flags.String("agent", "all", "agents: all (claude/codex), claude, codex, or opt-in rovo")
+	agent := flags.String("agent", "all", "agents: all (claude/codex), claude, codex, copilot, or rovo")
 	dir := flags.String("dir", "", "custom session root (requires a single --agent)")
+	includeCopilot := flags.Bool("include-copilot", false, "opt into Copilot CLI session-state alongside --agent all")
 	includeRovo := flags.Bool("include-rovo", false, "opt into Rovo's default root alongside --agent all")
 	listen := flags.String("listen", "127.0.0.1:7433", "loopback IP and port for the dashboard")
 	content := flags.Bool("include-content", false, "show message text and expandable tool payloads; reasoning is omitted")
@@ -48,12 +49,16 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 			return 2
 		}
 	} else {
-		if *agent != "all" && *agent != "claude" && *agent != "codex" && *agent != "rovo" {
-			fmt.Fprintln(errOut, "serve supports all, claude, codex, or rovo")
+		if *agent != "all" && *agent != "claude" && *agent != "codex" && *agent != "rovo" && *agent != "copilot" {
+			fmt.Fprintln(errOut, "serve supports all, claude, codex, copilot, or rovo")
 			return 2
 		}
 		if *dir != "" && *agent == "all" {
-			fmt.Fprintln(errOut, "--dir requires --agent claude, codex, or rovo")
+			fmt.Fprintln(errOut, "--dir requires --agent claude, codex, copilot, or rovo")
+			return 2
+		}
+		if *includeCopilot && *agent != "all" {
+			fmt.Fprintln(errOut, "--include-copilot requires --agent all. Use --agent copilot for Copilot alone.")
 			return 2
 		}
 		if *includeRovo && *agent != "all" {
@@ -69,7 +74,7 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 			fmt.Fprintln(errOut, err)
 			return 1
 		}
-		options.Roots = serveRoots(home, *agent, *dir, *includeRovo)
+		options.Roots = serveRoots(home, *agent, *dir, *includeRovo, *includeCopilot)
 		options.IncludeContent = *content
 		options.Poll = *poll
 		options.MaxRecordBytes = *maxRecord
@@ -81,11 +86,11 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 	return 0
 }
 
-// all intentionally keeps the established default providers; Rovo is opt-in.
-func serveRoots(home, agent, dir string, includeRovo bool) []dashboard.Root {
+// all intentionally keeps the established default providers; Rovo and Copilot are opt-in.
+func serveRoots(home, agent, dir string, includeRovo, includeCopilot bool) []dashboard.Root {
 	var roots []dashboard.Root
-	for _, provider := range []string{"codex", "claude", "rovo"} {
-		if agent != "all" && agent != provider || provider == "rovo" && agent == "all" && !includeRovo {
+	for _, provider := range []string{"codex", "claude", "rovo", "copilot"} {
+		if agent != "all" && agent != provider || agent == "all" && (provider == "rovo" && !includeRovo || provider == "copilot" && !includeCopilot) {
 			continue
 		}
 		path := dir
@@ -93,6 +98,9 @@ func serveRoots(home, agent, dir string, includeRovo bool) []dashboard.Root {
 			base, child := os.Getenv("CODEX_HOME"), "sessions"
 			if provider == "claude" {
 				base, child = os.Getenv("CLAUDE_CONFIG_DIR"), "projects"
+			}
+			if provider == "copilot" {
+				base, child = os.Getenv("COPILOT_HOME"), "session-state"
 			}
 			if provider == "rovo" {
 				base, child = filepath.Join(home, ".rovodev"), "sessions"

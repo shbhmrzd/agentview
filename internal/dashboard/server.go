@@ -63,8 +63,8 @@ func NewServer(options Options, authority string) (*Server, error) {
 	}
 	for i := range options.Roots {
 		root := &options.Roots[i]
-		if root.Agent != "claude" && root.Agent != "codex" && root.Agent != "rovo" {
-			return nil, fmt.Errorf("dashboard supports claude, codex, and opt-in rovo")
+		if root.Agent != "claude" && root.Agent != "codex" && root.Agent != "rovo" && root.Agent != "copilot" {
+			return nil, fmt.Errorf("dashboard supports claude, codex, copilot and rovo")
 		}
 		canonical, err := filepath.EvalSymlinks(root.Path)
 		if err == nil {

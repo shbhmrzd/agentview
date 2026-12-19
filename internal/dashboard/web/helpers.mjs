@@ -1,5 +1,5 @@
-export const providerName = agent => ({codex:'Codex', claude:'Claude Code', rovo:'Rovo'}[agent] || agent);
-export const providerIcon = agent => ({codex:'›_', claude:'✳', rovo:'R'}[agent] || '◇');
+export const providerName = agent => ({codex:'Codex', claude:'Claude Code', rovo:'Rovo', copilot:'Copilot CLI'}[agent] || agent);
+export const providerIcon = agent => ({codex:'›_', claude:'✳', rovo:'R', copilot:'C'}[agent] || '◇');
 
 export function visibleSessions(sessions, provider, query, hours, now = Date.now()) {
   const needle = query.trim().toLowerCase();
@@ -91,7 +91,7 @@ export function resolveTarget(sessions, current, target) {return resolveReferenc
 
 export function filterEvents(events, kind, query) {
   const needle = query.trim().toLowerCase();
-  return events.filter(e => (kind === 'all' || (kind === 'failures' ? (e.error || e.outcome?.status === 'failure') : kind === 'coordination' ? (!!e.coordination || !!e.communication) : e.kind.startsWith(kind))) &&
+  return events.filter(e => (kind === 'all' || (kind === 'failures' ? (e.error || e.outcome?.status === 'failure') : kind === 'coordination' ? (!!e.coordination || !!e.communication || e.kind.startsWith("subagent.")) : e.kind.startsWith(kind))) &&
     (!needle || [e.content, e.tool, e.call_id, e.detail, e.coordination?.target, e.communication?.author, e.communication?.recipient].some(v => (v || '').toLowerCase().includes(needle))));
 }
 

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const maxCopilotHeader = 64 * 1024
@@ -62,4 +63,22 @@ func (d *Directory) checkCopilotCandidate(path string, info os.FileInfo) error {
 		return errors.New("Copilot source changed during discovery")
 	}
 	return validateCopilotHeader(f, filepath.Base(filepath.Dir(path)), d.options.MaxRecordBytes)
+}
+
+// Independently opened dashboard history and export readers need exactly the
+// same rules as the live observer, even after an observed file is replaced.
+func bindCopilotSource(root string, r *Reader, n *Normalizer) error {
+	decoder, ok := n.decoder.(*copilotDecoder)
+	if !ok {
+		return nil
+	}
+	parent := filepath.Dir(r.path)
+	expected := filepath.Base(parent)
+	if filepath.Dir(parent) != filepath.Clean(root) || strings.HasPrefix(expected, ".") || filepath.Base(r.path) != "events.jsonl" {
+		return errors.New("expected a direct Copilot session-state transcript")
+	}
+	decoder.expectedID = expected
+	limit := r.maxRecord
+	r.validateHeader = func(f *os.File) error { return validateCopilotHeader(f, expected, limit) }
+	return nil
 }

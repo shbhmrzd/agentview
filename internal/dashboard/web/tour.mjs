@@ -50,6 +50,10 @@ export function createTour({document, storage, getContext = () => ({})}) {
     get('tour-title').textContent = welcome ? 'Find your agents. Follow their work.' : steps[index].title;
     get('tour-description').textContent = welcome ? 'Take a quick tour of conversations, agent relationships, live updates, and tool payloads. You can skip it and reopen it whenever you need.' : steps[index].text;
     if (context.hasRovo && index === 0) get('tour-description').textContent = 'Choose Recent changes (2 min) to find appended activity or changed Rovo snapshots. A snapshot change can include pruning or replayed history; neither label proves that an agent process is running.';
+    if (context.agent === 'copilot' && index === 2) {
+      get('tour-title').textContent = 'Follow a Copilot participant';
+      get('tour-description').textContent = 'Choose a participant above the timeline to isolate their messages and tool calls. All participants preserves recorded order. Lifecycle markers alone cannot identify a child. The agent tree is unavailable for these sessions.';
+    }
     if (context.agent === 'rovo' && index === 2) { get('tour-title').textContent = 'Know the relationship limits'; get('tour-description').textContent = 'Rovo snapshots do not currently establish spawn relationships. Agent tree is unavailable for these sources; fork metadata is not treated as a spawned child.'; }
     if (context.agent === 'rovo' && index === 3) get('tour-description').textContent = 'History reads a saved window with Earlier page and Later page navigation. Filters apply to this page. Latest snapshot replaces the displayed records when a valid new save is observed. Incomplete saves retain the last accepted view. Refresh history after a changed snapshot invalidates a page.';
     get('tour-workflow').hidden = !welcome;
