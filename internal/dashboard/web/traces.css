@@ -93,6 +93,9 @@ pre,.unavailable { background:var(--wash); padding:12px; border-radius:7px; font
 summary { font-weight:600; color:var(--accent) }
 .source small { margin-top:9px }
 code { font:12px var(--mono) }
+.efficiency table { width:100%; table-layout:fixed; text-align:left; font-size:12px; font-variant-numeric:tabular-nums; margin-top:10px }
+.efficiency th,.efficiency td { padding:6px 3px; vertical-align:top; border-bottom:1px solid var(--line) }
+.efficiency .link { max-width:100%; padding:4px; margin:2px 0 }
 footer { text-align:center; padding:22px 0 }
 :is(.trc-checks,.assessments) form { margin-top:12px }
 :is(.trc-checks,.assessments) textarea { margin-top:6px; display:block; width:100%; resize:vertical; padding:10px; font:13px/1.5 var(--mono) }

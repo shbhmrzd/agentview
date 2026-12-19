@@ -1,4 +1,5 @@
 import {checkAnswer} from './trace-checks.mjs';
+import {appendEfficiency} from './efficiency.mjs';
 
 const calls = new Set(['chat', 'generate_content', 'text_completion']);
 const judges = {exact:'Exact match', contains:'Literal contains', human:'Human review'};
@@ -36,13 +37,14 @@ function assess(span, draft) {
 // match tasks. A repeated assignment has no unambiguous comparison.
 function comparison(entries) {
   const a = entries.filter(e => e.version === 'A'), b = entries.filter(e => e.version === 'B');
-  if (a.length > 1 || b.length > 1) return 'Ambiguous versions';
-  if (!a.length || !b.length) return 'Unpaired';
+  if (a.length > 1 || b.length > 1) return {outcome:'Ambiguous versions'};
+  if (!a.length || !b.length) return {outcome:'Unpaired'};
   const [before, after] = [a[0], b[0]];
-  if (['criterion','rubric','judge','expected'].some(k => before[k] !== after[k])) return 'Different criteria or judges';
-  if ([before.verdict, after.verdict].includes('insufficient')) return 'Ungraded pair';
-  if (before.verdict === after.verdict) return 'Unchanged';
-  return before.verdict === 'supported' ? 'Regression' : 'Improvement';
+  if (['criterion','rubric','judge','expected'].some(k => before[k] !== after[k])) return {outcome:'Different criteria or judges'};
+  if ([before.verdict, after.verdict].includes('insufficient')) return {outcome:'Ungraded pair'};
+  const outcome = before.verdict === after.verdict ? 'Unchanged' :
+    before.verdict === 'supported' ? 'Regression' : 'Improvement';
+  return {outcome, keys:[before.key, after.key]};
 }
 
 // One active criterion per recorded model call. Keep private expectations
@@ -55,19 +57,19 @@ export function createNotebook(spans) {
     const counts = () => ({eligible:0, graded:0, supported:0});
     const total = counts(), human = counts(), checks = counts();
     let excluded = 0;
-    for (const item of saved.values()) {
+    for (const [key, item] of saved) {
       if (item.judge === 'exclude') { excluded++; continue; }
       const group = item.judge === 'human' ? human : checks;
       group.eligible++;
       if (item.verdict !== 'insufficient') group.graded++;
       if (item.verdict === 'supported') group.supported++;
       if (!tasks.has(item.task)) tasks.set(item.task, []);
-      tasks.get(item.task).push(item);
+      tasks.get(item.task).push({...item, key});
     }
     total.eligible = models.size - excluded;
     total.graded = human.graded + checks.graded;
     total.supported = human.supported + checks.supported;
-    const pairs = Array.from(tasks, ([task, entries]) => ({task, outcome:comparison(entries)}));
+    const pairs = Array.from(tasks, ([task, entries]) => ({task, ...comparison(entries)}));
     return {total, human, checks, excluded, pending:models.size - saved.size, pairs};
   }
   return {
@@ -236,6 +238,7 @@ export function createAssessments(records, jump) {
           output.append(element('h4', 'Prompt versions · A → B'));
           for (const pair of pairs) output.append(element('p', pair.task + ' · ' + pair.outcome));
           output.append(element('small', 'Only matching tasks and criteria can be compared. A change cannot establish its cause.'));
+          appendEfficiency(output, records, book, pairs, traces, jump);
         }
         const links = element('div', '', 'refs');
         for (const model of models) {

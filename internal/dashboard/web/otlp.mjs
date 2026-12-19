@@ -159,7 +159,8 @@ function project(raw, source, includeContent, includeSessionRefs, warn) {
   if (raw.attributes !== undefined && !Array.isArray(raw.attributes)) warn('Malformed span attributes were omitted.');
   for (const a of Array.isArray(raw.attributes) ? raw.attributes : []) {
     if (typeof a?.key !== 'string') continue;
-    if (!a.key.startsWith('gen_ai.') && !(includeSessionRefs && a.key === 'agentview.source')) continue;
+    if (!a.key.startsWith('gen_ai.') && !(includeSessionRefs && a.key === 'agentview.source') &&
+        a.key !== 'agentview.usage.basis' && a.key !== 'agentview.work.origin') continue;
     if (attrs.has(a.key)) {
       attrs.set(a.key, undefined);
       warn('Repeated attribute keys were omitted.');
@@ -184,6 +185,21 @@ function project(raw, source, includeContent, includeSessionRefs, warn) {
     if (value && n === null) warn('Invalid token counts were omitted.');
     return n;
   };
+  // Keep only known classifications. A damaged declaration cannot safely
+  // fall back to per-operation usage or newly performed work.
+  const classification = (name, known) => {
+    const value = attrs.get(name)?.stringValue;
+    if (raw.droppedAttributesCount) return 'unknown';
+    if (!attrs.has(name)) return null;
+    if (known.includes(value)) return value;
+    warn('Invalid work origin or counter basis. Some efficiency measures are unavailable.');
+    return 'unknown';
+  };
+  const workOrigin = classification('agentview.work.origin', ['current','inherited','replayed']);
+  const usageBasis = classification('agentview.usage.basis', ['incremental','cumulative']);
+  const inputTokens = tokens('input'), cached = tokens('cache_read.input');
+  const inconsistentCache = cached !== null && inputTokens !== null && cached > inputTokens;
+  if (inconsistentCache) warn('A cache read exceeded reported input tokens. The cached count was omitted.');
   let input, output, prompt, answer = null;
   // The preview may flatten several messages or omit unsupported parts.
   // Only the original unambiguous message can supply assessment evidence.
@@ -219,7 +235,9 @@ function project(raw, source, includeContent, includeSessionRefs, warn) {
     model:label(attr('response.model')?.stringValue ?? attr('request.model')?.stringValue),
     input:input?.text ?? '', output:output?.text ?? '', answer,
     inputClipped:input?.clipped ?? false, outputClipped:output?.clipped ?? false,
-    inputTokens:tokens('input'), outputTokens:tokens('output'), tool:label(attr('tool.name')?.stringValue),
+    inputTokens, outputTokens:tokens('output'), tool:label(attr('tool.name')?.stringValue),
+    ...(cached !== null && !inconsistentCache ? {cachedInputTokens:cached} : {}),
+    ...(usageBasis ? {usageBasis} : {}), ...(workOrigin ? {workOrigin} : {}),
   };
 }
 
