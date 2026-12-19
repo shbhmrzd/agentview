@@ -8,6 +8,18 @@ Pick two sources that cover similar work. For example, compare a test failure th
 2. Compare tool names in recorded order. Open the first differing requests and inspect their arguments and results. The same name can hide different commands. An extra early call can shift the rest of the sequence.
 3. Check the supporting tool, hook and API failure records. Locate nearby compaction markers. A failed test can be useful diagnostic evidence, and a context change alone cannot explain later behavior.
 
+## Check a reported Go test
+
+Start the dashboard with `--include-content` for sources you trust. Pin two sessions, compare them and expand **Go checks** in either column. The [cross-provider demo](unified-investigations.md) includes a failed Codex check for `TestRetryDelay`.
+
+1. Read the requested command, package scope, optional name filter and requested directory. Each attempt counts the same command and directory argument within that source. An omitted directory stays unknown.
+2. Check the paired tool outcome and **Record provenance**. Codex can report a process exit code. Claude Code can report a tool error flag. Neither establishes that tests ran. Package summaries are output lines only. A package can have no test files, return a cached result or find no matching tests even when the process exits successfully.
+3. Open **Later edit request** to inspect the next supported edit after the result. **Same command after edit tool returned** links a later identical request when its return is also available. Use **Previous** and **Next** to compare earlier attempts. A narrower filter or different requested directory starts a separate count.
+
+Recognition is deliberately narrow. It accepts direct Claude Code `Bash` calls with only a `command` argument and Codex `exec_command` calls with `cmd` and optional absolute `workdir`. Commands use `go test`, an optional `-run TestName` and at most one relative package pattern such as `.`, `./pkg` or `./...`. Other flags, wrappers, scripts and shell operators are excluded. Package summaries require complete Claude text or a supported Codex JSON result.
+
+**Limits.** Claude Code `Edit` and `Write` and Codex `apply_patch` mark requests in file order. An edit request can fail or change nothing. Missing returns, overlapping calls and incomplete histories can prevent ordering. Other tools and external edits may be invisible. AgentView cannot establish cross-agent order, working-copy identity or which revision was tested from clocks, paths or commits. Two worktrees can share a commit and differ locally.
+
 ## Read the coverage before comparing usage
 
 The sequences, failures and compaction markers describe **loaded history**. Each side reads up to 25 unfiltered history pages with a 16 million character budget, or one saved snapshot window. The comparison model accepts up to 10,000 events per side. A page boundary can hide earlier or later steps. Saved snapshots may repeat previous work. An unavailable history means the event counts are unknown.

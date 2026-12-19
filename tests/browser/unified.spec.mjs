@@ -268,6 +268,58 @@ test('compare two pinned sessions and inspect the first difference without claim
   await expect(host).toBeEmpty();
 });
 
+test('Go checks show tool evidence, recorded edit boundaries and a repeat with no test files', async ({workspace}) => {
+  const {page,dir} = workspace;
+  await page.locator('#inv-pin').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#session-list button').last().click();
+  await page.locator('#inv-open').click();
+  await page.locator('#inv-pin').click();
+  const rows = [
+    {type:'custom_tool_call',call_id:'patch',name:'apply_patch',input:'*** Begin Patch\n*** Update File: retry.go\n*** End Patch'},
+    {type:'custom_tool_call_output',call_id:'patch',output:'{"metadata":{"exit_code":0}}'},
+    {type:'function_call',call_id:'again',name:'exec_command',
+      arguments:JSON.stringify({cmd:'go test -run TestRetryDelay ./...',workdir:'/demo/retry'})},
+    {type:'function_call_output',call_id:'again',output:JSON.stringify({exit_code:0,output:'?   demo/pkg  [no test files]'})},
+  ];
+  await appendFile(join(dir,'codex/sessions/rollout-build.jsonl'),
+    rows.map(payload => JSON.stringify({type:'response_item',payload})).join('\n') + '\n');
+  const claude = [
+    {type:'tool_use',id:'again',name:'Bash',input:{command:'go test ./...'}},
+    {type:'tool_result',tool_use_id:'again',is_error:false,content:'ok   demo/pkg  (cached)'},
+  ];
+  await appendFile(join(dir,'claude/projects/review.jsonl'),claude.map((block,i) => {
+    const role = i ? 'user' : 'assistant';
+    return JSON.stringify({type:role,sessionId:'demo-claude-review',message:{role,content:[block]}});
+  }).join('\n') + '\n');
+  const host = page.locator('#inv-compare');
+  await host.getByRole('button',{name:'Compare pins'}).click();
+  await expect(host).toContainText('Workspace revisions and order across agents remain unknown');
+  const build = host.locator('.cmp-grid > section').filter({hasText:'demo-codex-build'}).locator('.cmp-checks');
+  await build.getByText('Go checks · 2').click();
+  await expect(build).toContainText('failure · Process exit 1');
+  await expect(build).toContainText('Name filter TestRetryDelay');
+  await build.getByText(/Later edit request/).click();
+  await expect(build).toContainText('Update File: retry.go');
+  await build.getByText('Record provenance').first().click();
+  await expect(build).toContainText('Call ID: patch');
+  await build.getByText(/Same command after edit tool returned/).click();
+  await expect(build).toContainText('demo/pkg');
+  await build.getByRole('button',{name:'Next',exact:true}).first().click();
+  await expect(build).toContainText('Attempt 2');
+  await expect(build).toContainText('success · Process exit 0');
+  await expect(build).toContainText('Package lines · no test files × 1');
+  await expect(build).toContainText('Earlier edit request');
+  const review = host.locator('.cmp-grid > section').filter({hasText:'demo-claude-review'}).locator('.cmp-checks');
+  await review.getByText('Go checks · 1').click();
+  await expect(review).toContainText('Native is_error=false');
+  await expect(review).toContainText('Package lines · cached × 1');
+  await expect(review).not.toContainText('Earlier edit request');
+  await expect(review).not.toContainText('retry.go');
+  await page.setViewportSize({width:390,height:810});
+  expect(await host.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
+});
+
 test.describe('metadata-only comparison', () => {
   test.use({includeContent:false});
   test('unpinning either source cancels a comparison without retaining evidence', async ({workspace}) => {
@@ -282,6 +334,7 @@ test.describe('metadata-only comparison', () => {
     await expect(host).toContainText('Step 1');
     await host.getByText(/at step 1/).first().click();
     await expect(host).toContainText('Content unavailable');
+    await expect(host.locator('.cmp-checks')).toHaveText(Array(2).fill('Go checks need --include-content.'));
     await expect(host).not.toContainText('retry.go');
     await expect(host).not.toContainText('go test');
     let release;
