@@ -1,6 +1,7 @@
 import {parseOTLP, MAX_OTLP_BYTES} from './otlp.mjs';
 import {analyzeTrace} from './trace-analysis.mjs';
 import {resolveSessionLinks} from './investigation-links.mjs';
+import {createComparison} from './comparison-panel.mjs';
 import {providerName} from './helpers.mjs';
 
 const descriptions = {
@@ -40,6 +41,7 @@ export function createInvestigation({api, inventory, selected, navigate, provena
   const $ = id => document.getElementById('inv-' + id);
   const dialog = document.getElementById('investigation');
   const pins = new Map();
+  const comparison = createComparison({api,host:$('compare'),identity,name,provenance});
   let data, graph, links = [], active = 0, version = '', controller, importID = 0;
   const message = text => { $('message').textContent = text; };
   const sessions = () => inventory()?.sessions || [];
@@ -51,6 +53,10 @@ export function createInvestigation({api, inventory, selected, navigate, provena
     dialog.close();
     navigate(session.id);
   };
+
+  function updateComparison(current) {
+    comparison.update([...pins.keys()].map(key => current.get(key)).filter(s => s?.status === 'watching'));
+  }
 
   function renderPins() {
     const selectedSession = sessions().find(s => s.id === selected());
@@ -65,8 +71,9 @@ export function createInvestigation({api, inventory, selected, navigate, provena
     };
     $('clear').disabled = !graph && !pins.size;
     $('pinned').replaceChildren();
-    if (!pins.size) return;
     const current = new Map(sessions().map(s => [identity(s),s]));
+    updateComparison(current);
+    if (!pins.size) return;
     for (const [key,label] of pins) {
       const row = element('div',undefined,'inv-chip');
       const source = current.get(key);
@@ -188,6 +195,7 @@ export function createInvestigation({api, inventory, selected, navigate, provena
       $('content').disabled !== !snapshot?.include_content;
     links = next;
     if (!force && signature === version) {
+      if (pins.size) updateComparison(new Map(sources.map(s => [identity(s),s])));
       if (graph && changed) renderDetail(active);
       return;
     }
@@ -279,7 +287,7 @@ export function createInvestigation({api, inventory, selected, navigate, provena
     refresh(true);
   };
   $('close').onclick = () => dialog.close();
-  dialog.addEventListener('close',() => { importID++; controller?.abort(); $('content').checked = false; });
+  dialog.addEventListener('close',() => { comparison.clear(); importID++; controller?.abort(); $('content').checked = false; });
   $('open').onclick = () => {
     dialog.showModal();
     refresh(true);

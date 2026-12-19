@@ -49,6 +49,11 @@ function indexCalls(events) {
   return calls;
 }
 
+export function requestEvidence(events) {
+  const calls = indexCalls(events);
+  return index => evidence(events, calls, index);
+}
+
 function evidence(events, calls, request) {
   const e = events[request], call = calls.get(e.call_id);
   const item = {request, result:null, reply:null, outcome:'unknown', gap:'', retryCandidate:false, between:null};

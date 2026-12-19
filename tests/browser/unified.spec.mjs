@@ -37,6 +37,36 @@ const test = base.extend({
   }
 });
 
+test('a check and edit under different Claude owners invalidate a pinned comparison', async ({workspace}) => {
+  const {page,dir} = workspace;
+  await page.locator('#inv-pin').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#session-list button').last().click();
+  await page.locator('#inv-open').click();
+  await page.locator('#inv-pin').click();
+  const host = page.locator('#inv-compare');
+  await host.getByText('Compare pins').click();
+  await expect(host).toContainText('Session comparison');
+
+  // Restore the original session ID on the final record. The inventory alone
+  // cannot reveal that another owner supplied the test result.
+  const rows = [
+    {type:'tool_use',id:'check',name:'Bash',input:{command:'go test ./...'}},
+    {type:'tool_result',tool_use_id:'check',is_error:false,content:'ok'},
+    {type:'tool_use',id:'change',name:'Edit',input:{file_path:'private.go'}},
+    {type:'tool_result',tool_use_id:'change',is_error:false,content:'done'},
+  ];
+  await appendFile(join(dir,'claude/projects/review.jsonl'),rows.map((block,i) => {
+    const role = i%2 ? 'user' : 'assistant';
+    return JSON.stringify({type:role,sessionId:i<2 ? 'other-owner' : 'demo-claude-review',
+      message:{role,content:[block]}});
+  }).join('\n') + '\n');
+  await host.getByText('Refresh comparison').click();
+  await expect(host).toContainText('missing or conflicting session or agent identities');
+  await expect(host.locator('.cmp-grid')).toHaveCount(0);
+  await expect(host).not.toContainText('private.go');
+});
+
 test('a failed Codex call and a successful Claude read share a call ID without sharing evidence', async ({workspace}) => {
   const {page} = workspace;
   const lookups = [];
@@ -203,4 +233,89 @@ test('other linked sessions can change while inspecting a stable source', async 
   await cp(source,join(dir,'codex/sessions/rollout-duplicate.jsonl'));
   await expect(page.locator('#inv-rows')).toContainText('Multiple sources match');
   await expect(page.locator('.inv-evidence')).toContainText('return 500');
+});
+
+test('compare two pinned sessions and inspect the first difference without claiming comparable usage', async ({workspace}) => {
+  const {page} = workspace;
+  await page.locator('#inv-pin').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#session-list button').last().click();
+  await page.locator('#inv-open').click();
+  await page.locator('#inv-pin').click();
+  const host = page.locator('#inv-compare');
+  const compare = host.getByRole('button',{name:'Compare pins'});
+  await compare.click();
+  await expect(host).toContainText('Usage differences need distinct sources');
+  await expect(host).toContainText('Step 1');
+  const sources = host.locator('.cmp-grid > section');
+  await expect(sources).toHaveCount(2);
+  const codex = sources.filter({hasText:'demo-codex-build'});
+  await codex.getByText(/at step 1/).click();
+  await expect(codex).toContainText('go test');
+  await expect(codex).toContainText('Paired result · failure');
+  await expect(codex).toContainText('500ms');
+  const claude = sources.filter({hasText:'demo-claude-review'});
+  await claude.getByText(/at step 1/).click();
+  await expect(claude).toContainText('retry.go');
+  await expect(claude).toContainText('Paired result · success');
+  await expect(host.locator('td:last-child')).toHaveText(Array(6).fill('—'));
+  await page.setViewportSize({width:390,height:810});
+  expect(await host.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
+  await host.getByLabel('Right pinned session').selectOption('0');
+  await expect(compare).toBeDisabled();
+  await expect(sources).toHaveCount(0);
+  await page.locator('#inv-clear').click();
+  await expect(host).toBeEmpty();
+});
+
+test.describe('metadata-only comparison', () => {
+  test.use({includeContent:false});
+  test('unpinning either source cancels a comparison without retaining evidence', async ({workspace}) => {
+    const {page} = workspace;
+    await page.locator('#inv-pin').click();
+    await page.keyboard.press('Escape');
+    await page.locator('#session-list button').last().click();
+    await page.locator('#inv-open').click();
+    await page.locator('#inv-pin').click();
+    const host = page.locator('#inv-compare');
+    await host.getByText('Compare pins').click();
+    await expect(host).toContainText('Step 1');
+    await host.getByText(/at step 1/).first().click();
+    await expect(host).toContainText('Content unavailable');
+    await expect(host).not.toContainText('retry.go');
+    await expect(host).not.toContainText('go test');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/history?*',async route => { await gate; await route.abort().catch(() => {}); });
+    const started = page.waitForRequest('**/api/history?*');
+    await host.getByText('Refresh comparison').click();
+    await started;
+    await page.getByRole('button',{name:/Remove pin/}).first().click();
+    release();
+    await expect(host).toBeEmpty();
+  });
+});
+
+test('a comparison refresh uses the latest inventory even without a trace import', async ({workspace}) => {
+  const {page} = workspace;
+  await page.locator('#inv-pin').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#session-list button').last().click();
+  await page.locator('#inv-open').click();
+  await page.locator('#inv-pin').click();
+  const host = page.locator('#inv-compare');
+  await host.getByText('Compare pins').click();
+  await expect(host).toContainText('Session comparison');
+  const changed = 'latest-model-name';
+  await page.route('**/api/sessions', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const s of json.sessions) s.context = {...s.context,model:changed};
+    await route.fulfill({response,json});
+  });
+  await page.waitForResponse(async response => response.url().endsWith('/api/sessions') &&
+    (await response.json()).sessions.every(s => s.context.model === changed));
+  await expect(host).not.toContainText(changed);
+  await host.getByText('Refresh comparison').click();
+  await expect(host.locator('.cmp-grid > section').filter({hasText:changed})).toHaveCount(2);
 });

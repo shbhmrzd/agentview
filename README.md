@@ -12,7 +12,7 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 ## Investigate across sessions
 
-[Follow one failure across Codex and Claude Code](docs/unified-investigations.md) with two synthetic transcripts and a linked trace. Use **Investigation** to inspect a native request and result, see where the evidence conflicts and open the original conversation. You can also pin sessions manually when you have no trace.
+[Follow one failure across Codex and Claude Code](docs/unified-investigations.md) with two synthetic transcripts and a linked trace. Use **Investigation** to inspect a native request and result, see where the evidence conflicts and open the original conversation. You can also [compare two pinned sessions](docs/session-comparison.md) when you have no trace.
 
 ## Try a cross-provider trace
 
