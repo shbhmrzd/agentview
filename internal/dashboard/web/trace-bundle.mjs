@@ -71,7 +71,9 @@ export function serializeBranch(spans, rootKey, imported = null) {
   for (const span of spans) {
     const inside = index.has(span.key);
     for (const link of span.links) if (inside !== index.has(link)) omittedLinks++;
-    if (inside && span.start !== null) {
+    // v1 has no work-origin field. Withhold both offsets so replay
+    // cannot silently turn inherited or uncertain time into current work.
+    if (inside && rows[index.get(span.key)].startMs !== null) {
       const t = BigInt(span.start);
       if (origin === null || t < origin) origin = t;
     }
@@ -84,7 +86,7 @@ export function serializeBranch(spans, rootKey, imported = null) {
     return integer(ms, maxMs) ? ms : null;
   };
   const items = rows.map((row, i) => {
-    const startMs = offset(row.start);
+    const startMs = row.startMs === null ? null : offset(row.start);
     return {
       parent: i === 0 ? null : index.get(row.parentKey),
       links: row.links.filter(key => index.has(key)).map(key => index.get(key)),
@@ -153,6 +155,7 @@ export function parseBundle(text) {
   warnings.push(info ? 'Original import · ' + info.omitted + (info.omitted === 1 ? ' record omitted · ' : ' records omitted · ') +
     info.duplicates + (info.duplicates === 1 ? ' duplicate collapsed · ' : ' duplicates collapsed · ') + (info.hasWarnings ? 'warnings present' : 'no warnings reported') :
     'Original import counts unavailable.');
+  warnings.push('Clock and dependency declarations are unavailable. Missing offsets can include excluded or incompatible intervals.');
   warnings.push('The original source may contain additional gaps. The replay cannot verify completeness.');
   if (doc.omittedParent) warnings.push('The selected span’s parent is outside this branch or missing.');
   if (doc.omittedLinks) warnings.push(doc.omittedLinks + (doc.omittedLinks === 1 ? ' link' : ' links') + ' omitted at the branch boundary.');

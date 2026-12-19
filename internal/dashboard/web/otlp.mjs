@@ -134,19 +134,44 @@ function sessionReference(attrs, operation, dropped) {
   return {source, sessionID, callID};
 }
 
-function project(raw, source, includeContent, includeSessionRefs, warn) {
+// A link points from the dependent span to a required predecessor. Plain
+// OTLP links are navigation only. An incomplete declaration cannot be used
+// to compute a shorter path by silently dropping a predecessor.
+function dependencyKind(link) {
+  if (link?.droppedAttributesCount || (link?.attributes !== undefined && !Array.isArray(link.attributes))) return 'invalid';
+  const declarations = link?.attributes?.filter(a => a?.key === 'agentview.dependency.kind');
+  if (!declarations?.length) return null;
+  const value = declarations[0].value;
+  return declarations.length === 1 && value?.stringValue === 'finish_to_start' &&
+    Object.keys(value).length === 1 ? 'finish_to_start' : 'invalid';
+}
+
+function project(raw, source, includeContent, includeSessionRefs, warn, domains) {
   const traceId = raw.traceId.toLowerCase(), spanId = raw.spanId.toLowerCase();
   const parent = id(raw.parentSpanId,16);
   const invalidParent = !parent && raw.parentSpanId !== undefined && raw.parentSpanId !== '';
   if (invalidParent) warn('Some parent IDs were invalid and could not be linked.');
-  const links = new Set();
-  if (raw.links !== undefined && !Array.isArray(raw.links)) warn('Malformed span links were omitted.');
+  const links = new Set(), predecessors = [];
+  const malformedLinks = raw.links !== undefined && !Array.isArray(raw.links);
+  let dependencyGap = malformedLinks || !!raw.droppedLinksCount;
+  if (malformedLinks) warn('Malformed span links were omitted.');
   for (const link of Array.isArray(raw.links) ? raw.links : []) {
     const trace = id(link?.traceId,32), span = id(link?.spanId,16);
-    if (!trace || !span) warn('Malformed span links were omitted.');
-    else if (links.size < 64) links.add(trace + '/' + span);
-    else warn('Only the first 64 distinct links per span are shown.');
+    const target = trace + '/' + span;
+    if (!trace || !span) {
+      dependencyGap = true;
+      warn('Malformed span links were omitted.');
+    } else if (links.size >= 64) {
+      dependencyGap = true;
+      warn('Only the first 64 distinct links per span are shown.');
+    } else {
+      const kind = dependencyKind(link);
+      if (links.has(target) || kind === 'invalid') dependencyGap = true;
+      if (kind === 'finish_to_start' && !links.has(target)) predecessors.push(target);
+      links.add(target);
+    }
   }
+  if (dependencyGap) warn('Incomplete or ambiguous span links prevent dependency measurement.');
   if (raw.droppedLinksCount || raw.droppedAttributesCount || raw.droppedEventsCount)
     warn('The exporter reported dropped attributes, events or links.');
   const start = timestamp(raw.startTimeUnixNano), end = timestamp(raw.endTimeUnixNano);
@@ -160,7 +185,7 @@ function project(raw, source, includeContent, includeSessionRefs, warn) {
   for (const a of Array.isArray(raw.attributes) ? raw.attributes : []) {
     if (typeof a?.key !== 'string') continue;
     if (!a.key.startsWith('gen_ai.') && !(includeSessionRefs && a.key === 'agentview.source') &&
-        a.key !== 'agentview.usage.basis' && a.key !== 'agentview.work.origin') continue;
+        a.key !== 'agentview.usage.basis' && a.key !== 'agentview.work.origin' && a.key !== 'agentview.clock.domain') continue;
     if (attrs.has(a.key)) {
       attrs.set(a.key, undefined);
       warn('Repeated attribute keys were omitted.');
@@ -168,6 +193,18 @@ function project(raw, source, includeContent, includeSessionRefs, warn) {
     else {
       attrs.set(a.key,undefined);
       warn('Malformed span attributes were omitted.');
+    }
+  }
+  // Keep only file-local equality, never the exporter’s clock label.
+  let clockDomain;
+  if (attrs.has('agentview.clock.domain')) {
+    const domain = attrs.get('agentview.clock.domain')?.stringValue;
+    if (!raw.droppedAttributesCount && usableIdentifier(domain) && /^[A-Za-z0-9_.:-]{1,64}$/.test(domain)) {
+      if (!domains.has(domain)) domains.set(domain, domains.size + 1);
+      clockDomain = domains.get(domain);
+    } else {
+      clockDomain = 0;
+      warn('Invalid clock declaration. This span has no comparable clock.');
     }
   }
   const attr = name => attrs.get('gen_ai.' + name);
@@ -237,6 +274,8 @@ function project(raw, source, includeContent, includeSessionRefs, warn) {
     inputClipped:input?.clipped ?? false, outputClipped:output?.clipped ?? false,
     inputTokens, outputTokens:tokens('output'), tool:label(attr('tool.name')?.stringValue),
     ...(cached !== null && !inconsistentCache ? {cachedInputTokens:cached} : {}),
+    ...(clockDomain !== undefined ? {clockDomain} : {}), ...(!dependencyGap && predecessors.length ? {predecessors} : {}),
+    ...(dependencyGap ? {dependencyGap} : {}),
     ...(usageBasis ? {usageBasis} : {}), ...(workOrigin ? {workOrigin} : {}),
   };
 }
@@ -292,14 +331,14 @@ export function parseOTLP(text, {includeContent = false, includeSessionRefs = fa
       }
     }
   }
-  const projected = [];
+  const projected = [], domains = new Map();
   for (const {raw, source, mapping} of records.values()) {
     if (!raw) continue;
     if (!mapping) {
-      projected.push(project(raw, source, includeContent === true, includeSessionRefs === true, warn));
+      projected.push(project(raw, source, includeContent === true, includeSessionRefs === true, warn, domains));
       continue;
     }
-    const row = project({...raw, attributes:[], links:[]}, source, false, false, warn);
+    const row = project({...raw, attributes:[], links:[]}, source, false, false, warn, domains);
     if (applySDKMapping(row, raw, mapping, includeContent, warn)) projected.push(row);
     else {
       omitted++;
@@ -307,6 +346,13 @@ export function parseOTLP(text, {includeContent = false, includeSessionRefs = fa
     }
   }
   const spans = enforceSDKAliases(projected, warn);
+  // SDK aliases can remove ordinary OTLP links after projection.
+  for (const span of spans) {
+    if (span.predecessors?.some(key => !span.links.includes(key))) {
+      delete span.predecessors;
+      span.dependencyGap = true;
+    }
+  }
   omitted += projected.length - spans.length;
   if (!spans.length) warn('No usable spans in this export.');
   return {spans, warnings:[...warnings], duplicates, omitted};

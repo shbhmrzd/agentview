@@ -153,3 +153,16 @@ test('nested tool wrappers and missing parents do not contribute repeated failur
   assert.equal(a.elapsed,null);
   assert.deepEqual(a.units[0].tokens.inputTokens,{available:0,total:null});
 });
+
+test('conflicting clock declarations preserve local durations without comparing across clocks', () => {
+  const clock = value => text('agentview.clock.domain',value);
+  const name = text('gen_ai.tool.name','read_file');
+  const failed = tool(2,{status:2,to:20,attrs:[name,clock('a')]});
+  const retry = tool(3,{from:20,to:40,attrs:[name,clock('b')]});
+  retry.links = [{traceId:failed.traceId, spanId:failed.spanId}];
+  const run = inspect(answer(),failed,retry);
+  assert.equal(run.elapsed,null);
+  assert.equal(run.retries,0);
+  assert.equal(run.toolSum,40000000n);
+  assert.match(run.evidence[0].timeGap,/clock/);
+});

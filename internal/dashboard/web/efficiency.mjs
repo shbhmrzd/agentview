@@ -33,7 +33,7 @@ function usage(rows) {
   });
 }
 
-function toolEvidence(rows) {
+function toolEvidence(rows, clockMismatch) {
   const byKey = new Map(rows.map(row => [row.key, row]));
   const signatures = new Map();
   let labelled = 0, retries = 0, readable = 0, repeated = 0;
@@ -42,7 +42,7 @@ function toolEvidence(rows) {
     labelled++;
     // Links alone cannot prove retry intent. Require a separate failed call
     // with the same provider and tool, ending before this attempt starts.
-    row.possibleRetry = row.links.some(key => {
+    row.possibleRetry = !clockMismatch && row.links.some(key => {
       const earlier = byKey.get(key);
       return key !== row.key && earlier?.status === 'error' && earlier.tool === row.tool && earlier.provider === row.provider &&
         earlier.durationMs !== null && row.durationMs !== null && BigInt(earlier.end) <= BigInt(row.start);
@@ -65,19 +65,15 @@ function toolEvidence(rows) {
 // An outer model/tool operation can repeat usage from a nested call. Only
 // terminal operations of each kind are candidates for the respective totals.
 function traceMetrics(spans, answerKey) {
-  const {rows} = analyzeTrace(spans);
+  const {rows, clockMismatch} = analyzeTrace(spans);
   const byKey = new Map(rows.map(row => [row.key, row]));
-  let timeGap = false;
+  let timeGap = clockMismatch;
   for (const row of rows) {
     const parent = byKey.get(row.parentKey);
-    row.excluded = parent?.excluded || (row.workOrigin !== 'current' && row.workOrigin) || null;
+    if (row.excluded === 'Unresolved parent') timeGap = true;
     if (row.excluded) continue;
-    if (row.relation === 'missing' || row.relation === 'cycle') {
-      row.excluded = 'Unresolved parent';
-      timeGap = true;
-      continue;
-    }
     if (row.durationMs === null) row.timeGap = 'Missing or invalid interval';
+    else if (clockMismatch) row.timeGap = 'Incompatible clock declarations';
     else if (parent && parent.durationMs !== null &&
         (BigInt(row.start) < BigInt(parent.start) || BigInt(row.end) > BigInt(parent.end))) {
       row.timeGap = 'Interval outside parent';
@@ -111,7 +107,7 @@ function traceMetrics(spans, answerKey) {
     timed.reduce((sum, row) => sum + nanos(row), 0n) : null;
   const attempts = [...models, ...tools];
   const known = attempts.filter(row => row.status !== 'unset');
-  const hints = toolEvidence(tools);
+  const hints = toolEvidence(tools, clockMismatch);
   const evidence = rows.map(row => ({
     key:row.key, spanId:row.spanId, operation:row.operation, status:row.status, source:row.source,
     duration:row.durationMs === null ? null : nanos(row), excluded:row.excluded, wrapper:row.wrapper,

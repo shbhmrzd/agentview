@@ -1,0 +1,69 @@
+{
+  "resourceSpans": [{"scopeSpans": [{"spans": [
+    {
+      "traceId": "1234567890abcdef1234567890abcdef",
+      "spanId": "0000000000000001",
+      "name": "Investigation",
+      "startTimeUnixNano": "1800000000000000001",
+      "endTimeUnixNano": "1800000012500000001",
+      "attributes": [{"key": "gen_ai.operation.name", "value": {"stringValue": "invoke_workflow"}}, {"key": "agentview.clock.domain", "value": {"stringValue": "synthetic-clock"}}]
+    },
+    {
+      "traceId": "1234567890abcdef1234567890abcdef",
+      "spanId": "0000000000000002",
+      "parentSpanId": "0000000000000001",
+      "name": "Plan",
+      "startTimeUnixNano": "1800000000000000001",
+      "endTimeUnixNano": "1800000001000000001",
+      "attributes": [{"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}}, {"key": "agentview.clock.domain", "value": {"stringValue": "synthetic-clock"}}]
+    },
+    {
+      "traceId": "1234567890abcdef1234567890abcdef",
+      "spanId": "0000000000000003",
+      "parentSpanId": "0000000000000001",
+      "name": "Read logs",
+      "startTimeUnixNano": "1800000001000000001",
+      "endTimeUnixNano": "1800000011000000001",
+      "attributes": [{"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}}, {"key": "agentview.clock.domain", "value": {"stringValue": "synthetic-clock"}}],
+      "links": [{"traceId": "1234567890abcdef1234567890abcdef", "spanId": "0000000000000002", "attributes": [{"key": "agentview.dependency.kind", "value": {"stringValue": "finish_to_start"}}]}]
+    },
+    {
+      "traceId": "1234567890abcdef1234567890abcdef",
+      "spanId": "0000000000000004",
+      "parentSpanId": "0000000000000001",
+      "name": "Read history",
+      "startTimeUnixNano": "1800000001000000001",
+      "endTimeUnixNano": "1800000011000000001",
+      "attributes": [{"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}}, {"key": "agentview.clock.domain", "value": {"stringValue": "synthetic-clock"}}],
+      "links": [{"traceId": "1234567890abcdef1234567890abcdef", "spanId": "0000000000000002", "attributes": [{"key": "agentview.dependency.kind", "value": {"stringValue": "finish_to_start"}}]}]
+    },
+    {
+      "traceId": "1234567890abcdef1234567890abcdef",
+      "spanId": "0000000000000005",
+      "parentSpanId": "0000000000000001",
+      "name": "Summarize",
+      "startTimeUnixNano": "1800000011500000001",
+      "endTimeUnixNano": "1800000012500000001",
+      "attributes": [{"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}}, {"key": "agentview.clock.domain", "value": {"stringValue": "synthetic-clock"}}],
+      "links": [{"traceId": "1234567890abcdef1234567890abcdef", "spanId": "0000000000000003", "attributes": [{"key": "agentview.dependency.kind", "value": {"stringValue": "finish_to_start"}}]}, {"traceId": "1234567890abcdef1234567890abcdef", "spanId": "0000000000000004", "attributes": [{"key": "agentview.dependency.kind", "value": {"stringValue": "finish_to_start"}}]}]
+    },
+    {
+      "traceId": "1234567890abcdef1234567890abcdef",
+      "spanId": "0000000000000006",
+      "parentSpanId": "0000000000000001",
+      "name": "Inherited task",
+      "startTimeUnixNano": "1800000020000000001",
+      "endTimeUnixNano": "1800000070000000001",
+      "attributes": [{"key": "gen_ai.operation.name", "value": {"stringValue": "invoke_agent"}}, {"key": "agentview.clock.domain", "value": {"stringValue": "synthetic-clock"}}, {"key": "agentview.work.origin", "value": {"stringValue": "inherited"}}]
+    },
+    {
+      "traceId": "1234567890abcdef1234567890abcdef",
+      "spanId": "0000000000000007",
+      "parentSpanId": "0000000000000006",
+      "name": "Copied work",
+      "startTimeUnixNano": "1800000020100000001",
+      "endTimeUnixNano": "1800000069000000001",
+      "attributes": [{"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}}, {"key": "agentview.clock.domain", "value": {"stringValue": "synthetic-clock"}}]
+    }
+  ]}]}]
+}
