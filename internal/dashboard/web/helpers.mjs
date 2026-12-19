@@ -95,12 +95,49 @@ export function filterEvents(events, kind, query) {
     (!needle || [e.content, e.tool, e.call_id, e.detail, e.coordination?.target, e.communication?.author, e.communication?.recipient].some(v => (v || '').toLowerCase().includes(needle))));
 }
 
+// One launch may carry both a native ID and a path. Never merge conflicting
+// references into multiple children or resolve a path using a display name.
 export function linkedChildren(sessions, parent, result) {
-  const children=new Set();
-  for(const [refs,type] of [[result.related_agent_ids || [],'id'],[result.related_agent_paths || [],'path']]) {
-    for(const ref of refs) {const resolved=resolveReference(sessions,parent,ref,type,true);if(resolved.session)children.add(resolved.session);}
+  if (!parent?.session_id || !(result.related_agent_ids?.length || result.related_agent_paths?.length)) return [];
+  const parents = sessions.filter(s => s.agent === parent.agent && s.session_id === parent.session_id &&
+    (parent.agent !== 'claude' || s.context?.parent_thread_id !== parent.session_id));
+  if (parents.length !== 1 || parents[0].id !== parent.id) return [];
+  let child;
+  for (const [refs, type] of [[result.related_agent_ids || [], 'id'], [result.related_agent_paths || [], 'path']]) {
+    for (const ref of refs) {
+      const match = resolveReference(sessions, parent, ref, type, true).session;
+      if (!match || (child && match !== child)) return [];
+      if (type === 'path' && match.context?.agent_path !== ref) return [];
+      if (type === 'id' && parent.agent === 'claude' && match.context?.agent_id !== ref) return [];
+      child = match;
+    }
   }
-  return [...children];
+  return child ? [child] : [];
+}
+
+// Only use a complete, paired spawn input for this label. The child's first
+// message can be inherited context, and a launch receipt can be just an ID.
+export function spawnInstruction(links) {
+  if (links.length !== 1) return '';
+  const request = links[0].result.request;
+  if (!request?.captured || request.clipped) return '';
+  try {
+    const input = JSON.parse(request.content);
+    const task = input?.message ?? input?.prompt;
+    return typeof task === 'string' ? task.trim() : '';
+  } catch { return ''; }
+}
+
+export function toolEvidence(metrics) {
+  if (metrics?.tool_calls == null || metrics.tool_results == null) return [{label: 'Tool counts unavailable'}];
+  const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+  const evidence = [{label: count(metrics.tool_calls, 'tool call')}, {label: count(metrics.tool_results, 'result')}];
+  // failure_evidence also includes API and hook errors. Never derive successes
+  // or pending work by subtracting result counts from request counts.
+  if (metrics.reported_errors) evidence.push({label: count(metrics.reported_errors, 'failed tool result'), warning: true});
+  if (metrics.unknown_outcomes) evidence.push({label: count(metrics.unknown_outcomes, 'unknown outcome')});
+  if (metrics.partial) evidence.push({label: 'Partial coverage', warning: true});
+  return evidence;
 }
 
 export function parentFollowupTarget(sessions, child, answer) {

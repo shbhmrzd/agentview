@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, agentForest, linkedChildren, parentFollowupTarget} from '../../internal/dashboard/web/helpers.mjs';
+import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, agentForest, linkedChildren, spawnInstruction, toolEvidence, parentFollowupTarget} from '../../internal/dashboard/web/helpers.mjs';
 
 const root = {id:'a',agent:'codex',session_id:'root',group_id:'group',project:'agentview',last_activity:'2026-01-01T12:00:00Z',context:{}};
 const child = {id:'b',agent:'codex',session_id:'child',group_id:'group',project:'agentview',last_activity:root.last_activity,context:{parent_thread_id:'root',agent_path:'/root/reviewer',name:'Reviewer'}};
@@ -88,6 +88,43 @@ test('spawn paths resolve only among unique recorded children of the spawning pa
   assert.deepEqual(linkedChildren(sessions,other,{related_agent_paths:['/root/reviewer']}),[]);
   assert.deepEqual(linkedChildren([...sessions,{...child,id:'duplicate'}],root,{related_agent_paths:['/root/reviewer']}),[]);
   assert.deepEqual(linkedChildren(sessions,{...root,session_id:'missing'},{related_agent_paths:['/root/reviewer']}),[]);
+});
+
+test('a spawn result requires one consistent child identity across direct references', () => {
+  const sibling = {...child, id:'c', session_id:'sibling', context:{parent_thread_id:'root', agent_path:'/root/sibling'}};
+  const family = [root, child, sibling];
+  const paired = {related_agent_ids:['child'], related_agent_paths:['/root/reviewer']};
+  assert.deepEqual(linkedChildren(family, root, paired), [child]);
+  assert.deepEqual(linkedChildren([...family, {...root, id:'copy'}], root, paired), []);
+  assert.deepEqual(linkedChildren(family, root, {...paired, related_agent_ids:['sibling']}), []);
+  assert.deepEqual(linkedChildren(family, root, {...paired, related_agent_ids:['missing']}), []);
+  assert.deepEqual(linkedChildren(family, root, {related_agent_paths:['Reviewer']}), []);
+  const claude = {...root, agent:'claude'};
+  const sub = {...child, agent:'claude', session_id:'root', context:{parent_thread_id:'root', agent_id:'agent-b'}};
+  assert.deepEqual(linkedChildren([claude, sub], claude, {related_agent_ids:['root']}), []);
+  assert.deepEqual(linkedChildren([claude, sub], claude, {related_agent_ids:['agent-b']}), [sub]);
+});
+
+test('spawn instructions come only from one complete captured request', () => {
+  const link = request => ({result:{request, content:'Launch receipt'}});
+  const input = {captured:true, content:JSON.stringify({message:'Check the test failure'})};
+  assert.equal(spawnInstruction([link(input)]), 'Check the test failure');
+  assert.equal(spawnInstruction([link({...input, content:'{"prompt":"Run tests"}'})]), 'Run tests');
+  for (const request of [undefined, {...input, captured:false}, {...input, clipped:true}, {...input, content:'invalid'}, {...input, content:'{}'}]) {
+    assert.equal(spawnInstruction([link(request)]), '');
+  }
+  assert.equal(spawnInstruction([]), '');
+  assert.equal(spawnInstruction([link(input), link(input)]), '');
+});
+
+test('tree reports recorded tool evidence without inferring failures, pending work or success', () => {
+  const metrics = {tool_calls:3, tool_results:2, failure_evidence:4, reported_errors:1, unknown_outcomes:1, partial:true};
+  assert.deepEqual(toolEvidence(metrics), [
+    {label:'3 tool calls'}, {label:'2 results'}, {label:'1 failed tool result', warning:true},
+    {label:'1 unknown outcome'}, {label:'Partial coverage', warning:true},
+  ]);
+  assert.deepEqual(toolEvidence({tool_calls:1, tool_results:0, failure_evidence:1}), [{label:'1 tool call'}, {label:'0 results'}]);
+  assert.deepEqual(toolEvidence({}), [{label:'Tool counts unavailable'}]);
 });
 
 test('communication paths resolve within a family and never fall back to unrelated families',()=>{

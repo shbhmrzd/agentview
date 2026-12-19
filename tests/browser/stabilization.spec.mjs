@@ -32,12 +32,16 @@ test('real source failure must offer a usable recovery action',async({page})=>{
 
 test('spawn payload expansions survive an actual inventory update',async({page})=>{
  await select(page,'PRIVATE_FIXTURE');await page.locator('#agents-tab').click();
- const node=page.locator('.tree-node').last();await node.locator(':scope > summary').click();await node.locator('.tree-inspect > summary').click();
- const card=node.locator('details.tool');await card.locator(':scope > summary').click();await card.locator('.paired-request > summary').click();
+ const node=page.locator('.tree-node').last();await node.locator(':scope > summary').click();
+ const card=node.locator('details.tree-delegation');await card.locator(':scope > summary').click();
+ await expect(card.locator('.paired-request')).toHaveAttribute('open','');
+ await card.locator('.paired-request > summary').click();
  await appendFile(join(root,'rollout-parent.jsonl'),message('FORCE_REVIEW_UPDATE'));
  await expect(page.locator('.agent-tree')).toContainText('FORCE_REVIEW_UPDATE');
  await expect(card).toHaveAttribute('open','');
- await expect(card.locator('.paired-request')).toHaveAttribute('open','');
+ await expect(card.locator('.paired-request')).not.toHaveAttribute('open','');
+ await card.locator('.paired-request > summary').click();
+ await expect(card.locator('.paired-request > pre')).toContainText('Inspect the failing command');
 });
 
 test('a recovered live request clears its connection error',async({page})=>{

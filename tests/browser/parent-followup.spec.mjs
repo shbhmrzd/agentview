@@ -81,7 +81,9 @@ test('child preview jumps to exact parent return and tool-first continuation bey
 
 test('missing child return gives a coverage explanation and a way back', async ({page}) => {
   const child = page.locator('.tree-node').filter({has:page.locator(':scope > summary .tree-identity', {hasText:/^child$/})});
+  await expect(child.locator(':scope > summary .tree-evidence')).toContainText('Spawn evidence unavailable');
   await child.locator(':scope > summary').click();
+  await expect(child.locator('.tree-delegation')).toHaveCount(0);
   await child.getByRole('button', {name:'Open trace →', exact:true}).click();
   const reply = page.locator('article.assistant').filter({hasText:'A result that was never returned'});
   await reply.getByRole('button', {name:'Find parent follow-up', exact:true}).click();
