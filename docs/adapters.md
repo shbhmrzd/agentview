@@ -33,6 +33,16 @@ For a selected `events.jsonl` file, the Copilot adapter exposes the recorded wor
 - [Context changes](https://github.com/github/copilot-sdk/blob/540dc4e1ccd4aa174e7602465099a2aa93fab176/nodejs/src/generated/session-events.ts#L5107-L5142) use `data.cwd`. [Model changes and deselection](https://github.com/github/copilot-sdk/blob/540dc4e1ccd4aa174e7602465099a2aa93fab176/nodejs/src/generated/session-events.ts#L3433-L3602) use `data.newModel` or clear the selection. These updates affect subsequent root events.
 - [Child events](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/streaming-events) carry `agentId` in the same log. The adapter keeps root settings off those events and ignores child changes to root configuration.
 
+### Interleaved Copilot calls
+
+Try the synthetic example with `./bin/agentview inspect --agent copilot --file testdata/copilot-interleaved.synthetic.jsonl --format jsonl`. The main agent and a reviewer both use the call ID `same`. The reviewer's failed `view` and the parent's successful `task` retain different request occurrences. A second child speaks between the parent's result and reply without consuming the parent's `preceding_calls`.
+
+- Copilot adapter 0.3.0 uses the [event envelope and tool fields](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/streaming-events) within one selected source generation. An absent `agentId` denotes a root or session event. An explicit invalid identity or a legacy `parentToolCallId` without `agentId` leaves a diagnostic gap. Identifiers are case-sensitive, at most 4,096 bytes, and must be nonblank strings without surrounding whitespace, control or replacement characters.
+- Pairing requires a known session, the same participant and an exact `toolCallId`. An execution start can corroborate a request. It cannot substitute for one. Conflicting names, repeated starts, incompatible recorded turns or reused IDs prevent pairing. A start or resume interrupts open pairs and pending follow-ups across the file. Previously used IDs remain known within that reader. A fresh source generation resets the reader.
+- Only paired results can precede the next assistant message from the same participant. A user message or turn boundary ends that participant's window. Checkpoints and unreadable or unsupported records interrupt all windows. The pairing cache and follow-up queue each hold at most 128 entries across participants and share the evidence budget. Chronology cannot prove a response used a result.
+- `subagent.started`, `subagent.completed` and `subagent.failed` retain the delegation call ID as lifecycle evidence. They cannot substitute for the tool result or establish a child ID from a display name. Their payloads stay private even in content mode. Validation uses synthetic disk records, without a native compatibility claim.
+
+
 Coverage follows the pinned SDK schema and synthetic fixtures. Native CLI version compatibility remains unverified.
 
 ## Snapshot semantics

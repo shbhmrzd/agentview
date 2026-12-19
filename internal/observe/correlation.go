@@ -39,8 +39,10 @@ type CallEvidence struct {
 	DurationMS *int64 `json:"duration_ms,omitempty"`
 }
 type pendingCall struct {
-	request Event
-	charge  int64
+	request   Event
+	charge    int64
+	started   bool
+	startTurn string
 }
 
 // CallTracker is the sole authority for request/result matching in a reader.
@@ -48,16 +50,17 @@ type pendingCall struct {
 // it stops accepting new identities until reset, rather than forgetting that
 // an ID may have been reused. Hash collisions conservatively reject pairing.
 type CallTracker struct {
-	budget       *EvidenceBudget
-	seen         map[[32]byte]string
-	pending      map[[32]byte]pendingCall
-	order        [][32]byte
-	exhausted    bool
-	reserved     int64
-	results      []string
-	resultCharge int64
-	followupGap  string
-	sessionKey   string
+	budget         *EvidenceBudget
+	seen           map[[32]byte]string
+	pending        map[[32]byte]pendingCall
+	order          [][32]byte
+	exhausted      bool
+	reserved       int64
+	results        []string
+	copilotResults []copilotResult
+	resultCharge   int64
+	followupGap    string
+	sessionKey     string
 }
 
 func NewCallTracker(budget *EvidenceBudget) *CallTracker {
@@ -113,6 +116,7 @@ func (c *CallTracker) interruptPending() {
 	clear(c.pending)
 	c.order = c.order[:0]
 	c.results = nil
+	c.copilotResults = nil
 	c.release(c.resultCharge)
 	c.resultCharge = 0
 }
@@ -124,6 +128,9 @@ func (c *CallTracker) Apply(e *Event) {
 	if e.SessionKey != c.sessionKey {
 		c.interruptPending()
 		c.sessionKey, c.followupGap = e.SessionKey, ""
+	}
+	if e.Agent == "copilot" && c.copilotBoundary(e) {
+		return
 	}
 	if e.UninterpretedRecord() {
 		if len(c.results) > 0 {
@@ -152,7 +159,12 @@ func (c *CallTracker) Apply(e *Event) {
 		ev.Detail = "Native call ID unavailable"
 		return
 	}
-	key := sha256.Sum256([]byte(e.SessionKey + "\x00" + e.ToolCallID))
+	var key [32]byte
+	if e.Agent == "copilot" {
+		key = copilotCallKey(e)
+	} else {
+		key = sha256.Sum256([]byte(e.SessionKey + "\x00" + e.ToolCallID))
+	}
 	previous, seen := c.seen[key]
 	if !seen && !c.remember(key) {
 		ev.Status = "capacity"
@@ -179,7 +191,10 @@ func (c *CallTracker) Apply(e *Event) {
 		// Only these fields are retained. In particular, never copy raw native
 		// output, context objects or a slice into the full payload allocation.
 		request := Event{OutlineAnchor: e.OutlineAnchor, Kind: e.Kind, ID: e.ID, ToolCallID: e.ToolCallID, ToolName: e.ToolName, Source: e.Source, OccurredAt: e.OccurredAt, ObservedAt: e.ObservedAt, TimeStatus: e.TimeStatus, NativeType: e.NativeType, ContentCaptured: e.ContentCaptured}
-		metadataBytes := len(request.OutlineAnchor) + len(request.ID) + len(request.ToolCallID) + len(request.ToolName) + len(request.Source.Path) + len(request.Source.ReaderID) + len(request.OccurredAt) + len(request.ObservedAt) + len(request.TimeStatus) + len(request.NativeType)
+		if e.Agent == "copilot" {
+			request.NativeAgentID, request.TurnID = e.NativeAgentID, e.TurnID
+		}
+		metadataBytes := len(request.NativeAgentID) + len(request.TurnID) + len(request.OutlineAnchor) + len(request.ID) + len(request.ToolCallID) + len(request.ToolName) + len(request.Source.Path) + len(request.Source.ReaderID) + len(request.OccurredAt) + len(request.ObservedAt) + len(request.TimeStatus) + len(request.NativeType)
 		if metadataBytes > 16384 {
 			c.seen[key] = "evicted"
 			ev.Status = "evicted"
@@ -196,7 +211,7 @@ func (c *CallTracker) Apply(e *Event) {
 			ev.Detail = "Request omitted by the shared correlation byte budget"
 			return
 		}
-		c.pending[key] = pendingCall{request, charge}
+		c.pending[key] = pendingCall{request: request, charge: charge}
 		c.order = append(c.order, key)
 		c.seen[key] = "pending"
 		ev.Status = "pending"
@@ -234,6 +249,12 @@ func (c *CallTracker) Apply(e *Event) {
 		} else if !seen {
 			c.seen[key] = "completed"
 		}
+	}
+	if e.Agent == "copilot" {
+		startTurn := c.pending[key].startTurn
+		c.remove(key)
+		c.copilotResult(e, startTurn)
+		return
 	}
 	c.remove(key)
 	// This is physical chronology, not acknowledgement or a task outcome.

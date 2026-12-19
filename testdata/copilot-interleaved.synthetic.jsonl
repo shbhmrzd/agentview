@@ -1,0 +1,16 @@
+{"id":"example-1","timestamp":"2026-11-13T00:00:00Z","parentId":null,"type":"session.start","data":{"sessionId":"copilot-interleaved","version":1,"copilotVersion":"fixture","producer":"copilot-agent","context":{"cwd":"/workspace/only-root"},"selectedModel":"root-model"}}
+{"id":"example-2","timestamp":"2026-11-13T00:00:01Z","parentId":"example-1","type":"user.message","data":{"content":"SYNTHETIC_PROMPT check fixture"}}
+{"id":"example-3","timestamp":"2026-11-13T00:00:02Z","parentId":"example-2","type":"assistant.turn_start","data":{"turnId":"1"}}
+{"id":"example-4","timestamp":"2026-11-13T00:00:03Z","parentId":"example-3","type":"assistant.message","data":{"messageId":"request-root","content":"","toolRequests":[{"toolCallId":"same","name":"task","arguments":{"prompt":"SYNTHETIC_TASK"}}]}}
+{"id":"example-5","timestamp":"2026-11-13T00:00:04Z","parentId":"example-4","type":"tool.execution_start","data":{"toolCallId":"same","toolName":"task","turnId":"1"}}
+{"id":"example-6","timestamp":"2026-11-13T00:00:05Z","parentId":"example-5","type":"subagent.started","data":{"toolCallId":"same","agentName":"review","agentDisplayName":"OMITTED_DISPLAY"}}
+{"id":"example-7","timestamp":"2026-11-13T00:00:06Z","parentId":"example-6","type":"assistant.message","agentId":"child-1","data":{"messageId":"request-child","content":"","toolRequests":[{"toolCallId":"same","name":"view","arguments":{"path":"SYNTHETIC_PATH"}}],"reasoningText":"OMITTED_CHILD_REASONING"}}
+{"id":"example-8","timestamp":"2026-11-13T00:00:07Z","parentId":"example-7","type":"tool.execution_start","agentId":"child-1","data":{"toolCallId":"same","toolName":"view","turnId":"1","parentToolCallId":"same"}}
+{"id":"example-9","timestamp":"2026-11-13T00:00:08Z","parentId":"example-8","type":"tool.execution_complete","agentId":"child-1","data":{"toolCallId":"same","success":false,"turnId":"1","error":{"message":"SYNTHETIC_FAILURE"}}}
+{"id":"example-10","timestamp":"2026-11-13T00:00:09Z","parentId":"example-9","type":"assistant.message","agentId":"child-2","data":{"messageId":"other-child","content":"SYNTHETIC_UNRELATED"}}
+{"id":"example-11","timestamp":"2026-11-13T00:00:10Z","parentId":"example-10","type":"assistant.message","agentId":"child-1","data":{"messageId":"answer-child","content":"SYNTHETIC_CHILD"}}
+{"id":"example-12","timestamp":"2026-11-13T00:00:11Z","parentId":"example-11","type":"subagent.completed","data":{"toolCallId":"same","agentName":"review","agentDisplayName":"OMITTED_DISPLAY"}}
+{"id":"example-13","timestamp":"2026-11-13T00:00:12Z","parentId":"example-12","type":"tool.execution_complete","data":{"toolCallId":"same","success":true,"result":{"content":"SYNTHETIC_RETURN","detailedContent":"OMITTED_DETAIL"},"turnId":"1"}}
+{"id":"example-14","timestamp":"2026-11-13T00:00:13Z","parentId":"example-13","type":"assistant.message","agentId":"child-2","data":{"messageId":"after-root-result","content":"SYNTHETIC_SECOND_CHILD"}}
+{"id":"example-15","timestamp":"2026-11-13T00:00:14Z","parentId":"example-14","type":"assistant.message","data":{"messageId":"answer-root","content":"SYNTHETIC_ROOT"}}
+{"id":"example-16","timestamp":"2026-11-13T00:00:15Z","parentId":"example-15","type":"assistant.turn_end","data":{"turnId":"1"}}

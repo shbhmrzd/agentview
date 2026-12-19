@@ -62,6 +62,9 @@ func jsonlInfo(name string) AdapterInfo {
 		History: "supported", Updates: "append_polling", ToolActivity: "partial", Subagents: "unavailable", ExecutionState: "unknown", SessionIdentity: "native_when_present",
 	}}
 	info.Capabilities.Usage, info.Capabilities.Coordination = "unavailable", "unavailable"
+	if name == "copilot" {
+		info.Version, info.Capabilities.Subagents = "0.3.0", "partial"
+	}
 	if name == "claude" || name == "codex" {
 		info.Capabilities.Subagents, info.Capabilities.Usage, info.Capabilities.Coordination = "partial", "partial", "recorded_tool_requests"
 	}
