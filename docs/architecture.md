@@ -14,7 +14,7 @@ flowchart LR
     E --> O
 ```
 
-`cmd/agentview` parses arguments and drives inspection or polling. `internal/observe` contains the source readers, registered adapters, provider decoders, and normalized event types. `internal/index` uses `modernc.org/sqlite` via `database/sql`. The driver requires Go 1.25+ and supports the existing cgo-free release builds. The CLI and dashboard still operate without creating a database.
+`cmd/agentview` parses arguments and drives inspection or polling. `internal/observe` contains the source readers, registered adapters, provider decoders, and normalized event types. `internal/index` uses `modernc.org/sqlite` via `database/sql`. The driver requires Go 1.25+ and supports the existing cgo-free release builds. Only the explicit index and search commands open a database.
 
 Acquisition and interpretation are separate. `Reader` handles appended JSONL for Claude, Codex, and Copilot. `SnapshotReader` handles Rovo replacement documents. Each registered adapter supplies a decoder and declares its capabilities; snapshot adapters also validate candidate documents before accepting them. See the [adapter contract](adapters.md).
 
@@ -36,7 +36,11 @@ Execution state stays unknown because persisted records do not establish process
 
 Default output omits prompts, responses, tool arguments, and tool results. `--include-content` enables supported user-facing content; recognized reasoning payloads remain excluded. Content opt-in is not redaction. Metadata can still include sensitive paths and identifiers.
 
-AgentView does not modify source files, follow instructions embedded in records, or open additional files named inside records. It has no persistent database, external search service, or process-control API. A loopback web server serves the embedded dashboard and authenticated read-only APIs. Redirected output is a caller-managed copy.
+AgentView does not modify source files, follow instructions embedded in records, or open additional files named inside records. The optional local SQLite store supports CLI metadata search. There is no external search service or process-control API. A loopback web server serves the embedded dashboard and authenticated read-only APIs. Redirected output is a caller-managed copy.
+
+The JSONL index commits complete-line offsets, exact prefix hashes, event blocks and request references in one immediate transaction. Replaying the committed prefix restores session and pending-call state. The key combines source, generation, byte offset and block ordinal. Repeated writes with a stale checkpoint are rejected. Source timestamps stay distinct from observation time. Each selected file is handled in bounded batches and only one database connection is in use per command.
+
+A changed prefix archives the earlier generation. Source files can change during a scan, so an observation cannot guarantee an atomic filesystem snapshot. A compatible schema upgrade preserves earlier rows and leaves previously uncollected fields empty. Unknown schema versions are rejected. See [the index walkthrough](../README.md#search-recorded-failures-across-sessions) for recovery and retention behavior.
 
 ## Directory coordination
 

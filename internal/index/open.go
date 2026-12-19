@@ -15,6 +15,9 @@ import (
 //go:embed schema.sql
 var schema string
 
+//go:embed v2.sql
+var upgrade string
+
 type Store struct {
 	db *sql.DB
 }
@@ -94,10 +97,16 @@ func initSchema(ctx context.Context, db *sql.DB) error {
 	}
 	switch {
 	case app == 0 && version == 0 && objects == 0:
-		if _, err := tx.ExecContext(ctx, schema); err != nil {
+		if _, err := tx.ExecContext(ctx, schema+upgrade); err != nil {
 			return err
 		}
-	case app != 0x41564958 || version != 1:
+	case app == 0x41564958 && version == 1:
+		// Pre-CLI indexes have no tool or project metadata. Do not
+		// backfill these from potentially changed sources.
+		if _, err := tx.ExecContext(ctx, upgrade); err != nil {
+			return err
+		}
+	case app != 0x41564958 || version != 2:
 		return fmt.Errorf("unrecognized index or unsupported schema version %d", version)
 	}
 	return tx.Commit()

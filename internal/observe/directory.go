@@ -54,6 +54,7 @@ type Directory struct {
 	inspectError bool
 	maxSources   int
 	maxEntries   int
+	inventory    map[string]fs.FileInfo // VisitJSONL collects metadata only, without readers or normalizers.
 }
 
 func NewDirectory(options DirectoryOptions) (*Directory, error) {
@@ -265,6 +266,14 @@ func (d *Directory) scan(ctx context.Context, initial bool, emit func(Event) err
 					continue
 				}
 				if !info.Mode().IsRegular() {
+					continue
+				}
+				if d.inventory != nil {
+					if len(d.inventory) >= d.maxSources {
+						problem = "directory.limit"
+						continue
+					}
+					d.inventory[child] = info
 					continue
 				}
 				if s, ok := d.sources[child]; ok {
