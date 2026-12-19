@@ -1,0 +1,240 @@
+// Local OTLP/JSON ExportTraceServiceRequest, mapping v1. Only explicit IDs
+// form edges. Neither the resource nor an inferred model identifies a provider.
+export const MAX_OTLP_BYTES = 8 * 1024 * 1024;
+export const MAX_OTLP_SPANS = 500;
+const maxText = 8192;
+const providers = new Set([
+  'anthropic','aws.bedrock','azure.ai.inference','azure.ai.openai','cohere',
+  'deepseek','gcp.gemini','gcp.vertex_ai','google','google_genai','groq',
+  'huggingface','ibm.watsonx.ai','mistral_ai','ollama','openai','perplexity','xai',
+]);
+const modelCalls = new Set(['chat','generate_content','text_completion']);
+const operations = new Set([...modelCalls, 'create_agent','embeddings','execute_tool',
+  'invoke_agent','invoke_workflow','retrieval']);
+
+function id(value, size) {
+  return typeof value === 'string' && value.length === size &&
+    /^[0-9a-f]+$/i.test(value) && !/^0+$/.test(value) ? value.toLowerCase() : null;
+}
+
+function timestamp(value) {
+  if (Number.isSafeInteger(value)) value = String(value);
+  return typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value) &&
+    BigInt(value) <= 18446744073709551615n ? value : null;
+}
+
+function count(value) {
+  if (typeof value === 'string' && /^\d{1,16}$/.test(value)) value = Number(value);
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+// Compare complete span records before projection, including content that
+// won't be retained. Two different answers must not collapse in metadata mode.
+function sameRecord(a, b, depth = 0) {
+  if (a === b) return true;
+  if (depth > 32 || !a || !b || typeof a !== 'object' || typeof b !== 'object' ||
+      Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(k => Object.hasOwn(b,k) && sameRecord(a[k],b[k],depth+1));
+}
+
+// Decode protobuf AnyValue only for the requested GenAI content attributes.
+// Reject ambiguous maps, binary parts and excessive nesting as a whole.
+function decode(value, depth = 0) {
+  if (!value || typeof value !== 'object' || depth > 16 || Object.keys(value).length !== 1) throw Error();
+  if (typeof value.stringValue === 'string') return value.stringValue;
+  if (typeof value.boolValue === 'boolean') return value.boolValue;
+  if (Number.isFinite(value.doubleValue)) return value.doubleValue;
+  if (Number.isSafeInteger(value.intValue) || (typeof value.intValue === 'string' && /^-?\d+$/.test(value.intValue))) return value.intValue;
+  if (value.arrayValue && Object.keys(value.arrayValue).length === 0) return [];
+  if (value.kvlistValue && Object.keys(value.kvlistValue).length === 0) return {};
+  if (Array.isArray(value.arrayValue?.values)) return value.arrayValue.values.map(v => decode(v, depth+1));
+  if (!Array.isArray(value.kvlistValue?.values)) throw Error();
+  const object = Object.create(null);
+  for (const part of value.kvlistValue.values) {
+    if (typeof part?.key !== 'string' || Object.hasOwn(object, part.key)) throw Error();
+    object[part.key] = decode(part.value, depth+1);
+  }
+  return object;
+}
+
+function readContent(value, warn, project) {
+  if (value === undefined) return '';
+  try {
+    const original = decode(value);
+    let data = original;
+    if (typeof data === 'string' && /^\s*[\[{]/.test(data)) data = JSON.parse(data);
+    const text = project(data, original);
+    if (text.length <= maxText) return text;
+    warn('Some inputs or outputs were shortened to 8,192 characters.');
+    return text.slice(0, maxText);
+  } catch {
+    warn('Some recorded content could not be interpreted and was omitted.');
+    return '';
+  }
+}
+
+function toolContent(data, original) {
+  if (typeof data === 'string') return data;
+  // Validate structured content, but never replace a recorded JSON string
+  // with a reconstructed value. Numbers, whitespace and repeated keys matter.
+  const encoded = JSON.stringify(data, (key, value) => {
+    if (/reasoning|thinking|chain.of.thought/i.test(key) ||
+        (typeof value?.type === 'string' && /reasoning|thinking/i.test(value.type))) throw Error();
+    return value;
+  });
+  return typeof original === 'string' ? original : encoded;
+}
+
+function messageText(messages, warn) {
+  if (!Array.isArray(messages)) throw Error();
+  const text = [];
+  for (const message of messages) {
+    if (!['user','assistant'].includes(message?.role) || !Array.isArray(message.parts)) {
+      warn('Only user and assistant text parts are shown.');
+      continue;
+    }
+    for (const part of message.parts) {
+      if (part?.type === 'text' && typeof part.content === 'string') text.push(part.content);
+      else warn('Only user and assistant text parts are shown.');
+    }
+  }
+  return text.join('\n');
+}
+
+function project(raw, source, includeContent, warn) {
+  const traceId = raw.traceId.toLowerCase(), spanId = raw.spanId.toLowerCase();
+  const parent = id(raw.parentSpanId,16);
+  const invalidParent = !parent && raw.parentSpanId !== undefined && raw.parentSpanId !== '';
+  if (invalidParent) warn('Some parent IDs were invalid and could not be linked.');
+  const links = new Set();
+  if (raw.links !== undefined && !Array.isArray(raw.links)) warn('Malformed span links were omitted.');
+  for (const link of Array.isArray(raw.links) ? raw.links : []) {
+    const trace = id(link?.traceId,32), span = id(link?.spanId,16);
+    if (!trace || !span) warn('Malformed span links were omitted.');
+    else if (links.size < 64) links.add(trace + '/' + span);
+    else warn('Only the first 64 distinct links per span are shown.');
+  }
+  if (raw.droppedLinksCount || raw.droppedAttributesCount || raw.droppedEventsCount)
+    warn('The exporter reported dropped attributes, events or links.');
+  const start = timestamp(raw.startTimeUnixNano), end = timestamp(raw.endTimeUnixNano);
+  if (!start || !end) warn('Some spans have missing or invalid timestamps.');
+  const code = raw.status?.code === undefined ? 0 : raw.status.code;
+  const status = code === 2 ? 'error' : code === 1 ? 'ok' : 'unset';
+  if (![0,1,2].includes(code)) warn('Unrecognized span status codes are shown as unset.');
+
+  const attrs = new Map();
+  if (raw.attributes !== undefined && !Array.isArray(raw.attributes)) warn('Malformed span attributes were omitted.');
+  for (const a of Array.isArray(raw.attributes) ? raw.attributes : []) {
+    if (typeof a?.key !== 'string' || !a.key.startsWith('gen_ai.')) continue;
+    if (attrs.has(a.key)) {
+      attrs.set(a.key, undefined);
+      warn('Repeated attribute keys were omitted.');
+    } else if (a.value && Object.keys(a.value).length === 1) attrs.set(a.key,a.value);
+    else {
+      attrs.set(a.key,undefined);
+      warn('Malformed span attributes were omitted.');
+    }
+  }
+  const attr = name => attrs.get('gen_ai.' + name);
+  const label = value => includeContent && typeof value === 'string' ? value.slice(0,128) : '';
+  const field = (name, known) => {
+    const value = attr(name)?.stringValue;
+    return known.has(value) ? value : label(value) || 'unknown';
+  };
+  const provider = field(attrs.has('gen_ai.provider.name') ? 'provider.name' : 'system', providers);
+  const operation = field('operation.name', operations);
+  const tokens = name => {
+    const value = attr('usage.' + name + '_tokens');
+    const n = count(value?.intValue);
+    if (value && n === null) warn('Invalid token counts were omitted.');
+    return n;
+  };
+  let input = '', output = '', answer = null;
+  if (includeContent && operation === 'execute_tool') {
+    input = readContent(attr('tool.call.arguments'),warn,toolContent);
+    output = readContent(attr('tool.call.result'),warn,toolContent);
+  } else if (includeContent) {
+    input = readContent(attr('input.messages'),warn,m => messageText(m,warn));
+    output = readContent(attr('output.messages'),warn,messages => {
+      const text = messageText(messages,warn);
+      const only = messages[0];
+      // Outcome checks require a single complete answer, not an excerpt,
+      // a tool turn or just one of several alternatives.
+      if (modelCalls.has(operation) && [0,1].includes(code) && !raw.droppedAttributesCount &&
+          messages.length === 1 && only?.role === 'assistant' && ['stop','end_turn'].includes(only.finish_reason) &&
+          Object.keys(only).every(k => ['role','parts','finish_reason'].includes(k)) &&
+          Array.isArray(only.parts) && only.parts.length === 1 && only.parts[0]?.type === 'text' &&
+          Object.keys(only.parts[0]).length === 2 &&
+          text.length <= maxText && text.trim()) answer = text;
+      return text;
+    });
+  }
+  return {
+    key:traceId + '/' + spanId, traceId, spanId, parentKey:parent ? traceId + '/' + parent : null,
+    ...(invalidParent ? {invalidParent:true} : {}), links:[...links], provider, operation, status,
+    start, end, source, name:label(raw.name),
+    model:label(attr('response.model')?.stringValue ?? attr('request.model')?.stringValue),
+    input, output, answer, inputTokens:tokens('input'), outputTokens:tokens('output'), tool:label(attr('tool.name')?.stringValue),
+  };
+}
+
+export function parseOTLP(text, {includeContent = false} = {}) {
+  if (typeof text !== 'string' || text.length > MAX_OTLP_BYTES ||
+      new TextEncoder().encode(text).length > MAX_OTLP_BYTES) throw Error('Choose an OTLP JSON file up to 8 MiB.');
+  let doc;
+  try {
+    doc = JSON.parse(text, (key, value, context) => {
+      if (['traceId','parentSpanId','spanId'].includes(key) && typeof value === 'string') return value.toLowerCase();
+      // Preserve numeric nanoseconds where the browser exposes the original
+      // token. Older runtimes leave unsafe numbers unavailable.
+      if ((key === 'startTimeUnixNano' || key === 'endTimeUnixNano') &&
+          typeof value === 'number' && !Number.isSafeInteger(value)) return context?.source ?? null;
+      return value;
+    });
+  } catch { throw Error('Could not read OTLP JSON. Choose a single complete export.'); }
+  if (!Array.isArray(doc?.resourceSpans)) throw Error('Expected an OTLP JSON export with resourceSpans.');
+
+  const records = new Map(), warnings = new Set();
+  const warn = text => warnings.add(text);
+  let duplicates = 0, omitted = 0;
+  const group = values => {
+    if (Array.isArray(values)) return values;
+    warn('A malformed resource or scope was skipped.');
+    return [];
+  };
+  for (const [i,resource] of doc.resourceSpans.entries()) {
+    for (const [j,scope] of group(resource?.scopeSpans).entries()) {
+      for (const [k,raw] of group(scope?.spans).entries()) {
+        const trace = id(raw?.traceId,32), span = id(raw?.spanId,16);
+        if (!trace || !span) {
+          omitted++;
+          warn('Spans with missing or invalid IDs were omitted.');
+          continue;
+        }
+        const key = trace + '/' + span;
+        const previous = records.get(key);
+        if (previous) {
+          if (sameRecord(previous.raw,raw)) duplicates++;
+          else {
+            omitted += previous.raw ? 2 : 1;
+            previous.raw = null;
+            warn('Conflicting records for the same span ID were excluded.');
+          }
+        } else if (records.size < MAX_OTLP_SPANS) {
+          records.set(key, {raw, source:`resourceSpans[${i}].scopeSpans[${j}].spans[${k}]`});
+        } else {
+          omitted++;
+          warn('Only the first 500 distinct span IDs were considered.');
+        }
+      }
+    }
+  }
+  const spans = [];
+  for (const {raw, source} of records.values()) {
+    if (raw) spans.push(project(raw, source, includeContent === true, warn));
+  }
+  if (!spans.length) warn('No usable spans in this export.');
+  return {spans, warnings:[...warnings], duplicates, omitted};
+}
