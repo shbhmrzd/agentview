@@ -60,6 +60,16 @@
 #investigation #inv-rows [aria-pressed=true] { background:var(--accent-surface); border-color:var(--accent-border); box-shadow:inset 3px 0 var(--accent) }
 #inv-detail { padding:18px; border:1px solid var(--line); border-radius:10px }
 #inv-detail h3 { margin:7px 0 }
+#inv-detail .inv-relations {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:6px;
+  font-size:12px;
+  color:var(--muted);
+}
+#inv-detail .inv-relations h4 { color:var(--ink); margin-bottom:0 }
+#inv-detail .inv-relations button { text-align:left }
+#inv-detail .inv-relations small { display:block; color:var(--muted); margin-top:3px }
 #inv-detail pre {
   white-space:pre-wrap;
   overflow-wrap:anywhere;
