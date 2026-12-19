@@ -26,6 +26,8 @@ make build
 
 Open the printed URL or choose **Trace explorer** in the regular dashboard. [Walk through the demo and open a local OTLP JSON export](docs/trace-explorer.md). Imported files stay in your browser tab. Names and content are off by default.
 
+[Share a redacted trace branch](docs/trace-bundles.md) with a maintainer. Preview exactly what travels or [try the synthetic issue attachment](testdata/trace-branch.synthetic.json) using **Open branch**. Branches keep relative timing and relationships, which may still identify a workflow.
+
 ## What can I debug?
 
 **Follow one task across agents.** Start with the failing command, see why a reviewer was called and check what came back. [Explore a worked example with the agent tree](docs/debugging.md#understand-a-delegated-task). Each link should lead to recorded evidence. Where the trace runs out, AgentView shows the gap.

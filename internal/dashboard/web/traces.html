@@ -26,13 +26,15 @@
       <div class="import">
         <div class="controls">
           <button id="demo">Reset demo</button>
+          <input id="branch-file" type="file" accept=".json,application/json" hidden>
+          <button id="open-branch" aria-describedby="privacy">Open branch</button>
           <input id="trace-file" type="file" accept=".json,application/json" hidden>
           <button id="open" class="primary" aria-describedby="privacy">Open OTLP file</button>
         </div>
-        <label><input type="checkbox" id="with-content" autocomplete="off"> Include content on next import</label>
+        <label><input type="checkbox" id="with-content" autocomplete="off"> Include content on next import (OTLP only)</label>
       </div>
     </section>
-    <p id="privacy">Pick a single OTLP JSON export up to 8 MiB. Files stay in this tab. Content may contain sensitive text.</p>
+    <p id="privacy">Open OTLP JSON up to 8 MiB or an AgentView branch up to 256 KiB. Files stay in this tab. OTLP content may be sensitive.</p>
     <p role="alert" id="error" hidden></p>
     <section id="report" hidden>
       <div id="metrics" aria-label="Selected trace totals"></div>
@@ -57,12 +59,31 @@
           <p class="note">Reveal complete spans in tree order, parent first. The bars use recorded time. Totals cover the selected trace and assume aligned clocks.</p>
         </section>
         <section class="panel inspect" aria-labelledby="inspect-title">
-          <div class="bar"><h2 id="inspect-title" tabindex="-1">Span details</h2><button id="back">Back to workflow</button><span id="status" role="status"></span></div>
+          <div class="bar">
+            <h2 id="inspect-title" tabindex="-1">Span details</h2>
+            <button id="back">Back to workflow</button>
+            <button id="preview-branch" aria-haspopup="dialog">Preview branch</button>
+            <span id="status" role="status"></span>
+          </div>
           <div id="details"></div>
         </section>
       </div>
     </section>
     <footer>Local inspection only · AgentView does not run tools, send prompts or upload this file.</footer>
   </main>
+  <dialog id="branch-preview" aria-labelledby="branch-heading" aria-describedby="branch-scope">
+    <h2 id="branch-heading" tabindex="-1" autofocus>Save a redacted branch</h2>
+    <p id="branch-scope">Includes the selected span and all its recorded descendants in this trace, even those hidden by the replay slider.</p>
+    <dl id="branch-counts"></dl>
+    <p>Original files may have additional gaps. Warning text is excluded.</p>
+    <p>Only provider and operation categories, status, connections, coverage and relative times in whole milliseconds remain. Names, IDs, paths, messages, payloads, models, tokens, answer checks and absolute times are removed.</p>
+    <p><strong>Review before sharing.</strong> Structure and timing may still identify your workflow.</p>
+    <h4 id="json-label">Exact file contents</h4>
+    <pre id="branch-json" tabindex="0" aria-labelledby="json-label"></pre>
+    <div class="controls">
+      <button id="cancel-branch">Cancel</button>
+      <button id="save-branch" class="primary">Save branch</button>
+    </div>
+  </dialog>
 </body>
 </html>

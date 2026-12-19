@@ -1,6 +1,7 @@
 import {parseOTLP, MAX_OTLP_BYTES} from './otlp.mjs';
 import {analyzeTrace} from './trace-analysis.mjs';
 import {mountChecks} from './trace-checks.mjs';
+import {parseBundle, serializeBranch, MAX_BUNDLE_BYTES} from './trace-bundle.mjs';
 import {demoTrace} from './trace-demo.mjs';
 
 const $ = id => document.getElementById(id);
@@ -12,21 +13,24 @@ const create = (tag, text, css) => {
 };
 const names = {openai:'OpenAI', anthropic:'Anthropic', xai:'xAI', unknown:'Unspecified'};
 const provider = s => Object.hasOwn(names, s.provider) ? names[s.provider] : s.provider;
-const title = s => s.name || s.tool || s.operation.replaceAll('_', ' ');
+const title = s => isBranch ? s.spanId : s.name || s.tool || s.operation.replaceAll('_', ' ');
 const duration = ms => {
   if (ms === null) return 'Unknown';
   if (ms > 0 && ms < 0.001) return Math.round(ms * 1e6) + ' ns';
   if (ms >= 1000) return Number((ms / 1000).toFixed(3)) + ' s';
   return Number(ms.toFixed(3)) + ' ms';
 };
-let records, graph, current, includeContent, loadId = 0;
+let records, graph, current, includeContent, isBranch, loadId = 0;
 const groups = new Map(), byKey = new Map(), incoming = new Map();
 
-function showFile(text, content, demo = false) {
-  const data = parseOTLP(text, {includeContent: content});
+function showFile(text, content, kind = 'otlp') {
+  const demo = kind === 'demo', branch = kind === 'branch';
+  const data = branch ? parseBundle(text) : parseOTLP(text, {includeContent: content});
   if (!data.spans.length) throw Error(data.warnings.join(' '));
+  $('branch-preview').close();
   records = data;
-  includeContent = content;
+  isBranch = branch;
+  includeContent = !branch && content;
   groups.clear();
   byKey.clear();
   incoming.clear();
@@ -40,10 +44,13 @@ function showFile(text, content, demo = false) {
     }
   }
   $('sample').hidden = !demo;
+  $('preview-branch').hidden = isBranch;
   $('mode').textContent = demo ? 'Interactive demo · Synthetic data' :
+    isBranch ? 'Redacted branch · Local replay' :
     (includeContent ? 'Local export · Content enabled' : 'Local export · Metadata only');
-  $('title').textContent = demo ? 'Why did the discount test fail?' : 'Trace explorer';
+  $('title').textContent = demo ? 'Why did the discount test fail?' : isBranch ? 'Branch replay' : 'Trace explorer';
   $('intro').textContent = demo ? 'Inspect the failed read, follow the linked retry and check the final answer.' :
+    isBranch ? 'Aliases and relative times only. The original source may contain additional gaps. See coverage notes.' :
     records.spans.length + ' spans in ' + groups.size + (groups.size === 1 ? ' trace.' : ' traces. Select one workflow at a time.');
   $('demo').textContent = demo ? 'Reset demo' : 'Return to demo';
   $('trace').replaceChildren();
@@ -81,7 +88,8 @@ function openTrace(id, target) {
   );
   const notes = [...records.warnings.map(w => 'File · ' + w), ...graph.warnings.map(w => 'Trace · ' + w)];
   if (records.duplicates) notes.push('Repeated records collapsed: ' + records.duplicates);
-  if (records.omitted) notes.push('Records omitted: ' + records.omitted);
+  if (isBranch) notes.push('Loaded spans outside this branch: ' + records.omitted);
+  else if (records.omitted) notes.push('Records omitted: ' + records.omitted);
   $('coverage').hidden = !notes.length;
   $('coverage').querySelector('summary').textContent = 'Coverage notes (' + notes.length + ') · ' + (notes[0] || '');
   $('coverage').querySelector('ul').replaceChildren(...notes.map(note => create('li',note)));
@@ -157,7 +165,7 @@ function reference(label, key) {
   const trace = Array.from(groups.keys()).indexOf(span.traceId) + 1;
   const identity = (groups.size > 1 ? 'Trace ' + trace + ' · ' : '') + span.spanId;
   const link = create('button', label + ' · ' + title(span) + ' ↗', 'link');
-  link.append(create('small',identity));
+  if (!isBranch) link.append(create('small',identity));
   link.title = key;
   link.onclick = () => jump(key);
   return link;
@@ -199,18 +207,22 @@ function select(index) {
         create('p','No supported content recorded.', 'unavailable'));
     }
   } else {
-    panel.append(create('p','Metadata only. Enable content and reopen the file to see available names and payloads.', 'unavailable'));
+    panel.append(create('p', isBranch ? 'Names, messages and payloads were removed from this file.' :
+      'Metadata only. Enable content and reopen the file to see available names and payloads.', 'unavailable'));
   }
   const links = create('div',null,'refs');
   if (row.parentKey) links.append(reference('Parent',row.parentKey));
   for (const key of row.links) links.append(reference('Links to', key));
   for (const key of incoming.get(row.key) ?? []) links.append(reference('Linked from',key));
   if (links.childElementCount) panel.append(create('h4','Recorded connections'), links);
-  mountChecks(panel, row);
+  if (!isBranch) mountChecks(panel, row);
   const source = create('details',null,'source');
   source.append(create('summary','Source evidence'));
-  for (const [name, value] of [['Location',row.source],['Trace ID',row.traceId],['Span ID',row.spanId],
-    ['Start (Unix ns)',row.start],['End (Unix ns)',row.end]]) {
+  const relative = ns => ns === null ? null : String(Number(BigInt(ns) / 1000000n));
+  const evidence = isBranch ?
+    [['Location',row.source],['Span alias',row.spanId],['Start (relative ms)',relative(row.start)],['End (relative ms)',relative(row.end)]] :
+    [['Location',row.source],['Trace ID',row.traceId],['Span ID',row.spanId],['Start (Unix ns)',row.start],['End (Unix ns)',row.end]];
+  for (const [name, value] of evidence) {
     source.append(create('small',name),create('code',value || 'Unavailable'));
   }
   panel.append(source);
@@ -232,29 +244,76 @@ $('find-error').onclick = () => {
     if (row.status === 'error') return jump(row.key);
   }
 };
+const preview = $('branch-preview');
+$('preview-branch').onclick = () => {
+  if (isBranch) return;
+  try {
+    const compact = serializeBranch(records.spans, graph.rows[current].key, records);
+    const data = JSON.parse(compact);
+    // The schema is ASCII only. Avoid saving a formatted file too large to reopen.
+    const pretty = JSON.stringify(data, null, 2);
+    const text = pretty.length <= MAX_BUNDLE_BYTES ? pretty : compact;
+    const counts = $('branch-counts');
+    counts.replaceChildren();
+    const pair = (label,value) => counts.append(create('dt',label), create('dd',value));
+    pair('Spans included', data.spans.length + ' of ' + records.spans.length + ' loaded');
+    pair('Loaded spans outside branch', data.omitted);
+    pair('Parent outside branch or missing', data.omittedParent ? 'Yes' : 'No');
+    pair('Links across boundary omitted', data.omittedLinks);
+    pair('Included spans without a complete interval', data.spans.filter(s => s.endMs === null).length);
+    pair('Original import records omitted', data.originalImport.omitted);
+    pair('Original duplicates collapsed', data.originalImport.duplicates);
+    pair('Original import warnings', data.originalImport.hasWarnings ? 'Yes' : 'No');
+    $('branch-json').textContent = text;
+    $('save-branch').onclick = () => {
+      const link = create('a');
+      link.href = URL.createObjectURL(new Blob([text], {type:'application/json'}));
+      link.download = 'agentview-branch.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      preview.close();
+    };
+    preview.showModal();
+    preview.scrollTop = $('branch-json').scrollTop = 0;
+  } catch (err) {
+    $('error').textContent = 'Could not preview. ' + err.message;
+    $('error').hidden = false;
+  }
+};
+$('cancel-branch').onclick = () => preview.close();
+preview.onclose = () => {
+  if (preview.open) return;
+  $('branch-json').textContent = '';
+  $('save-branch').onclick = null;
+};
+
 $('open').onclick = () => $('trace-file').click();
-$('trace-file').onchange = async event => {
+$('open-branch').onclick = () => $('branch-file').click();
+$('trace-file').onchange = event => loadFile(event, 'otlp');
+$('branch-file').onchange = event => loadFile(event, 'branch');
+async function loadFile(event, kind) {
   const file = event.target.files[0];
   if (!file) return;
   const id = ++loadId;
-  const content = $('with-content').checked;
+  const content = kind === 'otlp' && $('with-content').checked;
   event.target.value = '';
   $('with-content').checked = false;
   try {
+    if (kind === 'branch' && file.size > MAX_BUNDLE_BYTES) throw Error('Branch exceeds 256 KiB.');
     if (file.size > MAX_OTLP_BYTES) throw Error('File exceeds 8 MiB.');
     const text = await file.text();
-    if (id === loadId) showFile(text, content);
+    if (id === loadId) showFile(text, content, kind);
   } catch (err) {
     if (id !== loadId) return;
     $('error').textContent = 'Could not import. ' + (err instanceof DOMException ? 'File unavailable.' : err.message) +
       ' The previous view is still displayed.';
     $('error').hidden = false;
   }
-};
+}
 function demo() {
   loadId++;
   $('with-content').checked = false;
-  showFile(demoTrace, true, true);
+  showFile(demoTrace, true, 'demo');
 }
 $('demo').onclick = demo;
 demo();
