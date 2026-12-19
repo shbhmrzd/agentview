@@ -26,6 +26,16 @@ func (r exportRedactor) alias(value string) string {
 }
 func (r exportRedactor) event(e observe.Event) map[string]any {
 	out := map[string]any{"type": "event", "provider": e.Agent, "kind": e.Kind, "time": e.OccurredAt, "time_status": e.TimeStatus, "id": r.alias(e.ID), "source": r.alias(e.Source.Path), "reader": r.alias(e.Source.ReaderID), "generation": e.Source.Generation, "offset": e.Source.Offset, "end_offset": e.Source.EndOffset, "call_id": r.alias(e.ToolCallID), "session_id": r.alias(e.SessionID), "turn_id": r.alias(e.TurnID), "content_omitted": true}
+	if e.Agent == "copilot" {
+		out["participant"] = r.alias(copilotParticipant(e))
+		out["call_id"] = r.callAlias(e, e.ToolCallID)
+		if e.TurnID != "" {
+			out["turn_id"] = r.alias("turn\x00" + copilotParticipant(e) + "\x00" + e.TurnID)
+		}
+		if e.CheckpointReplay != nil && *e.CheckpointReplay {
+			out["checkpoint_replay"] = true
+		}
+	}
 	if e.Source.Kind == "snapshot" {
 		delete(out, "offset")
 		delete(out, "end_offset")
@@ -40,7 +50,7 @@ func (r exportRedactor) event(e observe.Event) map[string]any {
 	if len(e.PrecedingCalls) > 0 {
 		refs := []string{}
 		for _, id := range e.PrecedingCalls {
-			refs = append(refs, r.alias(id))
+			refs = append(refs, r.callAlias(e, id))
 		}
 		out["preceding_calls"] = refs
 	}

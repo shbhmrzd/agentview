@@ -23,6 +23,9 @@ func ReadHistory(ctx context.Context, root, path, agent string, options Normaliz
 		return false, err
 	}
 	defer normalizer.Close()
+	if err := bindCopilotSource(root, reader, normalizer); err != nil {
+		return false, err
+	}
 	reader.Freeze()
 	for {
 		if err := ctx.Err(); err != nil {

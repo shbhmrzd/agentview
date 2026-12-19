@@ -55,7 +55,9 @@ export function createInvestigation({api, inventory, selected, navigate, provena
   };
 
   function updateComparison(current) {
-    comparison.update([...pins.keys()].map(key => current.get(key)).filter(s => s?.status === 'watching'));
+    const available = [...pins.keys()].map(key => current.get(key)).filter(s => s?.status === 'watching');
+    $('participant-note').hidden = !available.some(s => s.agent === 'copilot');
+    comparison.update(available.filter(s => s.agent !== 'copilot'));
   }
 
   function renderPins() {
@@ -144,7 +146,9 @@ export function createInvestigation({api, inventory, selected, navigate, provena
       const controls = element('div',undefined,'inv-actions');
       const evidence = element('div',undefined,'inv-evidence');
       evidence.setAttribute('role','status');
-      if (link.callID && session.capture_mode !== 'snapshot_observation') {
+      if (link.callID && session.agent === 'copilot') {
+        evidence.textContent = 'Copilot participants can reuse call IDs. Open the session and select a participant to inspect this call.';
+      } else if (link.callID && session.capture_mode !== 'snapshot_observation') {
         const check = action('Inspect tool call', () => inspect(link,evidence,check));
         check.className = 'inv-primary';
         controls.append(check);

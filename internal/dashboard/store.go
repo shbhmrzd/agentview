@@ -24,6 +24,9 @@ const (
 type Entry struct {
 	Inherited          bool   `json:"inherited,omitempty"`
 	ReturnState        string `json:"return_state,omitempty"`
+	Participant        string `json:"participant,omitempty"`
+	NativeAgentID      string `json:"native_agent_id,omitempty"`
+	CheckpointReplay   bool   `json:"checkpoint_replay,omitempty"`
 	FailureAnchor      string `json:"failure_anchor,omitempty"`
 	ParentPromptAnchor string `json:"parent_prompt_anchor,omitempty"`
 	Workdir            string `json:"workdir,omitempty"`
@@ -63,6 +66,9 @@ type Entry struct {
 }
 
 type Session struct {
+	Participants        []Participant `json:"participants,omitempty"`
+	ParticipantsLimited bool          `json:"participants_limited,omitempty"`
+
 	records            recordFingerprint
 	CaptureMode        string                    `json:"capture_mode,omitempty"`
 	SnapshotRevision   string                    `json:"snapshot_revision,omitempty"`
@@ -100,10 +106,11 @@ type Session struct {
 }
 
 type Root struct {
-	Agent  string `json:"agent"`
-	Path   string `json:"path"`
-	Status string `json:"status"`
-	Detail string `json:"detail,omitempty"`
+	Coverage string `json:"coverage,omitempty"`
+	Agent    string `json:"agent"`
+	Path     string `json:"path"`
+	Status   string `json:"status"`
+	Detail   string `json:"detail,omitempty"`
 }
 
 type Snapshot struct {
@@ -145,7 +152,7 @@ func (s *Store) SetRoot(root Root) {
 }
 
 func displayEvent(e observe.Event) (Entry, bool) {
-	if !strings.HasPrefix(e.Kind, "message.") && !strings.HasPrefix(e.Kind, "tool.") && !strings.HasPrefix(e.Kind, "turn.") && !strings.HasPrefix(e.Kind, "agent.") && e.Kind != "context.compacted" && e.Kind != "hook.summary" && e.Kind != "api.error" {
+	if !copilotMarker(e) && !strings.HasPrefix(e.Kind, "message.") && !strings.HasPrefix(e.Kind, "tool.") && !strings.HasPrefix(e.Kind, "turn.") && !strings.HasPrefix(e.Kind, "agent.") && e.Kind != "context.compacted" && e.Kind != "hook.summary" && e.Kind != "api.error" {
 		return Entry{}, false
 	}
 	content := e.Content
@@ -157,6 +164,11 @@ func displayEvent(e observe.Event) (Entry, bool) {
 		}
 	}
 	entry := Entry{RelatedAgentPaths: e.RelatedAgentPaths, PartialRecord: e.PartialRecord, Outcome: e.Outcome, Communication: e.Communication, RelatedAgentIDs: e.RelatedAgentIDs, Detail: e.Detail, ID: e.ID, NativeID: e.NativeID, TurnID: e.TurnID, TimeStatus: e.TimeStatus, ObservedAt: e.ObservedAt, Kind: e.Kind, Time: e.OccurredAt, Tool: e.ToolName, CallID: e.ToolCallID, Content: strings.Clone(content), Captured: e.ContentCaptured, Clipped: clipped, Phase: e.ObservationPhase, Error: e.Failed(), Source: e.Source, NativeType: e.NativeType, Coordination: e.Coordination, PrecedingCalls: e.PrecedingCalls, Gap: e.EvidenceGap}
+	if e.Agent == "copilot" {
+		entry.Participant = copilotParticipant(e)
+		entry.NativeAgentID = e.NativeAgentID
+		entry.CheckpointReplay = e.CheckpointReplay != nil && *e.CheckpointReplay
+	}
 	entry.Inherited = e.Inherited
 	if e.ContentCaptured && e.AgentReturn != nil && (e.AgentReturn.Status == "async_launched" || e.AgentReturn.Status == "completed") {
 		entry.ReturnState = e.AgentReturn.Status
@@ -170,6 +182,9 @@ func displayEvent(e observe.Event) (Entry, bool) {
 		entry.DurationMS = e.Call.DurationMS
 		if e.Call.Request != nil {
 			request, _ := displayEvent(*e.Call.Request)
+			if e.Agent == "copilot" {
+				request.Participant, request.NativeAgentID = entry.Participant, e.Call.Request.NativeAgentID
+			}
 			entry.Request = &request
 		}
 	}
@@ -195,6 +210,12 @@ func (s *Store) ApplyBatch(events []observe.Event) {
 func (s *Store) apply(e observe.Event) {
 	if strings.HasPrefix(e.Kind, "directory.") {
 		key := sourceID(e.Agent, e.Source.Path)
+		if e.Kind == "directory.copilot_coverage" {
+			root := s.roots[key]
+			root.Agent, root.Path, root.Coverage = e.Agent, e.Source.Path, e.Detail
+			s.roots[key] = root
+			return
+		}
 		if e.Kind == "directory.ready" && s.roots[key].Status == "degraded" {
 			return // Only an explicit successful rescan establishes recovery.
 		}
@@ -203,7 +224,7 @@ func (s *Store) apply(e observe.Event) {
 			status = "degraded"
 			s.diagnostics[e.Kind]++
 		}
-		s.roots[key] = Root{Agent: e.Agent, Path: e.Source.Path, Status: status, Detail: e.Detail}
+		s.roots[key] = Root{Agent: e.Agent, Path: e.Source.Path, Status: status, Detail: e.Detail, Coverage: s.roots[key].Coverage}
 		return
 	}
 	if e.Source.Path == "" {
@@ -242,6 +263,8 @@ func (s *Store) apply(e observe.Event) {
 	if e.Source.Generation > item.Generation {
 		item.Generation = e.Source.Generation
 		item.SessionID, item.Directory = "", ""
+		item.Context = observe.AgentContext{}
+		item.Participants, item.ParticipantsLimited = nil, false
 		item.Title, item.TitleSource = "", ""
 		item.GroupID, item.ParentEvidence = "", ""
 		item.Project = filepath.Base(filepath.Dir(e.Source.Path))
@@ -273,7 +296,14 @@ func (s *Store) apply(e observe.Event) {
 	if e.GroupSessionID != "" {
 		item.GroupID = e.GroupSessionID
 	}
-	item.Context = e.AgentContext
+	replay := e.Agent == "copilot" && e.CheckpointReplay != nil && *e.CheckpointReplay
+	if e.Agent != "copilot" || e.Kind == "session.metadata" || e.Kind == "session.context" {
+		item.Context = e.AgentContext
+		if e.Agent == "copilot" && e.WorkingDirectory == "" {
+			item.Directory = ""
+			item.Project = filepath.Base(filepath.Dir(e.Source.Path))
+		}
+	}
 	if item.Context.ParentThreadID != "" {
 		item.ParentEvidence = "native parent_thread_id"
 	}
@@ -283,11 +313,14 @@ func (s *Store) apply(e observe.Event) {
 		item.Context.ParentThreadID = filepath.Base(filepath.Dir(filepath.Dir(e.Source.Path)))
 		item.ParentEvidence = "Claude transcript directory layout"
 	}
-	duration := item.Metrics.apply(e)
+	var duration *int64
+	if !replay {
+		duration = item.Metrics.apply(e)
+	}
 	if item.SnapshotCoverage != nil && (item.SnapshotCoverage.OmittedBefore > 0 || item.SnapshotCoverage.OmittedAfter > 0) {
 		item.Metrics.Partial = true
 	}
-	if s.content {
+	if s.content && !replay && (e.Agent != "copilot" || e.NativeAgentID == "") {
 		item.overview.apply(e)
 		// Precedence: the user's custom title, then the agent-generated title,
 		// then an excerpt of the first recorded user request.
@@ -359,6 +392,9 @@ func (s *Store) apply(e observe.Event) {
 	if !ok {
 		return
 	}
+	if entry.Participant != "" {
+		item.recordParticipant(entry)
+	}
 	if (len(entry.RelatedAgentIDs) > 0 || len(entry.RelatedAgentPaths) > 0) && entry.Kind == "tool.result" {
 		item.Delegations = append(item.Delegations, Delegation{Result: entry})
 		if len(item.Delegations) > 100 {
@@ -381,7 +417,7 @@ func (s *Store) apply(e observe.Event) {
 	}
 	// Only newly appended conversation/tool/turn records establish observed
 	// activity. File mtime, startup replay and new-file backfills do not.
-	if e.ObservationPhase == "update" {
+	if e.ObservationPhase == "update" && !replay && !e.UninterpretedRecord() {
 		if observed, err := time.Parse(time.RFC3339Nano, e.ObservedAt); err == nil {
 			previous, _ := time.Parse(time.RFC3339Nano, item.LastUpdateAt)
 			if observed.After(previous) {
@@ -394,6 +430,9 @@ func (s *Store) apply(e observe.Event) {
 	if !s.content {
 		entry.Content, entry.Captured = "", false
 		entry.AnswerHash = ""
+		if entry.Request != nil {
+			entry.Request.Content, entry.Request.Captured = "", false
+		}
 	}
 	s.sequence++
 	entry.Sequence = s.sequence
@@ -435,6 +474,7 @@ func (s *Store) Snapshot() Snapshot {
 		copy := *item
 		copy.Metrics = item.Metrics.summary()
 		copy.events = nil
+		copy.Participants = nil
 		copy.Delegations = nil
 		result.Sessions = append(result.Sessions, copy)
 	}
@@ -466,6 +506,7 @@ func (s *Store) Session(id string) (Session, []Entry, bool) {
 	copy := *item
 	copy.Metrics = item.Metrics.copy()
 	copy.events = nil
+	copy.Participants = append([]Participant(nil), item.Participants...)
 	copy.Delegations = nil
 	return copy, append([]Entry{}, item.events...), true
 }

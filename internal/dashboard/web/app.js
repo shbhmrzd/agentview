@@ -15,6 +15,7 @@ let snapshot = {sessions: [], roots: [], diagnostics: {}}, provider = 'all', sel
 let historyController, historyVersion = 0, currentHistory = null, currentLive = [], lastTimeline = '', lastRows = '', connected = false;
 let previousPages = [], forwardPages = [], historyLoading = false, historyError = '', historyRecovery = '', historyQuery = {}, searchProgress = '';
 let locatingOutlineEntry = false;
+let participant = '';
 let detailedSession = null, currentTree = null;
 let inventory = groupConversations([]), listMode = 'conversations';
 let tourStorage, everConnected = false;
@@ -53,11 +54,53 @@ function number(n) { return n == null ? 'Unavailable' : new Intl.NumberFormat().
 function agentName(s) { return s.agent === 'rovo' ? 'Rovo session' : s.context?.agent_path?.split('/').filter(Boolean).pop() || s.context?.name || s.context?.agent_id || (s.context?.parent_thread_id ? `${s.context?.subagent_kind ? `${s.context.subagent_kind} · ` : ''}${s.session_id ? `${s.session_id.slice(0, 8)}…${s.session_id.slice(-4)}` : 'Child agent'}` : 'Main agent'); }
 function navigateAgent(id) { provider = 'all'; $('window').value = 'all'; $('search').value = ''; selectSession(id); }
 
+function participantLabel(key, name) {
+  if (key === 'root') return 'Main / session';
+  if (key === 'unknown') return 'Unattributed';
+  return 'Agent · ' + name;
+}
+
+function selectParticipant(key) {
+  if (key === participant && !historyQuery.call && !historyQuery.after_call) return;
+  participant = key;
+  historyController?.abort();
+  historyVersion++;
+  currentHistory = null;
+  previousPages = [];
+  forwardPages = [];
+  historyError = historyRecovery = searchProgress = '';
+  historyLoading = false;
+  historyQuery = key ? {participant:key} : {};
+  if (mode === 'live') renderTimeline(true);
+  else searchSession({...historyQuery, query:$('trace-search').value, kind:$('event-type').value});
+}
+
+function renderParticipants(pane, s) {
+  const lanes = s.participants || [];
+  const signature = JSON.stringify(['copilot', s.id, lanes, participant, s.participants_limited]);
+  if (pane.dataset.version === signature) return;
+  pane.dataset.version = signature;
+  pane.replaceChildren(element('span','family-label','PARTICIPANTS'));
+  const choice = (key, label) => {
+    const button = element('button', 'agent-node' + (key === participant ? ' active' : ''), label);
+    button.setAttribute('aria-pressed', String(key === participant));
+    button.title = label;
+    button.onclick = () => selectParticipant(key);
+    pane.append(button);
+  };
+  choice('', 'All participants');
+  for (const lane of lanes) choice(lane.key, participantLabel(lane.key, lane.label));
+  if (participant && !lanes.some(lane => lane.key === participant)) choice(participant, 'Selected participant');
+  if (s.participants_limited) pane.append(element('span','muted','First 32 participants listed. All participants retains other events.'));
+  pane.append(element('span','muted','Recorded IDs only. Metrics cover the whole session.'));
+}
+
 function renderFamily() {
   const s = session(); if (!s) return;
   const family = relatedSessions(snapshot.sessions, selected);
   const pane = $('agent-family'), signature = JSON.stringify([family.map(a => [a.id, a.context, a.status, sessionActivity(a, connected).kind]), selected]);
-  if (s.agent === 'rovo') {
+  if (s.agent === 'copilot') renderParticipants(pane, s);
+  else if (s.agent === 'rovo') {
     pane.dataset.version = ''; pane.replaceChildren(element('span', 'muted', 'Rovo session · fork and subagent relationships are not reconstructed from these snapshots.'));
   } else if (pane.dataset.version !== signature) {
     pane.dataset.version = signature; pane.replaceChildren();
@@ -74,7 +117,7 @@ function renderFamily() {
     if (s.context?.parent_thread_id && !family.some(a => a.session_id === s.context.parent_thread_id)) pane.append(element('span', 'muted', `Parent ${s.context.parent_thread_id.slice(0, 12)} is not in observed sources.`));
   }
   const m = s.metrics, strip = $('metric-strip'); strip.replaceChildren();
-  for (const [label, value] of [['Reported tokens', number(m.usage?.total_tokens)], [s.capture_mode === 'snapshot_observation' ? 'Tool calls in window' : 'Tool calls', number(m.tool_calls)], ['Failure evidence', `${number(m.failure_evidence)} · ${number(m.unknown_outcomes || 0)} unknown tool outcomes`], ['Model', s.context?.model || 'Not recorded']]) {
+  for (const [label, value] of [['Reported tokens', number(m.usage?.total_tokens)], [s.capture_mode === 'snapshot_observation' ? 'Tool calls in window' : 'Tool calls', number(m.tool_calls)], ['Failure evidence', `${number(m.failure_evidence)} · ${number(m.unknown_outcomes || 0)} unknown tool outcomes`], [s.agent === 'copilot' ? 'Root model selection' : 'Model', s.context?.model || 'Not recorded']]) {
     const metric = element('div', 'metric'); metric.append(element('span', '', label), element('strong', '', value)); strip.append(metric);
   }
 }
@@ -90,7 +133,7 @@ function renderMetrics(pane) {
     pane.append(element('p','muted',s.source_metadata.detail));
   }
   pane.append(element('h3', '', 'Model & token usage'));
-  for (const [label, value] of [['Model', s.context?.model || 'Not recorded'], ['Reasoning effort', s.context?.effort || 'Not recorded'], ['Context capacity', number(s.context?.context_window)], ['Input tokens (provider semantics)', number(u.input_tokens)], ['Cache read tokens', number(u.cached_input_tokens)], ['Cache write tokens', number(u.cache_write_input_tokens)], ['Output tokens', number(u.output_tokens)], ['Reasoning output tokens', number(u.reasoning_output_tokens)], ['Total tokens', number(u.total_tokens)], ['Usage source', m.usage_basis || 'Not recorded'], ['Usage recorded at', m.usage_at ? new Date(m.usage_at).toLocaleString() : 'Not recorded']]) pane.append(metricRow(label,value));
+  for (const [label, value] of [[s.agent === 'copilot' ? 'Root model selection' : 'Model', s.context?.model || 'Not recorded'], ['Reasoning effort', s.context?.effort || 'Not recorded'], ['Context capacity', number(s.context?.context_window)], ['Input tokens (provider semantics)', number(u.input_tokens)], ['Cache read tokens', number(u.cached_input_tokens)], ['Cache write tokens', number(u.cache_write_input_tokens)], ['Output tokens', number(u.output_tokens)], ['Reasoning output tokens', number(u.reasoning_output_tokens)], ['Total tokens', number(u.total_tokens)], ['Usage source', m.usage_basis || 'Not recorded'], ['Usage recorded at', m.usage_at ? new Date(m.usage_at).toLocaleString() : 'Not recorded']]) pane.append(metricRow(label,value));
   pane.append(element('p', 'muted', 'Codex input includes cached reads. Claude input excludes cache reads and writes. Cumulative counters are replaced, never summed; inherited fork history can be included. No cross-agent billing total is inferred.'));
   pane.append(element('h3', '', 'Tool activity'));
   for (const [name, tool] of Object.entries(m.tools || {}).sort((a,b) => b[1].calls-a[1].calls)) {
@@ -116,6 +159,7 @@ function provenance(e) {
   const details = element('details', 'provenance'); details.dataset.key = `provenance:${e.id || e.sequence}`; details.append(element('summary', '', 'Record provenance'));
   const position = e.source?.kind === 'snapshot' ? `snapshot revision ${e.source.revision} · part ${e.source.item_index ?? '?'}` : `bytes ${e.source?.offset ?? '?'}–${e.source?.end_offset ?? '?'}`;
   details.append(element('pre', '', `${e.native_type || e.kind}\n${e.source?.path || ''}\nReader ${e.source?.reader_id || 'unspecified'} · local generation ${e.source?.generation ?? '?'} · ${position}\n${e.time || 'Source time unknown'} (${e.time_status || 'unknown'})\nObserved/read at: ${e.observed_at || 'unknown'} · ${e.phase || 'phase unavailable'}${e.call_id ? `\nCall ID: ${e.call_id}` : ''}`));
+  if (e.participant) details.append(element('pre','', 'Copilot · ' + participantLabel(e.participant,e.native_agent_id) + (e.checkpoint_replay ? ' · Checkpoint replay' : '')));
   return details;
 }
 
@@ -138,19 +182,23 @@ function appendEvidence(pane, e, parent = session(), {spawn = false} = {}) {
     pair.append(receipt);
     pane.append(pair, element('p', 'spawn-note', 'The spawn result can contain just an agent ID. Check Latest reply for the child’s own words.'));
   }
-  if (e.call_id && parent && parent.agent !== 'rovo') {
-    if (e.kind === 'tool.requested') pane.append(evidenceButton('Find result', parent, {call:e.call_id, kind:'tool.result'}));
+  const scoped = parent?.agent === 'copilot';
+  const lane = scoped ? {participant:e.participant} : {};
+  const navigable = !scoped || (e.participant && e.participant !== 'unknown' && !e.checkpoint_replay &&
+    (e.correlation_status === 'pending' || e.correlation_status === 'paired'));
+  if (navigable && e.call_id && parent && parent.agent !== 'rovo') {
+    if (e.kind === 'tool.requested') pane.append(evidenceButton('Find result', parent, {...lane, call:e.call_id, kind:'tool.result'}));
     if (e.kind === 'tool.result') {
       const requestLabel = e.request ? 'Open full request' : 'Find requests with this ID';
-      pane.append(evidenceButton(requestLabel, parent, {call:e.call_id, kind:'tool.requested'}));
-      pane.append(evidenceButton('Find following reply', parent, {after_call:e.call_id}));
+      pane.append(evidenceButton(requestLabel, parent, {...lane, call:e.call_id, kind:'tool.requested'}));
+      pane.append(evidenceButton('Find following reply', parent, {...lane, after_call:e.call_id}));
     }
   }
   if (e.outcome) pane.append(element('p', 'outcome', `Outcome: ${e.outcome.status}${e.outcome.native_status ? ` · native ${e.outcome.native_status}` : ''}${e.outcome.exit_code != null ? ` · exit ${e.outcome.exit_code}` : ''} · ${e.outcome.basis}`));
   if (e.gap) pane.append(element('p','tree-caution',e.gap));
   if (e.preceding_calls?.length) {
     pane.append(element('p','muted',`Next recorded assistant message after results: ${e.preceding_calls.join(', ')}. Chronology does not prove the results were used.`));
-    if (parent?.agent !== 'rovo') for (const callID of e.preceding_calls) pane.append(evidenceButton(`Find result ${callID}`, parent, {call:callID, kind:'tool.result'}));
+    if (parent?.agent !== 'rovo') for (const callID of e.preceding_calls) pane.append(evidenceButton(`Find result ${callID}`, parent, {...lane, call:callID, kind:'tool.result'}));
   }
   if(e.communication) {
     pane.append(element('p','coordination',`${e.communication.author || 'Unknown sender'} → ${e.communication.recipient || 'Unknown recipient'} · ${e.communication.evidence}`));
@@ -183,6 +231,7 @@ function renderSources() {
     button.title = `${units.filter(s => s.agent === root.agent).length} ${listMode} · ${root.path}`;
     button.append(element('span', `provider-icon ${root.agent}`, providerIcon(root.agent)), document.createTextNode(providerName(root.agent)), element('b', '', units.filter(s => s.agent === root.agent).length));
     $('sources').append(button, element('div', `root-state ${root.status}`, root.status === 'watching' ? 'Watching local files' : root.status));
+    if (root.agent === 'copilot' && root.coverage) $('sources').append(element('div','root-state copilot-coverage',root.coverage));
   }
   document.querySelector('[data-provider="all"]').classList.toggle('selected', provider === 'all');
 }
@@ -245,7 +294,7 @@ function renderList() {
 function selectConversation(conversation) {
   // Multi-source families open the overview, so an active child's updates
   // are not hidden behind a quiet main transcript.
-  selectSession(conversation.primary.id, conversation.primary.agent !== 'rovo' && (conversation.source_count > 1 || conversation.main_missing) ? 'agents' : undefined);
+  selectSession(conversation.primary.id, !['copilot','rovo'].includes(conversation.primary.agent) && (conversation.source_count > 1 || conversation.main_missing) ? 'agents' : undefined);
 }
 
 function renderHeading() {
@@ -274,7 +323,8 @@ function renderHeading() {
   $('detail-path').textContent = s.path;
   $('live-count').textContent = isSnapshot ? s.snapshot_count || 0 : s.live_count;
   $('live-label').textContent = isSnapshot ? 'Latest snapshot' : 'Live activity';
-  $('agents-tab').hidden = s.agent === 'rovo';
+  $('agents-tab').hidden = s.agent === 'rovo' || s.agent === 'copilot';
+  $('work-open').hidden = s.agent === 'copilot';
   $('search-session').hidden = isSnapshot;
   $('export-investigation').textContent = isSnapshot ? 'Export current window (redacted)' : 'Export redacted evidence';
   $('export-investigation').title = isSnapshot ? 'Export the current saved recent window; it may differ from this historical page. Content, metadata and paths are omitted.' : 'Download structural evidence with content removed and identifiers aliased';
@@ -285,7 +335,7 @@ function renderHeading() {
   $('metrics-tab').classList.toggle('active', mode === 'metrics');
   $('agents-tab').classList.toggle('active', mode === 'agents');
   $('trace-filters').hidden = mode === 'metrics' || mode === 'agents';
-  outline.update(selected, mode === 'history' && snapshot.include_content && !isSnapshot, s.generation);
+  outline.update(selected, mode === 'history' && snapshot.include_content && !isSnapshot && s.agent !== 'copilot', s.generation);
   $('clear-session-search').hidden = !Object.keys(historyQuery).length;
   $('clear-session-search').textContent = historyQuery.anchor ? 'Show from beginning' : 'Clear session search';
   $('cancel-history').hidden = !historyLoading;
@@ -297,7 +347,8 @@ function renderTimeline(force = false) {
   const text = $('trace-search').value;
   // The server already matched the submitted text. Only preview subsequent edits locally.
   const pageFilter = mode === 'history' && text === currentHistory?.submittedText ? '' : text;
-  const entries = filterEvents(mode === 'history' ? currentHistory?.events || [] : currentLive, $('event-type').value, pageFilter);
+  const original = mode === 'history' ? currentHistory?.events || [] : currentLive;
+  const entries = filterEvents(participant ? original.filter(e => e.participant === participant) : original, $('event-type').value, pageFilter);
   const signature = JSON.stringify([selected, mode, entries, currentHistory?.read_at, currentHistory?.error, historyLoading, historyError, searchProgress, historyQuery, session()?.snapshot_revision, session()?.status, mode === 'metrics' ? session()?.metrics : null, mode === 'agents' ? [currentTree, connected, currentTree?.sessions?.map(s => sessionActivity(s, connected).kind)] : null]);
   if (!force && signature === lastTimeline) return;
   lastTimeline = signature;
@@ -345,7 +396,21 @@ function renderTimeline(force = false) {
     pane.append(info);
   }
   if (!entries.length) pane.append(element('p', 'muted', followupQuery && currentHistory && !historyLoading && !historyError ? 'No matching child return or continuation on this page. Missing, transformed, split or unsupported returns cannot be linked. Continue with Next page when available; an empty completed search does not prove the parent ignored the answer.' : $('event-type').value !== 'all' || $('trace-search').value ? 'No events match these trace filters.' : mode === 'history' ? (!currentHistory ? (historyError ? 'Use Refresh history to retry.' : 'Loading conversation…') : currentHistory.error ? 'Use Refresh history to retry.' : 'No displayable events on this page. Continue with Next page when available.') : session()?.capture_mode === 'snapshot_observation' ? 'The accepted snapshot has no displayable records. History can reread the current saved window.' : 'Waiting for new activity. Send a message in your agent to see updates here. Earlier messages are available under History.'));
+  if (session()?.agent === 'copilot') {
+    $('view-note').textContent += ' Copilot events use recorded participant IDs. A lifecycle marker alone cannot identify the child.';
+  }
   for (const [index, e] of entries.entries()) {
+    if (e.participant && e.participant !== entries[index-1]?.participant) {
+      pane.append(element('div','copilot-lane',participantLabel(e.participant,e.native_agent_id)));
+    }
+    if (e.checkpoint_replay) pane.append(element('div','tree-caution','Checkpoint replay · excluded from pairing and metrics'));
+    if (e.kind.startsWith('subagent.')) {
+      const card = element('article','event');
+      card.append(element('h3','',e.kind.replace('subagent.', 'Delegation ') + ' · ' + eventTime(e)),
+        element('p','muted','Delegation call ID · ' + e.call_id + '. Participant lineage unavailable.'),provenance(e));
+      pane.append(card);
+      continue;
+    }
     if (e.followup_role) pane.append(element('div', 'payload-label', e.followup_role === 'child_return' ? 'Matching child answer recorded in parent source' : 'Following parent activity · chronology only'));
     if (e.followup_role === 'child_return') {
       const card = element('details', 'tool tool-result child-return'); card.dataset.key = `return:${selected}:${e.id}`;
@@ -354,7 +419,7 @@ function renderTimeline(force = false) {
     }
     if (e.kind.startsWith('turn.')) { pane.append(element('div', 'turn', `${e.kind.replace('turn.', 'Turn ')} · ${eventTime(e)}`)); continue; }
     if (e.kind.startsWith('tool.')) {
-      const details = element('details', `tool ${e.kind === 'tool.requested' ? 'tool-request' : 'tool-result'} ${e.error ? 'error' : ''}`);
+      const details = element('details', `tool ${e.kind === 'tool.requested' ? 'tool-request' : e.kind === 'tool.started' ? 'tool-started' : 'tool-result'} ${e.error ? 'error' : ''}`);
       details.dataset.key = `${selected}:${mode}:${e.id || e.sequence || index}`;
       details.dataset.callID=e.call_id || '';details.dataset.kind=e.kind;
       if (e.failure_anchor) {
@@ -362,7 +427,7 @@ function renderTimeline(force = false) {
         details.tabIndex = -1;
       }
       details.open = treeExpansion.get(details.dataset.key) || false;
-      details.append(element('summary', '', `${e.kind === 'tool.requested' ? '↗ Tool call' : '↙ Tool result'} · ${e.tool || e.call_id || 'tool'}${e.error ? ' · error' : ''}${e.duration_ms != null ? ` · ${e.duration_ms} ms recorded gap` : ''}`), element('div', 'payload-label', e.kind === 'tool.requested' ? 'Input payload' : 'Recorded result'), element('pre', '', e.captured ? prettyContent(e.content) : 'Payload hidden. Restart with --include-content to inspect it.'));
+      details.append(element('summary', '', `${e.kind === 'tool.requested' ? '↗ Tool call' : e.kind === 'tool.started' ? 'Tool execution started' : '↙ Tool result'} · ${e.tool || e.call_id || 'tool'}${e.error ? ' · error' : ''}${e.duration_ms != null ? ` · ${e.duration_ms} ms recorded gap` : ''}`), element('div', 'payload-label', e.kind === 'tool.requested' ? 'Input payload' : e.kind === 'tool.started' ? 'Execution arguments' : 'Recorded result'), element('pre', '', e.captured ? prettyContent(e.content) : 'Payload hidden. Restart with --include-content to inspect it.'));
       if (e.coordination) {
         const target = resolveTarget(snapshot.sessions, session(), e.coordination.target);
         const row = element('div', 'coordination', `Coordination request · ${e.coordination.operation}${e.coordination.target ? ` → ${e.coordination.target}` : ''}. Delivery is not established by this call.`);
@@ -378,7 +443,7 @@ function renderTimeline(force = false) {
     if (!e.kind.startsWith('message.')) { const card = element('article', 'event'); card.append(element('h3', '', e.kind), element('p', '', e.detail || e.communication?.evidence || ''), element('pre', '', e.captured ? prettyContent(e.content) : 'Content not captured')); appendEvidence(card, e); card.append(provenance(e)); pane.append(card); continue; }
     const isUser = e.kind === 'message.user';
     const article = element('article', `event ${isUser ? 'user' : 'assistant'}`), meta = element('div', 'event-meta');
-    meta.append(element('span', 'event-icon', isUser ? 'U' : 'A'), element('strong', '', isUser ? 'You' : session()?.agent === 'claude' ? 'Claude' : providerName(session()?.agent)), element('time', '', eventTime(e)));
+    meta.append(element('span', 'event-icon', isUser ? 'U' : 'A'), element('strong', '', isUser ? (e.native_agent_id && e.participant ? 'User message' : 'You') : session()?.agent === 'claude' ? 'Claude' : providerName(session()?.agent)), element('time', '', eventTime(e)));
     if (isUser && e.prompt_anchor) {
       article.id = `outline-${e.prompt_anchor}`;
       article.tabIndex = -1;
@@ -485,6 +550,7 @@ async function loadHistory(cursor = '', outlineAnchor = '') {
 }
 
 function selectSession(id, view) {
+  participant = '';
   previousPages=[];forwardPages=[];historyLoading=false;historyError='';historyRecovery='';historyQuery={};searchProgress='';notice('');notice('','live');
   selected = id; mode = view || (mode === 'live' || $('window').value === 'updates' ? 'live' : 'history'); currentLive = []; lastTimeline = ''; currentHistory = null; detailedSession = null; currentTree = null;
   historyController?.abort(); historyVersion++;
@@ -622,7 +688,7 @@ function renderDiagnostics() {
   $('diagnostics-button').title = `${problemTotal} problems · ${unrecognizedTotal} unrecognized records (expected as formats change)`;
   if (!$('diagnostics').open) return;
   const body = $('diagnostic-body'); body.replaceChildren();
-  for (const root of snapshot.roots) { const row = element('div', 'diagnostic-root'); row.append(element('strong', '', `${root.agent} · ${root.status}`), document.createTextNode(root.path), element('p', '', root.detail || 'Initial source scan in progress.')); body.append(row); }
+  for (const root of snapshot.roots) { const row = element('div', 'diagnostic-root'); row.append(element('strong', '', `${root.agent} · ${root.status}`), document.createTextNode(root.path), element('p', '', root.detail || 'Initial source scan in progress.')); if (root.coverage) row.append(element('p','',root.coverage)); body.append(row); }
   const section = (heading, note, rows) => {
     body.append(element('h3', 'diagnostic-heading', heading), element('p', 'muted', note));
     for (const [key, count] of rows) { const row = element('div', 'diagnostic-row'); row.append(element('span', '', key), element('strong', '', count)); body.append(row); }
@@ -644,7 +710,7 @@ function showUpdatedActivity() {
   renderList();
   if (!selected) return;
   const family = inventory.bySource.get(selected);
-  mode = session()?.agent !== 'rovo' && listMode === 'conversations' && (family?.source_count > 1 || family?.main_missing) ? 'agents' : 'live';
+  mode = !['copilot','rovo'].includes(session()?.agent) && listMode === 'conversations' && (family?.source_count > 1 || family?.main_missing) ? 'agents' : 'live';
   renderTimeline(true);
   if (mode === 'agents') loadAgentTree(); else loadLive().catch(error => notice(error.message, 'live'));
 }
@@ -672,6 +738,7 @@ function searchSession(query, id = selected) {
     provider='all'; $('window').value='all'; $('search').value='';
     selected=id; detailedSession=null; currentLive=[]; currentTree=null; currentHistory=null; previousPages=[]; forwardPages=[];
   }
+  participant = query.participant || '';
   historyQuery = query; mode = 'history';
   if (query.query === undefined) {
     $('event-type').value = 'all';
@@ -682,7 +749,7 @@ function searchSession(query, id = selected) {
 $('trace-filters').addEventListener('submit', event => {
   event.preventDefault();
   if (session()?.capture_mode === 'snapshot_observation') { renderTimeline(); return; }
-  searchSession({query: $('trace-search').value, kind: $('event-type').value});
+  searchSession({query: $('trace-search').value, kind: $('event-type').value, ...(participant ? {participant} : {})});
 });
 $('clear-session-search').addEventListener('click', () => searchSession({}));
 $('cancel-history').addEventListener('click', () => { historyController?.abort(); });

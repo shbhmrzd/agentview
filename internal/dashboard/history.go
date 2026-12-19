@@ -36,13 +36,14 @@ type historyRead struct {
 	touched       time.Time // guarded by Server.historyMu
 }
 type historyQuery struct {
-	Anchor    string `json:"anchor,omitempty"`
-	Child     string `json:"child,omitempty"`
-	Answer    string `json:"answer,omitempty"`
-	Text      string `json:"text,omitempty"`
-	Kind      string `json:"kind,omitempty"`
-	Call      string `json:"call,omitempty"`
-	AfterCall string `json:"after_call,omitempty"`
+	Participant string `json:"participant,omitempty"`
+	Anchor      string `json:"anchor,omitempty"`
+	Child       string `json:"child,omitempty"`
+	Answer      string `json:"answer,omitempty"`
+	Text        string `json:"text,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Call        string `json:"call,omitempty"`
+	AfterCall   string `json:"after_call,omitempty"`
 }
 
 // entry advances the query in source order, including over non-displayable
@@ -83,9 +84,20 @@ func (h *historyRead) entry(e observe.Event) (Entry, bool) {
 }
 
 func (q historyQuery) active() bool {
-	return q.Child != "" || q.Answer != "" || q.Text != "" || q.Kind != "" && q.Kind != "all" || q.Call != "" || q.AfterCall != ""
+	return q.Participant != "" || q.Child != "" || q.Answer != "" || q.Text != "" || q.Kind != "" && q.Kind != "all" || q.Call != "" || q.AfterCall != ""
 }
 func (q historyQuery) matches(e observe.Event) bool {
+	if q.Participant != "" && q.Participant != copilotParticipant(e) {
+		return false
+	}
+	if e.Agent == "copilot" && (q.Call != "" || q.AfterCall != "") {
+		if q.Participant == "" || q.Participant == "unknown" || e.CheckpointReplay != nil && *e.CheckpointReplay {
+			return false
+		}
+		if q.Call != "" && (e.Call == nil || e.Call.Status != "pending" && e.Call.Status != "paired") {
+			return false
+		}
+	}
 	if q.Answer != "" && (e.Kind != "message.assistant" || answerHash(e) != q.Answer) {
 		return false
 	}
@@ -111,7 +123,7 @@ func (q historyQuery) matches(e observe.Event) bool {
 			return false
 		}
 	case "coordination":
-		if e.Coordination == nil && e.Communication == nil {
+		if e.Coordination == nil && e.Communication == nil && !strings.HasPrefix(e.Kind, "subagent.") {
 			return false
 		}
 	default:
@@ -198,8 +210,12 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		}
 		page = n
 	}
-	query := historyQuery{Anchor: r.URL.Query().Get("anchor"), Child: r.URL.Query().Get("child"), Answer: r.URL.Query().Get("answer"), Text: strings.ToLower(strings.TrimSpace(r.URL.Query().Get("query"))), Kind: r.URL.Query().Get("kind"), Call: r.URL.Query().Get("call"), AfterCall: r.URL.Query().Get("after_call")}
-	if len(query.Anchor)+len(query.Child)+len(query.Answer)+len(query.Text)+len(query.Kind)+len(query.Call)+len(query.AfterCall) > 8192 {
+	query := historyQuery{Participant: r.URL.Query().Get("participant"), Anchor: r.URL.Query().Get("anchor"), Child: r.URL.Query().Get("child"), Answer: r.URL.Query().Get("answer"), Text: strings.ToLower(strings.TrimSpace(r.URL.Query().Get("query"))), Kind: r.URL.Query().Get("kind"), Call: r.URL.Query().Get("call"), AfterCall: r.URL.Query().Get("after_call")}
+	if len(r.URL.Query()["participant"]) > 1 || !validParticipantQuery(session.Agent, query) {
+		writeAPIError(w, 400, "invalid_participant", "Select one recorded Copilot participant for call or reply navigation.", "refresh")
+		return
+	}
+	if len(query.Participant)+len(query.Anchor)+len(query.Child)+len(query.Answer)+len(query.Text)+len(query.Kind)+len(query.Call)+len(query.AfterCall) > 8192 {
 		writeAPIError(w, 400, "invalid_query", "Search parameters exceed the supported limit.", "refresh")
 		return
 	}

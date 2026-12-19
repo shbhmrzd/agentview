@@ -400,13 +400,9 @@ func (d *Directory) add(path string, info fs.FileInfo, initial bool) (*directory
 	if err != nil {
 		return nil, err
 	}
-	if d.options.Agent == "copilot" {
-		expected := filepath.Base(filepath.Dir(path))
-		n.decoder.(*copilotDecoder).expectedID = expected
-		limit := d.options.MaxRecordBytes
-		r.validateHeader = func(f *os.File) error {
-			return validateCopilotHeader(f, expected, limit)
-		}
+	if err := bindCopilotSource(d.root, r, n); err != nil {
+		n.Close()
+		return nil, err
 	}
 	s := &directorySource{reader: r, normalizer: n, info: info, boundary: -1, generation: 1, initial: initial, dirty: true, seen: d.scanID}
 	if err := d.safePath(path); err == nil {

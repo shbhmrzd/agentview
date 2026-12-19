@@ -35,6 +35,10 @@ func NewHistoryPager(root, path, agent string, options NormalizerOptions, maxRec
 	if err != nil {
 		return nil, err
 	}
+	if err := bindCopilotSource(root, r, n); err != nil {
+		n.Close()
+		return nil, err
+	}
 	return &HistoryPager{reader: r, normalizer: n, guard: guard, readAt: time.Now()}, nil
 }
 
