@@ -109,6 +109,13 @@ func initSchema(ctx context.Context, db *sql.DB) error {
 	case app != 0x41564958 || version != 2:
 		return fmt.Errorf("unrecognized index or unsupported schema version %d", version)
 	}
+	// Existing v2 stores have the links already. Index only linked rows for
+	// reverse lookups without changing the on-disk event format.
+	if _, err := tx.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS results_by_request
+		ON events(source_id, generation, request_offset, request_block)
+		WHERE request_offset IS NOT NULL`); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

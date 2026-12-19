@@ -150,7 +150,7 @@ func (s *searchOptions) bind(f *flag.FlagSet) {
 	f.BoolVar(&s.q.FailuresOnly, "failures", false, "only recorded failures")
 	f.BoolVar(&s.q.IncludeArchived, "archived", false, "include earlier generations")
 	f.IntVar(&s.q.Limit, "limit", 20, "maximum matches (1-500)")
-	f.IntVar(&s.radius, "context", 0, "neighboring events per side and any paired request (0-20)")
+	f.IntVar(&s.radius, "context", 0, "neighboring events per side plus a paired request or result (1-20, 0 disables context)")
 	f.BoolVar(&s.verify, "verify", false, "reread each matched current transcript to verify the indexed prefix")
 }
 
