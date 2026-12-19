@@ -1,3 +1,4 @@
+import {recordedChecks} from './check-evidence.mjs';
 import {compareSessions} from './session-comparison.mjs';
 import {requestEvidence} from './repeated-work.mjs';
 import {loadWorkHistory, HistoryOwnerError} from './work-findings.mjs';
@@ -14,7 +15,7 @@ function button(text, handler) {
   return b;
 }
 
-function records(events, indices, label, provenance, evidence) {
+function records(events, indices, label, provenance, evidence, annotate) {
   const box = el('details');
   const summary = el('summary',label + ' · ' + indices.length);
   box.append(summary);
@@ -32,6 +33,7 @@ function records(events, indices, label, provenance, evidence) {
     first.disabled = !i;
     next.disabled = i+1 >= indices.length;
     entry.replaceChildren(el('strong',(event.tool || event.kind) + ' · Event ' + (indices[i]+1)));
+    if (annotate) entry.append(annotate(indices[i]));
     if (event.outcome?.status) entry.append(el('p','Recorded outcome · ' + event.outcome.status));
     entry.append(el('pre',event.captured ? event.content || '(empty)' : 'Content unavailable'),provenance(event));
     if (event.clipped) entry.append(el('p','Content truncated.'));
@@ -51,10 +53,56 @@ function records(events, indices, label, provenance, evidence) {
   return box;
 }
 
-function render(panel,a,b,provenance,name) {
+function checkPanel(input, side, provenance, includeContent, evidence) {
+  const {events} = input;
+  const {checks,edits,gaps,skipped} = recordedChecks({...input,partial:side.partial}, {includeContent,evidence});
+  const group = el('div',null,'cmp-checks');
+  for (const gap of gaps) group.append(el('p',gap,'inv-gap'));
+  if (skipped) group.append(el('p',skipped + ' unsupported or incomplete shell or edit requests excluded.'));
+  if (!checks.length && !edits.length) {
+    if (!gaps.length) group.append(el('p','No direct Go checks recognized in this read.'));
+    return group;
+  }
+  const lookup = new Map([...checks,...edits].map(item => [item.request,item]));
+  const find = index => lookup.get(index);
+  const outcome = item => item.outcome ? item.outcome.status + ' · ' + item.outcome.basis : 'outcome unknown';
+  const link = (item,label) => records(events,[item.request],label + ' · Event ' +
+    (item.request+1) + ' · ' + outcome(item),provenance,find);
+  if (checks.length) group.append(records(events,checks.map(c => c.request),'Go checks',provenance,find,index => {
+    const check = find(index);
+    const box = el('div');
+    box.append(el('p','Attempt ' + check.attempt + ' · ' + check.command),
+      el('p','Requested directory · ' + (check.directory || 'Unknown')),
+      el('p','Package scope · ' + check.target + (check.run ? ' · Name filter ' + check.run : '')),
+      el('p','Tool outcome · ' + outcome(check)));
+    const counts = [];
+    for (const [key,label] of [['noFiles','no test files'],['noTests','no tests to run'],
+      ['cached','cached'],['ok','ok'],['failed','FAIL']]) {
+      if (check.lines?.[key]) counts.push(label + ' × ' + check.lines[key]);
+    }
+    box.append(el('p',counts.length ? 'Package lines · ' + counts.join(' · ') :
+      'No supported package summary available.'));
+    if (check.overlap) {
+      box.append(el('p','Order unknown. An edit request overlaps this check or has no supported outcome.','inv-gap'),
+        link(check.overlap,'Overlapping edit request'));
+    } else if (check.ordered) {
+      if (check.before) box.append(link(check.before,'Earlier edit request'));
+      if (check.after) {
+        box.append(link(check.after,'Later edit request'));
+        if (check.repeat != null) box.append(link(find(check.repeat),'Same command after edit tool returned'));
+      } else box.append(el('p','No later supported edit request observed in this read.'));
+    } else box.append(el('p','Order relative to edits unknown.','inv-gap'));
+    return box;
+  }));
+  if (edits.length) group.append(records(events,edits.map(e => e.request),'Edit requests',provenance,find));
+  return group;
+}
+
+function render(panel,a,b,provenance,name,includeContent) {
   const report = compareSessions(a,b);
   panel.replaceChildren(el('h3','Session comparison'));
   panel.append(el('p','Frozen reads in source order. Each history and its indexed counters can have different observation boundaries.'));
+  if (includeContent) panel.append(el('p','Go checks show recorded requests and package lines. A successful tool or exit cannot prove tests ran. Edit requests may leave files unchanged. Workspace revisions and order across agents remain unknown.'));
   for (const warning of report.warnings) panel.append(el('p',warning,'inv-gap'));
   const diff = report.firstToolDifference;
   panel.append(el('h4',diff ? 'First different tool name or sequence length · Step ' + (diff.position+1) :
@@ -75,7 +123,8 @@ function render(panel,a,b,provenance,name) {
         column.append(idx === null ? el('p','Sequence ended') :
           records(input.events,[idx],input.events[idx].tool + ' at step ' + (diff.position+1),provenance,evidence));
       }
-      column.append(records(input.events,side.tools,'Tool requests',provenance,evidence),
+      column.append(checkPanel(input,side,provenance,includeContent,evidence),
+        records(input.events,side.tools,'Tool requests',provenance,evidence),
         records(input.events,side.failures,'Recorded failures',provenance),
         records(input.events,side.compactions,'Context changes',provenance));
     } else column.append(el('p','History unavailable'));
@@ -97,7 +146,7 @@ function render(panel,a,b,provenance,name) {
 
 // Manual pin identities come from the investigation. Never compare across a
 // changed source, even when its dashboard slot or native session ID is reused.
-export function createComparison({api, host, identity, name, provenance}) {
+export function createComparison({api, host, identity, name, provenance, includeContent = () => false}) {
   let controller, scope;
   const results = el('section',null,'cmp-results');
   const note = el('p');
@@ -134,7 +183,7 @@ export function createComparison({api, host, identity, name, provenance}) {
       const [a,b] = await Promise.all(picked.map(async session =>
         ({session,...await loadWorkHistory(api,session,signal)})));
       if (signal.aborted) return;
-      render(results,a,b,provenance,name);
+      render(results,a,b,provenance,name,includeContent());
       note.textContent = '';
       compare.textContent = 'Refresh comparison';
     } catch (error) {
@@ -152,7 +201,7 @@ export function createComparison({api, host, identity, name, provenance}) {
     clear() { scope = undefined; sources = []; reset(); host.replaceChildren(); },
     update(available) {
       sources = available;
-      const next = JSON.stringify(sources.map(identity));
+      const next = JSON.stringify([includeContent(),sources.map(identity)]);
       if (scope === next) return;
       reset();
       scope = next;

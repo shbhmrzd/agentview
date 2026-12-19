@@ -41,7 +41,8 @@ export function createInvestigation({api, inventory, selected, navigate, provena
   const $ = id => document.getElementById('inv-' + id);
   const dialog = document.getElementById('investigation');
   const pins = new Map();
-  const comparison = createComparison({api,host:$('compare'),identity,name,provenance});
+  const comparison = createComparison({api,host:$('compare'),identity,name,provenance,
+    includeContent:() => inventory()?.include_content === true});
   let data, graph, links = [], active = 0, version = '', controller, importID = 0;
   const message = text => { $('message').textContent = text; };
   const sessions = () => inventory()?.sessions || [];
