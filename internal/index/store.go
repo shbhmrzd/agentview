@@ -2,42 +2,69 @@ package index
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 // Source identifies a local file. Generations separate successive histories
 // at the same path even when their byte ranges overlap.
 type Source struct {
-	Provider, Scope, Path string
+	Provider string `json:"provider"`
+	Scope    string `json:"scope"`
+	Path     string `json:"path"`
 }
 
 type Checkpoint struct {
-	Generation, Through int64
-	Digest              [32]byte
+	Generation int64    `json:"generation"`
+	Through    int64    `json:"through"`
+	Digest     [32]byte `json:"-"`
 }
 
 type Position struct {
-	Offset int64
-	Block  int
+	Offset int64 `json:"offset"`
+	Block  int   `json:"block"`
 }
 
 // Event deliberately has no free-form content, titles, native arguments or
 // nested events. SessionKey is the observer's SHA-256 hex key, if known.
 // Failed records positive evidence of failure only.
 type Event struct {
-	Position   Position
-	End        int64
-	Kind       string
-	SessionKey string
-	OccurredAt time.Time
-	Failed     bool
-	Inherited  bool
-	Request    *Position
+	Position   Position  `json:"position"`
+	End        int64     `json:"end"`
+	Kind       string    `json:"kind"`
+	SessionKey string    `json:"session_key,omitempty"`
+	Tool       string    `json:"tool,omitempty"`
+	ProjectKey string    `json:"project_key,omitempty"`
+	OccurredAt time.Time `json:"occurred_at,omitzero"`
+	Failed     bool      `json:"failed,omitempty"`
+	Inherited  bool      `json:"inherited,omitempty"`
+	Request    *Position `json:"request,omitempty"`
+}
+
+const recordedFormat = "2006-01-02T15:04:05.000000000Z"
+
+// ProjectKey supports exact project lookup without storing a working directory.
+func ProjectKey(path string) string {
+	if path == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(path)))
+	return hex.EncodeToString(sum[:])
+}
+
+func safeTool(name string) string {
+	switch name = strings.ToLower(name); name {
+	case "", "bash", "read", "write", "edit", "glob", "grep", "agent", "task", "exec_command", "exec", "shell", "apply_patch", "spawn_agent", "send_message", "wait_agent", "write_stdin":
+		return name
+	default:
+		return "other"
+	}
 }
 
 // Batch contains all projected blocks in an ordered set of complete lines.
@@ -146,8 +173,8 @@ func (s *Store) Apply(ctx context.Context, src Source, expected Checkpoint, b Ba
 
 func insertEvents(ctx context.Context, tx *sql.Tx, id, generation, start int64, b Batch) error {
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO events
-		(source_id,generation,offset,block,end_offset,kind,session_key,occurred_at,failed,inherited,request_offset,request_block)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+		(source_id,generation,offset,block,end_offset,kind,session_key,occurred_at,failed,inherited,request_offset,request_block,tool,project_key)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -168,12 +195,15 @@ func insertEvents(ctx context.Context, tx *sql.Tx, id, generation, start int64, 
 		if !allowedKind(e.Kind) {
 			return fmt.Errorf("unsupported event kind at event %d", i)
 		}
-		if e.SessionKey != "" {
-			if len(e.SessionKey) != 64 {
-				return fmt.Errorf("invalid session key at event %d", i)
+		for _, key := range []string{e.SessionKey, e.ProjectKey} {
+			if key == "" {
+				continue
 			}
-			if _, err := hex.DecodeString(e.SessionKey); err != nil {
-				return fmt.Errorf("invalid session key at event %d", i)
+			if len(key) != 64 {
+				return fmt.Errorf("invalid metadata key at event %d", i)
+			}
+			if _, err := hex.DecodeString(key); err != nil {
+				return fmt.Errorf("invalid metadata key at event %d", i)
 			}
 		}
 		var offset, block, recorded any
@@ -184,10 +214,10 @@ func insertEvents(ctx context.Context, tx *sql.Tx, id, generation, start int64, 
 			offset, block = r.Offset, r.Block
 		}
 		if !e.OccurredAt.IsZero() {
-			recorded = e.OccurredAt.UTC().Format(time.RFC3339Nano)
+			recorded = e.OccurredAt.UTC().Format(recordedFormat)
 		}
 		if _, err := stmt.ExecContext(ctx, id, generation, p.Offset, p.Block, e.End,
-			e.Kind, e.SessionKey, recorded, e.Failed, e.Inherited, offset, block); err != nil {
+			e.Kind, e.SessionKey, recorded, e.Failed, e.Inherited, offset, block, safeTool(e.Tool), e.ProjectKey); err != nil {
 			return err
 		}
 		prev = e
