@@ -1,0 +1,88 @@
+/* The investigation overlays the session list so opening evidence can return
+   to the same selected span, even across providers. */
+#investigation {
+  width:min(1120px,96vw);
+  max-width:96vw;
+  max-height:92dvh;
+  padding:22px 26px;
+  color:var(--ink);
+  background:var(--surface);
+  border-radius:14px;
+  overflow-wrap:anywhere;
+}
+#investigation::backdrop { background:var(--overlay) }
+#investigation button,#investigation select {
+  background:var(--surface);
+  border:1px solid var(--line);
+  color:var(--ink);
+  border-radius:7px;
+  padding:8px 12px;
+  font:550 13px system-ui;
+  overflow-wrap:anywhere;
+  cursor:pointer;
+  max-width:100%;
+}
+#investigation button:hover:not(:disabled) { background:var(--hover); border-color:var(--accent-border) }
+#investigation button:disabled { cursor:default; opacity:.65 }
+#investigation button.inv-primary { color:var(--on-primary); background:var(--primary); border-color:transparent }
+#investigation .inv-primary:hover:not(:disabled) { background:var(--primary-hover) }
+.inv-header,.inv-actions,.inv-pins>div,.inv-chip { display:flex; align-items:center; flex-wrap:wrap; gap:10px }
+.inv-header>div { margin-right:auto }
+#inv-title { margin:6px 0 0; font-size:24px; letter-spacing:-.6px }
+#investigation h3 { margin:3px 0 12px; font-size:17px; letter-spacing:-.3px }
+#investigation h4 { font-size:13px; margin:14px 0 6px }
+#investigation p { margin:6px 0 }
+.inv-actions { margin:15px 0 9px }
+.inv-actions label { display:flex; gap:6px; align-items:center; color:var(--muted); font-size:13px }
+.inv-actions input { accent-color:var(--accent) }
+#inv-trace { margin-left:auto }
+#inv-policy,#inv-message { font-size:12px }
+#inv-message { color:var(--accent) }
+.inv-pins,#inv-intro { background:var(--wash); padding:14px 18px; margin-top:14px; border-radius:10px }
+.inv-pins #inv-pin { padding:5px 10px; font-size:12px }
+.inv-chip { gap:0; flex-wrap:nowrap; max-width:100% }
+.inv-chip button:first-child { text-align:left; min-width:0 }
+#inv-summary { color:var(--accent); margin:18px 0; font-size:13px; font-weight:600 }
+#investigation details { margin-top:12px; font-size:13px; color:var(--muted) }
+#investigation summary { cursor:pointer; color:var(--accent); font-weight:600 }
+#inv-coverage { margin-bottom:14px }
+.inv-layout { display:grid; gap:20px; grid-template-columns:minmax(0, .9fr) minmax(0,1.1fr) }
+#inv-rows,#inv-detail { max-height:49dvh; min-height:200px; overflow:auto }
+#investigation #inv-rows button {
+  display:block;
+  width:100%;
+  padding:12px 14px;
+  text-align:left;
+  margin-bottom:5px;
+}
+#inv-rows button:focus-visible { outline-offset:-3px }
+#inv-rows small { display:block; margin-top:5px; color:var(--muted); font-size:12px }
+#investigation #inv-rows [aria-pressed=true] { background:var(--accent-surface); border-color:var(--accent-border); box-shadow:inset 3px 0 var(--accent) }
+#inv-detail { padding:18px; border:1px solid var(--line); border-radius:10px }
+#inv-detail h3 { margin:7px 0 }
+#inv-detail pre {
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  font:12px/1.6 var(--mono);
+  background:var(--wash);
+  border-radius:6px;
+  color:var(--ink);
+  margin:6px 0;
+  max-height:240px;
+  padding:12px;
+  overflow:auto;
+}
+#inv-detail .inv-id { font-family:var(--mono); font-size:12px }
+.inv-evidence { color:var(--muted); font-size:13px; line-height:1.5 }
+.inv-outcome { display:inline-block; margin-top:4px; color:var(--ink) }
+#investigation .inv-gap { color:var(--warning) }
+#investigation .provenance { display:block; font-size:12px; margin-top:6px }
+@media(max-width:760px) {
+  #investigation { padding:16px }
+  .inv-layout { grid-template-columns:minmax(0,1fr) }
+  #inv-detail { max-height:none; padding:12px }
+  #inv-trace { margin-left:0 }
+  #inv-title { font-size:20px }
+  .inv-header { gap:5px }
+  #investigation .inv-header button { padding:6px 8px }
+}

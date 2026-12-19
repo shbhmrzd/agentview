@@ -1,6 +1,7 @@
 import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, spawnInstruction, toolEvidence, parentFollowupTarget, titleSourceLabel, splitDiagnostics, providerName, providerIcon} from './helpers.mjs';
 import {createTour} from './tour.mjs';
 import {groupConversations, visibleConversations, conversationActivity, shortID} from './conversations.mjs';
+import {createInvestigation} from './investigation.mjs';
 import {createOutline} from './outline.mjs';
 
 const $ = id => document.getElementById(id);
@@ -18,6 +19,11 @@ let tourStorage, everConnected = false;
 try { tourStorage = localStorage; } catch { /* Private browser settings may disable storage. */ }
 const tour = createTour({document, storage: tourStorage, getContext: () => ({sessions: snapshot.sessions.length, includeContent: snapshot.include_content, agent: session()?.agent, hasRovo: snapshot.roots.some(root => root.agent === 'rovo')})});
 const outline = createOutline({document, api, onJump: anchor => loadHistory('', anchor)});
+
+const investigation = createInvestigation({
+  api, inventory: () => connected ? snapshot : null, selected: () => selected,
+  navigate: id => { mode = 'history'; navigateAgent(id); }, provenance
+});
 
 function element(tag, className, text) { const el = document.createElement(tag); if (className) el.className = className; if (text != null) el.textContent = text; return el; }
 async function api(path, signal) {
@@ -692,7 +698,10 @@ async function poll() {
     renderList(); renderHeading();
     if (mode === 'agents') renderTimeline();
     notice(error.message || 'Cannot reach the local observer. Keep agentview serve running.', 'connection');
-  } finally { setTimeout(poll, 1000); }
+  } finally {
+    setTimeout(poll, 1000);
+    investigation.refresh();
+  }
 }
 poll();
 

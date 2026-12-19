@@ -10,6 +10,10 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 *Bundled synthetic demo: inspect the failed command and its input without running an agent or making a model call.*
 
+## Investigate across sessions
+
+[Follow one failure across Codex and Claude Code](docs/unified-investigations.md) with two synthetic transcripts and a linked trace. Use **Investigation** to inspect a native request and result, see where the evidence conflicts and open the original conversation. You can also pin sessions manually when you have no trace.
+
 ## Try a cross-provider trace
 
 Why did the discount test fail? Follow an OpenAI agent's request into an Anthropic review, inspect a failed artifact read and its linked retry, then compare the final answer with the evidence. This synthetic example needs no agent account and reads no session directories.
