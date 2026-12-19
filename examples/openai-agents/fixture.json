@@ -1,0 +1,114 @@
+{
+  "resourceSpans": [
+    {
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "agentview.openai-agents",
+            "version": "1"
+          },
+          "spans": [
+            {
+              "traceId": "11111111111111111111111111111111",
+              "spanId": "0000000000000001",
+              "name": "SDK agent",
+              "status": {
+                "code": 0
+              },
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225607000000000",
+              "attributes": [
+                {"key": "agentview.sdk.version", "value": {"stringValue": "0.13.4"}},
+                {"key": "agentview.sdk.trace_id", "value": {"stringValue": "trace_11111111111111111111111111111111"}},
+                {"key": "agentview.sdk.span_id", "value": {"stringValue": "span_000000000000000000000001"}},
+                {"key": "agentview.sdk.kind", "value": {"stringValue": "agent"}},
+                {"key": "agentview.sdk.state", "value": {"stringValue": "ended"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "invoke_agent"}}
+              ]
+            },
+            {
+              "traceId": "11111111111111111111111111111111",
+              "spanId": "0000000000000002",
+              "name": "SDK function",
+              "status": {
+                "code": 2
+              },
+              "parentSpanId": "0000000000000001",
+              "startTimeUnixNano": "1767225601000000000",
+              "endTimeUnixNano": "1767225602000000000",
+              "attributes": [
+                {"key": "agentview.sdk.version", "value": {"stringValue": "0.13.4"}},
+                {"key": "agentview.sdk.trace_id", "value": {"stringValue": "trace_11111111111111111111111111111111"}},
+                {"key": "agentview.sdk.span_id", "value": {"stringValue": "span_000000000000000000000002"}},
+                {"key": "agentview.sdk.kind", "value": {"stringValue": "function"}},
+                {"key": "agentview.sdk.state", "value": {"stringValue": "error"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "agentview.sdk.parent_id", "value": {"stringValue": "span_000000000000000000000001"}}
+              ]
+            },
+            {
+              "traceId": "11111111111111111111111111111111",
+              "spanId": "0000000000000003",
+              "name": "SDK handoff",
+              "status": {
+                "code": 0
+              },
+              "parentSpanId": "0000000000000001",
+              "startTimeUnixNano": "1767225602000000000",
+              "endTimeUnixNano": "1767225603000000000",
+              "attributes": [
+                {"key": "agentview.sdk.version", "value": {"stringValue": "0.13.4"}},
+                {"key": "agentview.sdk.trace_id", "value": {"stringValue": "trace_11111111111111111111111111111111"}},
+                {"key": "agentview.sdk.span_id", "value": {"stringValue": "span_000000000000000000000003"}},
+                {"key": "agentview.sdk.kind", "value": {"stringValue": "handoff"}},
+                {"key": "agentview.sdk.state", "value": {"stringValue": "ended"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "handoff"}},
+                {"key": "agentview.sdk.parent_id", "value": {"stringValue": "span_000000000000000000000001"}}
+              ]
+            },
+            {
+              "traceId": "11111111111111111111111111111111",
+              "spanId": "0000000000000004",
+              "name": "SDK agent",
+              "status": {
+                "code": 0
+              },
+              "parentSpanId": "0000000000000001",
+              "startTimeUnixNano": "1767225603000000000",
+              "endTimeUnixNano": "1767225606000000000",
+              "attributes": [
+                {"key": "agentview.sdk.version", "value": {"stringValue": "0.13.4"}},
+                {"key": "agentview.sdk.trace_id", "value": {"stringValue": "trace_11111111111111111111111111111111"}},
+                {"key": "agentview.sdk.span_id", "value": {"stringValue": "span_000000000000000000000004"}},
+                {"key": "agentview.sdk.kind", "value": {"stringValue": "agent"}},
+                {"key": "agentview.sdk.state", "value": {"stringValue": "ended"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "invoke_agent"}},
+                {"key": "agentview.sdk.parent_id", "value": {"stringValue": "span_000000000000000000000001"}}
+              ]
+            },
+            {
+              "traceId": "11111111111111111111111111111111",
+              "spanId": "0000000000000005",
+              "name": "SDK generation",
+              "status": {
+                "code": 0
+              },
+              "parentSpanId": "0000000000000004",
+              "startTimeUnixNano": "1767225604000000000",
+              "endTimeUnixNano": "1767225605000000000",
+              "attributes": [
+                {"key": "agentview.sdk.version", "value": {"stringValue": "0.13.4"}},
+                {"key": "agentview.sdk.trace_id", "value": {"stringValue": "trace_11111111111111111111111111111111"}},
+                {"key": "agentview.sdk.span_id", "value": {"stringValue": "span_000000000000000000000005"}},
+                {"key": "agentview.sdk.kind", "value": {"stringValue": "generation"}},
+                {"key": "agentview.sdk.state", "value": {"stringValue": "ended"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "generate_content"}},
+                {"key": "agentview.sdk.parent_id", "value": {"stringValue": "span_000000000000000000000004"}}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
