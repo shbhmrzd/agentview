@@ -1,0 +1,175 @@
+import {test as base, expect} from '@playwright/test';
+import {once} from 'node:events';
+import {spawn} from 'node:child_process';
+import {resolve,join} from 'node:path';
+import {cp,readFile,appendFile} from 'node:fs/promises';
+
+const demo = resolve('testdata/unified-demo');
+const workflow = join(demo, 'workflow.json');
+const test = base.extend({
+  includeContent: [true,{option:true}],
+  workspace: async ({page,includeContent}, use, testInfo) => {
+    const dir = testInfo.outputPath('source');
+    await cp(demo,dir,{recursive:true});
+    const args = ['serve','--listen','127.0.0.1:0','--poll','100ms'];
+    if (includeContent) args.push('--include-content');
+    const server = spawn(resolve('bin/agentview'),args,{
+      stdio:['ignore','pipe','pipe'],
+      env:{...process.env, CODEX_HOME:join(dir,'codex'), CLAUDE_CONFIG_DIR:join(dir,'claude')}
+    });
+    server.stderr.resume();
+    try {
+      const [line] = await once(server.stdout,'data');
+      const url = String(line).match(/http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]+/)[0];
+      await page.goto(url);
+      await page.locator('#tour-skip').click();
+      await page.locator('#window').selectOption('all');
+      await expect(page.locator('#session-list button')).toHaveCount(2);
+      await page.locator('#inv-open').click();
+      await use({page,dir});
+    } finally {
+      if (server.pid && server.exitCode === null && server.signalCode === null) {
+        const exited = once(server,'exit');
+        server.kill('SIGTERM');
+        await exited;
+      }
+    }
+  }
+});
+
+test('a failed Codex call and a successful Claude read share a call ID without sharing evidence', async ({workspace}) => {
+  const {page} = workspace;
+  const lookups = [];
+  page.on('request',req => {
+    const url = new URL(req.url());
+    if (url.pathname === '/api/investigation') lookups.push(url);
+  });
+  await page.locator('#inv-content').check();
+  await page.locator('#inv-file').setInputFiles(workflow);
+  await expect(page.locator('#inv-summary')).toContainText('6 of 6 operations linked · 2 local sessions');
+  await expect(page.locator('#inv-detail')).toContainText('Run TestRetryDelay');
+  await expect(page.locator('#inv-content')).not.toBeChecked();
+  expect(lookups.length).toBe(0);
+  await page.getByRole('button',{name:'Inspect tool call'}).click();
+  const proof = page.locator('.inv-evidence');
+  await expect(proof).toContainText('failure · exit 1');
+  await expect(proof).toContainText('got 500ns, want 500ms');
+  await expect(proof).toContainText('go test -run TestRetryDelay');
+  await expect(proof.locator('details')).toHaveCount(2);
+  await page.locator('#inv-rows button').nth(3).click();
+  await page.getByRole('button',{name:'Inspect tool call'}).click();
+  await expect(proof).toContainText('success');
+  await expect(proof).toContainText('return 500');
+  await expect(proof).not.toContainText('got 500ns');
+  expect(lookups.length).toBe(2);
+  expect(lookups[0].searchParams.get('id')).not.toEqual(lookups[1].searchParams.get('id'));
+  expect(lookups[0].searchParams.get('call')).toEqual(lookups[1].searchParams.get('call'));
+  for (const url of lookups) expect(url.href).not.toMatch(/call-01|TestRetryDelay|demo-claude-review/);
+  await page.getByRole('button',{name:'Open session',exact:true}).click();
+  await expect(page.locator('#detail-id')).toContainText('demo-claude-review');
+  await page.locator('#inv-open').click();
+  await expect(page.locator('#inv-rows [aria-pressed=true]')).toContainText('Read retry.go');
+  await page.locator('#inv-rows button').last().click();
+  await page.locator('#inv-detail summary').click();
+  await expect(page.locator('#inv-detail')).toContainText('No fix has been verified.');
+  await page.locator('#inv-clear').click();
+  await expect(page.locator('#inv-workflow')).toBeHidden();
+  await expect(page.locator('#inv-rows button')).toHaveCount(0);
+});
+
+test('duplicate sources or a changed file do not leave stale matches on screen', async ({workspace}) => {
+  const {page,dir} = workspace;
+  await page.locator('#inv-file').setInputFiles(workflow);
+  await expect(page.locator('#inv-summary')).toContainText('6 of 6');
+  await page.getByRole('button',{name:'Inspect tool call'}).click();
+  await expect(page.locator('.inv-evidence')).toContainText('got 500ns');
+  const source = join(dir,'codex/sessions/rollout-build.jsonl');
+  const lines = (await readFile(source,'utf8')).trim().split('\n');
+  await appendFile(source,lines[2] + '\n');
+  await expect(page.locator('.inv-evidence')).not.toContainText('got 500ns');
+  await page.getByRole('button',{name:'Inspect tool call'}).click();
+  await expect(page.locator('.inv-evidence')).toContainText('repeated');
+  await cp(source,join(dir,'codex/sessions/rollout-duplicate.jsonl'));
+  await expect(page.locator('#inv-detail')).toContainText('Multiple sources match');
+  await expect(page.getByRole('button',{name:'Inspect tool call'})).toHaveCount(0);
+});
+
+test('manually grouped sessions stay separate from automatic evidence, even with no export', async ({workspace}) => {
+  const {page} = workspace;
+  await page.locator('#inv-pin').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#session-list button').last().click();
+  await page.locator('#inv-open').click();
+  await page.locator('#inv-pin').click();
+  await expect(page.locator('.inv-chip')).toHaveCount(2);
+  await expect(page.locator('#inv-workflow')).toBeHidden();
+  await page.locator('#inv-pinned button').first().click();
+  await expect(page.locator('#investigation')).not.toBeVisible();
+  await page.locator('#inv-open').click();
+  await page.locator('#inv-clear').click();
+  await expect(page.locator('.inv-chip')).toHaveCount(0);
+});
+
+test.describe('metadata-only session observer',() => {
+  test.use({includeContent:false});
+  test('local payloads stay hidden and a provider name cannot supply a missing source',async ({workspace}) => {
+    const {page} = workspace;
+    await expect(page.locator('#inv-content')).toBeDisabled();
+    await page.locator('#inv-file').setInputFiles(workflow);
+    await page.getByRole('button',{name:'Inspect tool call'}).click();
+    await expect(page.locator('.inv-evidence')).toContainText('failure · exit 1');
+    await expect(page.locator('.inv-evidence')).toContainText('Content hidden');
+    await expect(page.locator('#investigation')).not.toContainText('TestRetryDelay');
+    const doc = JSON.parse(await readFile(workflow,'utf8'));
+    const call = doc.resourceSpans[0].scopeSpans[0].spans[1];
+    call.attributes = call.attributes.filter(a => a.key !== 'agentview.source');
+    await page.locator('#inv-file').setInputFiles({name:'other.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))});
+    await expect(page.locator('#inv-detail')).toContainText('Missing source name');
+    await expect(page.locator('#inv-detail button')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.locator('#theme-select').selectOption('dark');
+    await page.locator('#inv-open').click();
+    await page.setViewportSize({width:390,height:844});
+    await expect.poll(() => page.locator('#investigation').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  });
+});
+
+test('conflicting statuses stay visible and rejected imports do not replace selected evidence', async ({workspace}) => {
+  const {page} = workspace;
+  const doc = JSON.parse(await readFile(workflow,'utf8'));
+  const call = doc.resourceSpans[0].scopeSpans[0].spans[1];
+  call.status.code = 1;
+  call.name = '<em>Recorded operation</em>';
+  const file = page.locator('#inv-file');
+  await page.locator('#inv-content').check();
+  await file.setInputFiles({name:'conflict.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))});
+  await page.locator('#inv-rows button').nth(1).click();
+  await expect(page.locator('#inv-detail h3')).toHaveText(call.name);
+  await expect(page.locator('#inv-detail em')).toHaveCount(0);
+  await page.getByRole('button',{name:'Inspect tool call'}).click();
+  await expect(page.locator('.inv-evidence')).toContainText('disagree');
+  await file.setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('invalid private export')});
+  await expect(page.locator('#inv-message')).toContainText('unchanged');
+  await expect(page.locator('#inv-message')).not.toContainText('private export');
+  await expect(page.locator('.inv-evidence')).toContainText('failure');
+});
+
+test('a late response cannot overwrite the next operation or a cleared investigation', async ({workspace}) => {
+  const {page} = workspace;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/investigation?*',async route => {
+    await gate;
+    await route.fulfill({json:{status:'missing',detail:'OUTDATED'}}).catch(() => {});
+  });
+  await page.locator('#inv-file').setInputFiles(workflow);
+  const request = page.waitForRequest('**/api/investigation?*');
+  await page.getByRole('button',{name:'Inspect tool call'}).click();
+  await request;
+  await page.locator('#inv-rows button').nth(3).click();
+  release();
+  await expect(page.locator('#inv-detail')).toContainText('Claude Code');
+  await expect(page.locator('#inv-detail')).not.toContainText('OUTDATED');
+  await page.locator('#inv-clear').click();
+  await expect(page.locator('#inv-detail')).toBeEmpty();
+});
