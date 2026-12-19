@@ -137,7 +137,7 @@ store="$(mktemp -d)"
 ./bin/agentview search --store "$store" --failures --context 2 --verify
 ```
 
-Each match has a file path, generation, byte offset and block number. The Claude failure points back to its recorded tool request. With `--context`, the request is included even if it falls outside the neighboring events. Use `--tool bash`, `--session <session_key>`, `--project <directory>`, `--kind tool.result`, or RFC3339 `--since` and `--until` filters. The lower time bound is inclusive and the upper bound is exclusive. Time filters exclude records without a source timestamp. Results are metadata only. A missing failure flag does not establish success.
+Each match has a file path, generation, byte offset and block number. The Claude failure points back to its recorded tool request. With positive [`--context`](docs/index-context.md), a recorded request or result can include its unique counterpart even when it falls outside the neighboring events. Use `--tool bash`, `--session <session_key>`, `--project <directory>`, `--kind tool.result`, or RFC3339 `--since` and `--until` filters. The lower time bound is inclusive and the upper bound is exclusive. Time filters exclude records without a source timestamp. Results are metadata only. A missing failure flag does not establish success.
 
 For your own transcripts, pick a private directory outside your repository on a local filesystem. Rerun the index command to pick up retained changes. Each run scans once and replays saved prefixes to restore request pairing. Recovery time grows with the number of bytes already indexed.
 

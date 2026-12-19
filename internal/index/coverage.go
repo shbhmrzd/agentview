@@ -68,7 +68,7 @@ func (s *Store) VerifyHit(ctx context.Context, h Hit) error {
 	if err != nil {
 		return err
 	}
-	if cp.Generation != h.Generation || cp.Through != h.Through {
+	if cp.Generation != h.Generation || cp.Through != h.Through || cp.Digest != h.digest {
 		return ErrConflict
 	}
 	return s.Verify(ctx, h.Source, cp)

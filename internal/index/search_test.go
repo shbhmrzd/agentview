@@ -71,7 +71,7 @@ func TestSearchAcrossSources(t *testing.T) {
 	}
 }
 
-func TestContextIncludesDistantRequestWithinGeneration(t *testing.T) {
+func TestContextIncludesDistantPairWithinGeneration(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	s := openTestStore(t, filepath.Join(dir, "private"))
@@ -101,6 +101,10 @@ func TestContextIncludesDistantRequestWithinGeneration(t *testing.T) {
 	}
 	h := hits[0]
 	h.Request = nil // Context must recover the stored link.
+	requests, err := s.Search(ctx, Query{Limit: 10, Kind: "tool.requested", IncludeArchived: true})
+	if err != nil || len(requests) != 1 {
+		t.Fatalf("missing request %v, %v", requests, err)
+	}
 	for radius, count := range []int{2, 4, 4, 5} {
 		got, err := s.Context(ctx, h, radius)
 		if err != nil || len(got) != count {
@@ -120,6 +124,19 @@ func TestContextIncludesDistantRequestWithinGeneration(t *testing.T) {
 		}
 		if seen != 1 {
 			t.Fatalf("radius %d included the request %d times", radius, seen)
+		}
+		back, err := s.Context(ctx, requests[0], radius)
+		if err != nil || len(back) != count {
+			t.Fatalf("request radius %d returned %v, %v", radius, back, err)
+		}
+		seen = 0
+		for _, hit := range back {
+			if hit.Position == h.Position && hit.Request != nil && *hit.Request == request {
+				seen++
+			}
+		}
+		if seen != 1 {
+			t.Fatalf("radius %d included the result %d times", radius, seen)
 		}
 	}
 	h.Generation++
@@ -144,5 +161,116 @@ func TestQueryBoundsAndCancellation(t *testing.T) {
 	cancel()
 	if _, err := s.Search(ctx, Query{Limit: 1}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled search returned %v", err)
+	}
+}
+
+func TestContextRequiresOneExactReference(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	s := openTestStore(t, filepath.Join(dir, "private"))
+	src := Source{Provider: "claude", Scope: "local", Path: filepath.Join(dir, "session.jsonl")}
+	first, second := Position{}, Position{Block: 1}
+	b := Batch{Through: 8, Events: []Event{
+		{Kind: "tool.requested", Position: first, End: 2},
+		{Kind: "tool.requested", Position: second, End: 2},
+		{Kind: "tool.result", Position: Position{Offset: 2}, End: 4, Request: &first},
+		{Kind: "tool.result", Position: Position{Offset: 4}, End: 6, Request: &second},
+		{Kind: "tool.result", Position: Position{Offset: 6}, End: 8, Request: &first},
+	}}
+	for _, scope := range []string{"local", "other"} {
+		src.Scope = scope
+		if _, err := s.Apply(ctx, src, Checkpoint{}, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hits, err := s.Search(ctx, Query{Kind: "tool.requested", Limit: 10})
+	if err != nil || len(hits) != 4 {
+		t.Fatalf("requests %v, %v", hits, err)
+	}
+	for _, hit := range hits {
+		got, err := s.Context(ctx, hit, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hit.Position == first {
+			if len(got) != 1 {
+				t.Fatalf("selected an ambiguous result %v", got)
+			}
+		} else if len(got) != 2 || got[1].Position.Offset != 4 || got[1].Source != hit.Source {
+			t.Fatalf("wrong result for block 1 %v", got)
+		}
+	}
+}
+
+func TestContextRejectsStaleCheckpoint(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	s := openTestStore(t, filepath.Join(dir, "private"))
+	src := Source{Provider: "claude", Scope: "local", Path: filepath.Join(dir, "session.jsonl")}
+	b := Batch{Through: 2, Events: []Event{{Kind: "tool.requested", End: 2}}}
+	cp, err := s.Apply(ctx, src, Checkpoint{}, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits, err := s.Search(ctx, Query{Limit: 1})
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("expected one anchor %v, %v", hits, err)
+	}
+	h := hits[0]
+	result := Event{Kind: "tool.result", Position: Position{Offset: 2}, End: 4, Request: &h.Position}
+	if _, err := s.Apply(ctx, src, cp, Batch{Through: 4, Events: []Event{result}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Context(ctx, h, 1); !errors.Is(err, ErrConflict) {
+		t.Fatalf("included evidence beyond the searched prefix: %v", err)
+	}
+	if err := s.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b.Digest = sha256.Sum256([]byte("x\n"))
+	if _, err := s.Apply(ctx, src, Checkpoint{}, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Context(ctx, h, 1); !errors.Is(err, ErrConflict) {
+		t.Fatalf("accepted rebuilt context with different evidence: %v", err)
+	}
+	if err := s.VerifyHit(ctx, h); !errors.Is(err, ErrConflict) {
+		t.Fatalf("verified a different checkpoint: %v", err)
+	}
+}
+
+func TestContextPlanOnExistingV2Store(t *testing.T) {
+	ctx := t.Context()
+	dir := filepath.Join(t.TempDir(), "private")
+	s := openTestStore(t, dir)
+	// Simulate v2 before the reverse lookup index was added.
+	if _, err := s.db.ExecContext(ctx, "DROP INDEX results_by_request"); err != nil {
+		t.Fatal(err)
+	}
+	reopened := openTestStore(t, dir)
+	rows, err := reopened.db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+contextQuery,
+		"claude", "local", "/fixture", 1, 0, 0, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var reverse string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(detail, "SEARCH r ") {
+			reverse = detail
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"results_by_request", "source_id=?", "generation=?", "request_offset=?", "request_block=?"} {
+		if !strings.Contains(reverse, key) {
+			t.Fatalf("missing keyed result lookup for %s in %q", key, reverse)
+		}
 	}
 }
