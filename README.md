@@ -10,12 +10,25 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 *Bundled synthetic demo: inspect the failed command and its input without running an agent or making a model call.*
 
+## Try a cross-provider trace
+
+Why did the discount test fail? Follow an OpenAI agent's request into an Anthropic review, inspect a failed artifact read and its linked retry, then compare the final answer with the evidence. This synthetic example needs no agent account and reads no session directories.
+
+```sh
+# From the repository root with Go 1.25+ and Make
+make build
+./bin/agentview serve --traces-only
+```
+
+Open the printed URL or choose **Trace explorer** in the regular dashboard. [Walk through the demo and open a local OTLP JSON export](docs/trace-explorer.md). Imported files stay in your browser tab. Names and content are off by default.
+
 ## What can I debug?
 
 **Follow one task across agents.** Start with the failing command, see why a reviewer was called and check what came back. [Explore a worked example with the agent tree](docs/debugging.md#understand-a-delegated-task). Each link should lead to recorded evidence. Where the trace runs out, AgentView shows the gap.
 
 | Your question | Start here | Evidence you can inspect |
 |---|---|---|
+| “Which tools overlapped across providers?” | Trace explorer → Open OTLP file | Recorded parent links, tool intervals, overlap and missing evidence |
 | “Did that test or tool call fail?” | History → Failures → Search session | Supported failure flags/exit codes, input payload, result and following reply |
 | “Why was this child spawned?” | Agent tree → child → Recorded spawn request & result | Delegation instructions, launch receipt and the child's own reply |
 | “What tools did the child use?” | Agent tree → child → View tools | Calls, recorded results, reported failures and unknown outcomes |

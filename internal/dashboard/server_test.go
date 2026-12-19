@@ -162,3 +162,62 @@ func TestDashboardWatchHistoryAndNewFile(t *testing.T) {
 		})
 	}
 }
+
+func TestTracesOnlyIsolation(t *testing.T) {
+	const authority = "127.0.0.1:7433"
+	if _, err := NewServer(Options{TracesOnly: true, Roots: []Root{{Agent: "codex", Path: t.TempDir()}}}, authority); err == nil {
+		t.Fatal("traces-only unexpectedly accepted a session directory")
+	}
+	s, err := NewServer(Options{TracesOnly: true}, authority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.Store != nil || s.token != "" || s.URL() != "http://"+authority+"/traces.html" {
+		t.Fatal("traces-only unexpectedly initialized session access")
+	}
+	handler := s.Handler()
+	for _, tc := range []struct {
+		path, host, origin, method string
+		status                     int
+	}{
+		{"/", authority, "", "GET", 302},
+		{"/api/sessions", authority, "", "GET", 404},
+		{"/api/history", authority, "", "GET", 404},
+		{"/app.js", authority, "", "GET", 404},
+		{"/index.html", authority, "", "GET", 404},
+		{"/traces.html", "other.example", "", "GET", 403},
+		{"/traces.html", authority, "https://other.example", "GET", 403},
+		{"/traces.html", authority, "", "POST", 405},
+	} {
+		r := httptest.NewRequest(tc.method, "http://"+tc.host+tc.path, nil)
+		r.Header.Set("Origin", tc.origin)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != tc.status || (tc.path == "/" && w.Header().Get("Location") != "/traces.html") {
+			t.Fatalf("%+v: got %d %v", tc, w.Code, w.Header())
+		}
+	}
+}
+
+func TestTraceViewerAssets(t *testing.T) {
+	for _, options := range []Options{
+		{TracesOnly: true},
+		{Roots: []Root{{Agent: "codex", Path: t.TempDir()}}, Poll: time.Second, MaxRecordBytes: 1024},
+	} {
+		s, err := NewServer(options, "127.0.0.1:7433")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		handler := s.Handler()
+		for _, path := range []string{"/traces.html", "/traces.css", "/traces.mjs", "/trace-analysis.mjs", "/trace-demo.mjs", "/otlp.mjs", "/themes.css", "/theme.js"} {
+			r := httptest.NewRequest(http.MethodGet, "http://"+s.authority+path, nil)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != http.StatusOK || w.Body.Len() == 0 || w.Header().Get("Content-Security-Policy") == "" {
+				t.Fatalf("traces-only=%t %s: got %d, %d bytes, headers %v", options.TracesOnly, path, w.Code, w.Body.Len(), w.Header())
+			}
+		}
+	}
+}

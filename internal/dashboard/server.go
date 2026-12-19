@@ -25,6 +25,7 @@ import (
 var assets embed.FS
 
 type Options struct {
+	TracesOnly     bool
 	Roots          []Root
 	IncludeContent bool
 	MaxRecordBytes int
@@ -44,6 +45,13 @@ type Server struct {
 }
 
 func NewServer(options Options, authority string) (*Server, error) {
+	if options.TracesOnly {
+		if len(options.Roots) != 0 || options.IncludeContent || options.Poll != 0 || options.MaxRecordBytes != 0 {
+			return nil, fmt.Errorf("traces-only mode cannot use session observer options")
+		}
+		// Static assets only. No session store, API token or file readers.
+		return &Server{options: options, authority: authority, hosts: acceptedHosts(authority)}, nil
+	}
 	if options.Poll < 100*time.Millisecond {
 		return nil, fmt.Errorf("poll must be at least 100ms")
 	}
@@ -101,7 +109,12 @@ func (s *Server) Close() {
 	}
 }
 
-func (s *Server) URL() string { return "http://" + s.authority + "/#token=" + s.token }
+func (s *Server) URL() string {
+	if s.options.TracesOnly {
+		return "http://" + s.authority + "/traces.html"
+	}
+	return "http://" + s.authority + "/#token=" + s.token
+}
 
 // Watch owns observers only; cancellation neither signals nor writes to agents.
 func (s *Server) Watch(ctx context.Context) {
@@ -153,6 +166,19 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "read-only API", http.StatusMethodNotAllowed)
 			return
 		}
+		switch r.URL.Path {
+		case "/traces.html", "/traces.css", "/traces.mjs", "/trace-analysis.mjs", "/trace-demo.mjs", "/otlp.mjs", "/themes.css", "/theme.js":
+			files.ServeHTTP(w, r)
+			return
+		}
+		if s.options.TracesOnly {
+			if r.URL.Path == "/" {
+				http.Redirect(w, r, "/traces.html", http.StatusFound)
+			} else {
+				http.NotFound(w, r)
+			}
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if subtle.ConstantTimeCompare([]byte(provided), []byte(s.token)) != 1 {
@@ -163,7 +189,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		switch r.URL.Path {
-		case "/", "/app.js", "/style.css", "/helpers.mjs", "/tour.mjs", "/theme.js", "/themes.css", "/conversations.mjs", "/outline.mjs":
+		case "/", "/app.js", "/style.css", "/helpers.mjs", "/tour.mjs", "/conversations.mjs", "/outline.mjs":
 			files.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
@@ -234,8 +260,10 @@ func Serve(ctx context.Context, address string, options Options, out io.Writer) 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	watchDone := make(chan struct{})
-	go func() { defer close(watchDone); view.Watch(ctx) }()
+	var watchers sync.WaitGroup
+	if !options.TracesOnly {
+		watchers.Go(func() { view.Watch(ctx) })
+	}
 	httpServer := &http.Server{Handler: view.Handler(), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024, BaseContext: func(net.Listener) context.Context { return ctx }}
 	shutdownDone := make(chan struct{})
 	go func() {
@@ -248,10 +276,14 @@ func Serve(ctx context.Context, address string, options Options, out io.Writer) 
 	if _, err := url.Parse(view.URL()); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "AgentView dashboard: %s\nObserving session files only. Ctrl-C stops AgentView.\n", view.URL())
+	notice := "Observing session files only."
+	if options.TracesOnly {
+		notice = "Trace files open in your browser. Session discovery is off."
+	}
+	fmt.Fprintf(out, "AgentView dashboard: %s\n%s Ctrl-C stops AgentView.\n", view.URL(), notice)
 	err = httpServer.Serve(listener)
 	cancel()
-	<-watchDone
+	watchers.Wait()
 	<-shutdownDone
 	view.Close()
 	if err == http.ErrServerClosed {
