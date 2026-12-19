@@ -52,7 +52,7 @@ function toolOverlap(edges) {
 
 // Accept normalized, unique spans from parseOTLP. Times describe the selected
 // spans on their recorded clocks, with no inference of waits or causality.
-export function analyzeTrace(spans) {
+export function analyzeTrace(spans, loadedSpans) {
   const warnings = new Set();
   const nodes = spans.map(span => ({
     span,
@@ -85,8 +85,8 @@ export function analyzeTrace(spans) {
       node.relation = 'root';
     }
     if (node.relation !== 'child') roots.push(node);
-    if (span.links.some(key => !byKey.has(key))) {
-      warnings.add('A linked span is outside this selection or missing.');
+    if (span.links.some(key => !byKey.has(key) && !loadedSpans?.has(key))) {
+      warnings.add('A linked span is missing from the loaded data.');
     }
 
     const tool = span.operation === 'execute_tool';

@@ -94,6 +94,15 @@ test('handles protobuf AnyValue maps and arrays and restricts opt-in tool payloa
   assert.equal(read(tool,attr('tool.call.arguments',{bytesValue:'private'})).input,'');
 });
 
+test('tool JSON strings retain their recorded spelling and size', () => {
+  const tool = attr('operation.name','execute_tool');
+  for (const payload of ['{"id":9007199254740993,"id":1e400}', '[  1,  2 ]', '['.repeat(1200)+'0'+']'.repeat(1200)]) {
+    const row = read(tool,attr('tool.call.arguments',payload),attr('tool.call.result',payload));
+    assert.equal(row.input,payload);
+    assert.equal(row.output,payload);
+  }
+});
+
 test('opt-in model content accepts both structured and stringified messages, filtering private parts', () => {
   const input = attr('input.messages', {arrayValue:{values:[{kvlistValue:{values:[
     {key:'role',value:{stringValue:'user'}},

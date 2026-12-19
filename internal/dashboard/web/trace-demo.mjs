@@ -12,7 +12,7 @@ function span(index, parent, name, provider, operation, start, end, fields = {})
   const {error, link, tool, args, result, input, output, usage} = fields;
   const attributes = {
     'provider.name': provider, 'operation.name': operation, 'tool.name': tool,
-    'tool.call.arguments': JSON.stringify(args), 'tool.call.result': JSON.stringify(result),
+    'tool.call.arguments': JSON.stringify(args, null, 2), 'tool.call.result': JSON.stringify(result, null, 2),
     'input.messages': input && message('user', input),
     'output.messages': output && message('assistant', output),
     'usage.input_tokens': usage?.[0], 'usage.output_tokens': usage?.[1]

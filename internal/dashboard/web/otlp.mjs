@@ -62,9 +62,10 @@ function decode(value, depth = 0) {
 function readContent(value, warn, project) {
   if (value === undefined) return '';
   try {
-    let data = decode(value);
+    const original = decode(value);
+    let data = original;
     if (typeof data === 'string' && /^\s*[\[{]/.test(data)) data = JSON.parse(data);
-    const text = project(data);
+    const text = project(data, original);
     if (text.length <= maxText) return text;
     warn('Some inputs or outputs were shortened to 8,192 characters.');
     return text.slice(0, maxText);
@@ -74,13 +75,16 @@ function readContent(value, warn, project) {
   }
 }
 
-function toolContent(data) {
+function toolContent(data, original) {
   if (typeof data === 'string') return data;
-  return JSON.stringify(data, (key, value) => {
+  // Validate structured content, but never replace a recorded JSON string
+  // with a reconstructed value. Numbers, whitespace and repeated keys matter.
+  const encoded = JSON.stringify(data, (key, value) => {
     if (/reasoning|thinking|chain.of.thought/i.test(key) ||
         (typeof value?.type === 'string' && /reasoning|thinking/i.test(value.type))) throw Error();
     return value;
   });
+  return typeof original === 'string' ? original : encoded;
 }
 
 function messageText(messages, warn) {

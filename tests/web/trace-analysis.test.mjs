@@ -53,6 +53,16 @@ test('malformed parent evidence cannot establish a root', () => {
   assert.deepEqual(layout(result), [['x/1', 'missing', 0]]);
 });
 
+test('an explicit link to a loaded trace leaves the two timelines separate', () => {
+  const selected = span('a/1', 1, 5, {links:['b/1']});
+  const keys = new Set(['a/1','b/1']);
+  const {rows, timing, warnings} = analyzeTrace([selected],keys);
+  assert.deepEqual(warnings,[]);
+  assert.equal(rows.length,1);
+  assert.equal(timing.elapsedMs,4);
+  assert.match(analyzeTrace([selected]).warnings.join(' '),/linked span is missing/);
+});
+
 test('self and multi-span cycles stay visible without detaching descendants', () => {
   const result = analyzeTrace([
     span('x/d', 1, 8, {parentKey: 'x/c'}),
