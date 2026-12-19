@@ -43,8 +43,10 @@ The trace selector lists errors per trace. Use **Recorded connections** to follo
 
 ### How to interpret timing
 
-- The recorded window runs from the earliest known start to the last known start or valid end. It includes gaps. Without any complete interval it is unknown.
+- The recorded window covers eligible spans from the earliest known start to the last known start or valid end. It includes gaps. It is unknown without a complete interval or when clock declarations conflict.
 - Tool overlap counts each period when two or more timed `execute_tool` spans intersect once. The example tools overlap from 1.21 s to 1.88 s, or 670 ms. This requires comparable source clocks. Skew, missing spans and timing gaps can change the result.
+- Timing and tool counts exclude inherited, replayed and uncertain work. The inspector still shows the original timestamps. Provider and status counts cover all loaded spans in the selected trace.
+- See [Where did the time go?](wait-analysis.md) to distinguish concurrent calls from explicitly declared finish-to-start dependencies.
 - Totals cover the selected trace even when replay reveals only part of the tree. Input and output tokens are shown per span to avoid double counting across nested calls. No cost or time saved is inferred.
 
 ### Import and privacy boundaries

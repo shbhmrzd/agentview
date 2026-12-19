@@ -84,7 +84,8 @@ function openTrace(id, target) {
     return box;
   };
   $('metrics').replaceChildren(
-    metric('Recorded window', duration(t.elapsedMs), t.timed + ' of ' + t.total + ' spans timed'),
+    metric('Recorded window', duration(t.elapsedMs), t.timed + ' of ' + t.total + ' spans timed' +
+      (t.total < rows.length ? ' · ' + (rows.length - t.total) + ' excluded' : '')),
     metric('Providers', known.size || 'Unknown', rows.filter(s => s.provider === 'unknown').length + ' spans unspecified'),
     metric('Tool calls', t.toolTotal, t.toolTimed + ' with timing'),
     metric('Tool overlap', duration(t.overlapMs), '2+ tools active together'),
@@ -118,7 +119,11 @@ function spanButton(row, index, extent) {
   text.append(create('strong',title(row)), create('small',provider(row) + ' · ' + row.operation.replaceAll('_',' ')));
   left.append(create('span', row.status === 'error' ? '!' : row.depth ? '↳' : '◆', 'mark'), text);
   const track = create('span',null,'track');
-  if (row.durationMs !== null) {
+  if (row.excluded) {
+    track.textContent = row.excluded;
+  } else if (row.durationMs !== null && row.startMs === null) {
+    track.textContent = 'Clock gap';
+  } else if (row.durationMs !== null) {
     const bar = create('span');
     const start = extent ? 100 * row.startMs / extent : 0;
     bar.style.left = start + '%';
@@ -129,7 +134,7 @@ function spanButton(row, index, extent) {
   } else {
     track.textContent = 'No interval';
   }
-  const cost = create('span', duration(row.durationMs), 'duration');
+  const cost = create('span', row.excluded ? 'Excluded' : duration(row.durationMs), 'duration');
   if (row.status === 'error') cost.append(create('small','Error'));
   button.append(left,track,cost);
   button.title = title(row) + ' · ' + row.status + ' · ' + row.spanId;
@@ -195,8 +200,10 @@ function select(index) {
   const pair = (name, value) => info.append(create('dt',name), create('dd',value));
   if (row.model) pair('Model', row.model);
   if (tool && row.tool) pair('Tool', row.tool);
-  pair('Start offset', duration(row.startMs));
-  pair('Duration', duration(row.durationMs));
+  if (row.clockDomain !== undefined) pair('Clock domain', row.clockDomain ? 'File group ' + row.clockDomain : 'Invalid');
+  if (row.excluded) pair('Excluded from timing', row.excluded + ' · this span or an ancestor');
+  else pair('Start offset', duration(row.startMs));
+  pair(row.excluded ? 'Source duration' : 'Duration', duration(row.durationMs));
   if (row.inputTokens !== null || row.outputTokens !== null) {
     pair('Tokens', (row.inputTokens ?? '?') + ' in · ' + (row.outputTokens ?? '?') + ' out');
   }
@@ -218,7 +225,9 @@ function select(index) {
   }
   const links = create('div',null,'refs');
   if (row.parentKey) links.append(reference('Parent',row.parentKey));
-  for (const key of row.links) links.append(reference('Links to', key));
+  for (const key of row.links) {
+    links.append(reference(row.predecessors?.includes(key) ? 'Requires finish of' : 'Links to', key));
+  }
   for (const key of incoming.get(row.key) ?? []) links.append(reference('Linked from',key));
   if (links.childElementCount) panel.append(create('h4','Recorded connections'), links);
   if (!isBranch) mountChecks(panel, row);

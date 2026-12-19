@@ -62,12 +62,10 @@ export function analyzeTrace(spans, loadedSpans) {
   })).sort(displayOrder);
   const byKey = new Map(nodes.map(node => [node.span.key, node]));
   const cycles = cycleMembers(byKey);
-  const roots = [], edges = [];
-  const first = nodes[0]?.start;
-  let last = first, timed = 0, toolTotal = 0;
+  const roots = [];
 
   for (const node of nodes) {
-    const {span, start, end} = node;
+    const {span, start} = node;
     const parent = byKey.get(span.parentKey);
     if (cycles.has(span.key)) {
       node.relation = 'cycle';
@@ -88,38 +86,54 @@ export function analyzeTrace(spans, loadedSpans) {
     if (span.links.some(key => !byKey.has(key) && !loadedSpans?.has(key))) {
       warnings.add('A linked span is missing from the loaded data.');
     }
+  }
 
+  // Resolve origin before choosing the window. A replayed subtree cannot
+  // become current just because one descendant carries its own annotation.
+  const rows = [], stack = roots.reverse(), edges = [];
+  let first = null, last = null, timed = 0, toolTotal = 0, total = 0;
+  while (stack.length) {
+    const {span, relation, start, end, children, depth = 0, inherited} = stack.pop();
+    const excluded = inherited || (span.workOrigin !== 'current' && span.workOrigin) ||
+      (relation === 'missing' || relation === 'cycle' ? 'Unresolved parent' : null);
+    const complete = start !== null && end !== null && end >= start;
+    const durationMs = complete ? milliseconds(end - start) : null;
+    // Keep raw intervals for source inspection, even for excluded rows.
+    rows.push({...span, depth, relation, excluded, startMs:null, durationMs});
+    for (let i = children.length - 1; i >= 0; i--) {
+      children[i].depth = depth + 1;
+      children[i].inherited = excluded;
+      stack.push(children[i]);
+    }
+    if (excluded) continue;
+    total++;
     const tool = span.operation === 'execute_tool';
     if (tool) toolTotal++;
-    if (start !== null && start > last) last = start;
-    node.durationMs = null;
+    if (start !== null && (first === null || start < first)) first = start;
+    if (start !== null && (last === null || start > last)) last = start;
     if (start === null || end === null) {
       warnings.add('Some timestamps are missing. Only complete intervals contribute to overlap.');
     } else if (end < start) {
       warnings.add('A span ends before it starts. Its duration is unavailable.');
     } else {
       timed++;
-      node.durationMs = milliseconds(end - start);
       if (end > last) last = end;
       if (tool) edges.push({time: start, delta: 1}, {time: end, delta: -1});
     }
   }
-
-  // Iterative pre-order traversal also works for deeply nested exports.
-  const rows = [], stack = roots.reverse();
-  while (stack.length) {
-    const {span, relation, start, durationMs, children, depth = 0} = stack.pop();
-    const startMs = start === null ? null : milliseconds(start - first);
-    rows.push({...span, depth, relation, startMs, durationMs});
-    for (let i = children.length - 1; i >= 0; i--) {
-      children[i].depth = depth + 1;
-      stack.push(children[i]);
-    }
+  const domains = new Set(rows.filter(row => !row.excluded && row.clockDomain !== undefined).map(row => row.clockDomain));
+  const clockMismatch = domains.has(0) || domains.size > 1;
+  if (clockMismatch) warnings.add('Invalid or different clock domains. Window, overlap and offsets are unavailable.');
+  for (const row of rows) {
+    if (!clockMismatch && !row.excluded && row.start !== null) row.startMs = milliseconds(BigInt(row.start) - first);
   }
+  const excluded = rows.length - total;
+  if (excluded) warnings.add(excluded + (excluded === 1 ? ' span' : ' spans') +
+    ' excluded from timing and tool counts. Select an excluded span for its origin or parent gap.');
   const timing = {
-    elapsedMs: timed ? milliseconds(last - first) : null,
-    overlapMs: toolOverlap(edges),
-    timed, total: nodes.length, toolTimed: edges.length / 2, toolTotal,
+    elapsedMs: timed && !clockMismatch ? milliseconds(last - first) : null,
+    overlapMs: clockMismatch ? null : toolOverlap(edges),
+    timed, total, toolTimed: edges.length / 2, toolTotal,
   };
-  return {rows, timing, warnings: [...warnings]};
+  return {rows, timing, clockMismatch, warnings: [...warnings]};
 }
