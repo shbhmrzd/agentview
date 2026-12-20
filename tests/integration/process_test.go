@@ -584,6 +584,93 @@ func digest(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Stage a complete replacement beside the watched file. For rotation, keep
+// the old inode under an archive name without ever taking the live path away.
+// Only the caller's final rename should be visible as a source transition.
+func stageFixture(path, staged, retired string, data []byte) (*os.File, error) {
+	next, err := os.OpenFile(staged, os.O_CREATE|os.O_EXCL|os.O_RDWR|os.O_APPEND, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = next.Write(data); err == nil {
+		err = next.Sync()
+	}
+	if err == nil && retired != "" {
+		err = os.Link(path, retired)
+	}
+	if err != nil {
+		_ = next.Close()
+		_ = os.Remove(staged)
+		return nil, err
+	}
+	return next, nil
+}
+
+func TestRotationKeepsOriginalVisibleUntilPublish(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	staged, retired := path+".staged-1", path+".retired-1"
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := stageFixture(path, staged, retired, []byte("replacement"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+
+	// Inspect the exact boundary at which a poll used to see a missing file.
+	for _, name := range []string{path, retired} {
+		info, err := os.Stat(name)
+		if err != nil || !os.SameFile(original, info) {
+			t.Fatalf("%s no longer names the original before publication: %v", name, err)
+		}
+	}
+	if data, err := os.ReadFile(staged); err != nil || string(data) != "replacement" {
+		t.Fatalf("incomplete staged contents %q: %v", data, err)
+	}
+	if err := os.Rename(staged, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := next.WriteString(" appended"); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{path: "replacement appended", retired: "original"} {
+		if data, err := os.ReadFile(name); err != nil || string(data) != want {
+			t.Fatalf("%s contains %q, want %q: %v", name, data, want, err)
+		}
+	}
+}
+
+func TestRotationPreservesExistingArchive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	staged, retired := path+".staged-1", path+".retired-1"
+	before := map[string]string{path: "original", retired: "earlier rotation"}
+	for name, data := range before {
+		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, err := stageFixture(path, staged, retired, []byte("replacement"))
+	if next != nil {
+		_ = next.Close()
+	}
+	if !errors.Is(err, os.ErrExist) {
+		t.Fatalf("expected an archive collision, got %v", err)
+	}
+	if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staged file not cleaned up: %v", err)
+	}
+	for name, want := range before {
+		if data, err := os.ReadFile(name); err != nil || string(data) != want {
+			t.Fatalf("%s contains %q, want %q: %v", name, data, want, err)
+		}
+	}
+}
+
 func runFixtureWriter() int {
 	path := os.Getenv("AGENTVIEW_FIXTURE_PATH")
 	if path == "" {
@@ -641,16 +728,13 @@ func runFixtureWriter() int {
 			if operationErr == nil {
 				_, operationErr = f.Write(command.Data)
 			}
-		case "snapshot":
+		case "snapshot", "rotate":
+			if command.Operation == "rotate" {
+				retired = fmt.Sprintf("%s.retired-%d", path, command.Sequence)
+			}
 			staged := fmt.Sprintf("%s.staged-%d", path, command.Sequence)
 			var next *os.File
-			next, operationErr = os.OpenFile(staged, os.O_CREATE|os.O_EXCL|os.O_RDWR|os.O_APPEND, 0600)
-			if operationErr == nil {
-				_, operationErr = next.Write(command.Data)
-			}
-			if operationErr == nil {
-				operationErr = next.Sync()
-			}
+			next, operationErr = stageFixture(path, staged, retired, command.Data)
 			if operationErr == nil {
 				operationErr = os.Rename(staged, path)
 			}
@@ -660,18 +744,9 @@ func runFixtureWriter() int {
 			} else if next != nil {
 				_ = next.Close()
 				_ = os.Remove(staged)
-			}
-		case "rotate":
-			retired = fmt.Sprintf("%s.retired-%d", path, command.Sequence)
-			operationErr = f.Close()
-			if operationErr == nil {
-				operationErr = os.Rename(path, retired)
-			}
-			if operationErr == nil {
-				f, operationErr = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR|os.O_APPEND, 0600)
-			}
-			if operationErr == nil {
-				_, operationErr = f.Write(command.Data)
+				if retired != "" {
+					_ = os.Remove(retired)
+				}
 			}
 		case "hide":
 			operationErr = os.Rename(path, path+".hidden")
