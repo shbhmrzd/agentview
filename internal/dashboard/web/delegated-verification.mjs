@@ -72,7 +72,7 @@ function receipt(agent, request, result) {
         ('agent_id' in raw && 'agentId' in raw) ||
         ('agent_id' in raw ? raw.agent_id : raw.agentId) !== ids[0] || raw.task_name !== paths[0]) return;
   }
-  return {related_agent_ids:ids, related_agent_paths:paths};
+  return {related_agent_ids:[...ids], related_agent_paths:[...paths]};
 }
 
 const launchTool = /^(?:(?:collaboration|functions)\.)?spawn_agent$|^(?:Agent|Task)$/;
@@ -160,7 +160,9 @@ export function delegationLinks(history, sessions, {includeContent = false} = {}
     // A receipt can mark launch rather than completion. The edit is only
     // ordered against the receipt in the parent's own transcript.
     const laterEdit = lastEdit?.start > events[result].source.offset ? lastEdit : null;
-    links.push({parent, child, request, result, refs, scopes, laterEdit, parentKey:identity(parent), childKey:identity(child)});
+    links.push({parent, child, request, result, refs, scopes, laterEdit, parentKey:identity(parent), childKey:identity(child),
+      launchID:events[request].id, receiptID:events[result].id, returnState:events[result].return_state,
+      reader:events[request].source.reader_id, generation:events[request].source.generation, count:events.length});
   }
   return {links, gaps:links.length === launches.length ? [] :
     ['Some launches lack a unique paired receipt and readable direct child, or the child may have received another task.']};
@@ -169,6 +171,23 @@ export function delegationLinks(history, sessions, {includeContent = false} = {}
 export function sameDelegation(link, sessions) {
   return identity(link.parent) === link.parentKey && identity(link.child) === link.childKey &&
     identity(family(link.parent, sessions)?.(link.refs)) === link.childKey;
+}
+
+// sameDelegation checks the current inventory. Here the two reads also
+// have to belong to those owners and retain the original launch pair.
+// The frozen JSONL reader and generation are independent of the live ones.
+export function sameDelegationRead(link, parent, child, evidence) {
+  const {request, result} = link;
+  const launch = parent.events[request], reply = parent.events[result];
+  if (identity(link.parent) !== link.parentKey || identity(link.child) !== link.childKey ||
+      identity(parent.session) !== link.parentKey || identity(child.session) !== link.childKey ||
+      parent.events.length !== link.count || launch?.id !== link.launchID || reply?.id !== link.receiptID ||
+      !launch?.coordination || launch.source.reader_id !== link.reader || launch.source.generation !== link.generation ||
+      reply.return_state !== link.returnState || evidence(request).result !== result) return false;
+  const input = literalObject(launch.content);
+  if (!input || 'resume' in input) return false;
+  const refs = receipt(parent.session.agent, launch, reply);
+  return !!refs && JSON.stringify(refs) === JSON.stringify(link.refs);
 }
 
 function compare(scopes, {command, directory, runner}) {
