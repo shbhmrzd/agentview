@@ -53,7 +53,9 @@ function packageLines(event, codex) {
     else if (/^ok[ \t]+\S+[ \t]+[0-9]+\.[0-9]+s$/.test(line)) lines.ok++;
     else if (/^FAIL[ \t]+\S+[ \t]+[0-9]+\.[0-9]+s$/.test(line)) lines.failed++;
   }
-  return lines;
+  // A bare FAIL, setup/build failure or test-level failure can coexist
+  // with successful package lines. Keep this separate from package counts.
+  return {lines, failureMarker:/^(?:FAIL(?:\s|$)|--- FAIL:)/m.test(text)};
 }
 
 function nativeOutcome(result) {
@@ -103,6 +105,7 @@ export function recordedChecks({session, events, partial}, {includeContent = fal
       (edit && e.native_type === 'response_item:custom_tool_call') : e.native_type === 'assistant';
     if (!native || e.captured !== true || e.clipped || e.partial_record ||
         typeof e.content !== 'string' || !e.content || (shell && e.content.length > 4096)) {
+      if (shell) report.lastUnreadableShell = request;
       report.skipped++;
       return;
     }
@@ -120,8 +123,9 @@ export function recordedChecks({session, events, partial}, {includeContent = fal
     if (edit) { edits.push(item); return; }
     const attempt = (counts.get(key(command)) || 0) + 1;
     counts.set(key(command),attempt);
-    checks.push({...item, ...command, attempt,
-      lines:result == null ? null : packageLines(r,codex)});
+    const summary = result == null ? null : packageLines(r,codex);
+    checks.push({...item, ...command, attempt, lines:summary?.lines ?? null,
+      failureMarker:summary?.failureMarker ?? false});
   });
 
   if (typeof session.session_id !== 'string' || !session.session_id.trim() || session.status !== 'watching')
