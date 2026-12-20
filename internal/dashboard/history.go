@@ -118,6 +118,10 @@ func (q historyQuery) matches(e observe.Event) bool {
 	}
 	switch q.Kind {
 	case "", "all":
+	case "recorded-failures":
+		if !recordedFailure(e) {
+			return false
+		}
 	case "failures":
 		if !e.Failed() {
 			return false
@@ -245,7 +249,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		}
 	}
 	switch query.Kind {
-	case "", "all", "message.", "tool.", "turn.", "context.", "coordination", "failures", "tool.requested", "tool.result", "prompts", "outline":
+	case "", "all", "message.", "tool.", "turn.", "context.", "coordination", "failures", "recorded-failures", "tool.requested", "tool.result", "prompts", "outline":
 	default:
 		writeAPIError(w, 400, "invalid_filter", "Unknown history filter.", "refresh")
 		return
