@@ -50,6 +50,18 @@ test('concurrent reads keep verified out-of-order results and a shared following
   assert.deepEqual(groups[0].occurrences.map(o => [o.result, o.reply, o.retryCandidate]), [[3,4,false], [2,4,false]]);
 });
 
+test('lowercase bash is a command only for saved response tool calls', () => {
+  const events = history([request('a', 'bash'), request('b', 'bash')]);
+  const saved = events.map((e, item_index) => ({
+    ...e, source:{kind:'snapshot', path:'/synthetic', generation:1, revision:'one', item_index},
+  }));
+  const calls = rows => rows.map(e => ({...e, native_type:'response:tool-call'}));
+  const kind = rows => analyzeRepeatedWork(rows, {includeContent:true}).groups[0].kind;
+  assert.equal(kind(calls(saved)), 'command');
+  assert.equal(kind(saved), 'tool');
+  assert.equal(kind(calls(events)), 'tool');
+});
+
 test('changed arguments, formatting, duplicate JSON keys and tool names stay distinct', () => {
   const {groups} = analyze([
     request('a', 'Bash', '{"command":"test"}'), request('b', 'Bash', '{"command":"make","command":"test"}'),
