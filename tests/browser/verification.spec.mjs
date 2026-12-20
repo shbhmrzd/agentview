@@ -1,13 +1,10 @@
-import {test as base, expect} from '@playwright/test';
-import {spawn} from 'node:child_process';
-import {once} from 'node:events';
-import {appendFile, mkdir, writeFile} from 'node:fs/promises';
-import {dirname, join, resolve} from 'node:path';
+import {appendFile, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {expect, lines, test} from './verification-server.mjs';
 
 const session = (id, parent_thread_id) => ({type:'session_meta', payload:{id, parent_thread_id, cwd:'/demo/build'}});
 const item = payload => ({type:'response_item', payload});
 const message = (content, role = 'assistant') => item({type:'message', role, content});
-const lines = rows => rows.map(row => JSON.stringify(row) + '\n').join('');
 const check = (call_id, exit_code, output) => [
   item({type:'function_call', call_id, name:'exec_command', arguments:JSON.stringify({cmd:'go test ./...', workdir:'/demo/build'})}),
   item({type:'function_call_output', call_id, output:JSON.stringify({exit_code, output})}),
@@ -17,37 +14,6 @@ const patch = [
     input:'*** Begin Patch\n*** Update File: retry.go\n@@\n-old\n+new\n*** End Patch\n'}),
   item({type:'custom_tool_call_output', call_id:'patch', output:JSON.stringify({metadata:{exit_code:0}, output:'Updated retry.go'})}),
 ];
-
-const test = base.extend({
-  dashboard:async ({page}, use, info) => {
-    const dir = info.outputPath('sessions');
-    await mkdir(dir, {recursive:true});
-    let server;
-    try {
-      await use(async (files, content = true, agent = 'codex') => {
-        for (const [name, rows] of Object.entries(files)) {
-          await mkdir(dirname(join(dir,name)), {recursive:true});
-          await writeFile(join(dir, name), lines(rows));
-        }
-        const args = ['serve','--agent',agent,'--dir',dir,'--listen','127.0.0.1:0','--poll','100ms'];
-        if (content) args.push('--include-content');
-        server = spawn(resolve('bin/agentview'), args, {stdio:['ignore','pipe','pipe']});
-        server.stderr.resume();
-        const [banner] = await once(server.stdout, 'data');
-        await page.goto(String(banner).match(/http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]+/)[0]);
-        await page.locator('#tour-skip').click();
-        await page.locator('#window').selectOption('all');
-        return dir;
-      });
-    } finally {
-      if (server?.pid && server.exitCode === null && server.signalCode === null) {
-        const exited = once(server, 'exit');
-        server.kill('SIGTERM');
-        await exited;
-      }
-    }
-  },
-});
 
 test('Needs attention follows a child retry across pages and shows the subsequent edit', async ({dashboard, page}) => {
   await dashboard({

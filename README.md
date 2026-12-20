@@ -92,6 +92,24 @@ For example, a child may pass `pytest -k cart` while the parent’s broader `pyt
 
 Linking requires a uniquely paired direct launch, a readable child and consistent session identities. Missing returns, resumed tasks, ambiguous IDs or incomplete histories can prevent linking. Open the individual child from the agent tree to inspect it separately. **Reload evidence** refreshes the parent and rebuilds the list. Each selected source has its own read boundary.
 
+### Did the test run before or after the change?
+
+In **Verification**, choose **Workspace revisions**. To include a child, select it under **Delegated checks** first. **Compare with** lists the parent’s recorded changes first, newest first, then the child’s. Select an edit or a Git observation. Expand a test attempt to inspect the command, scope, native result, and source records. **Replay coordination** opens the delegation timeline for a linked child.
+
+If a child passes `go test ./...` and the parent then edits a file, look for **Before edit**. A narrower `go test -run Cart ./cart` stays separate. A fresh matching rerun in the same agent and recorded directory can account for an earlier pass. Its prior attempts stay visible. Timing across agents requires a launch or return that establishes the order. A Codex spawn receipt or an asynchronous Claude launch alone cannot establish that the child finished. Without a proven order, expect **Order unknown**.
+
+For a Git comparison, the transcript must already contain three consecutive, separately completed tool calls in one directory. For example, ask the agent to run each line as a separate request.
+
+```sh
+git --no-optional-locks status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=none
+go test ./...
+git --no-optional-locks status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=none
+```
+
+**Matching Git observations** means that the same agent recorded the selected clean commit on both sides of that check. Dirty reports, different commits, changes during the check, and missing or overlapping evidence stay separate. With only an edit, the comparison establishes recorded order. With neither, individual attempts remain available. Incomplete histories can prevent comparison.
+
+AgentView never inspects the live working copy or runs these commands. Recorded directories are hints. Even two clean reports cannot establish identical files across agents or exclude ignored files, concurrent edits, or changes between observations. These results describe recorded tests only.
+
 ## Open the dashboard
 
 To build from source on macOS or Linux, install Git, Make and Go 1.25+. The module selects Go 1.26.10 automatically.
