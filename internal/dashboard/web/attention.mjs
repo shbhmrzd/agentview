@@ -23,7 +23,7 @@ function sourceStatus(source) {
 
 // Keep the workspace selection intact until a reviewer explicitly opens a source.
 // The queue reads inventory summaries only, even in content mode.
-export function createAttention({element, agentName, onView}) {
+export function createAttention({element, agentName, onView, supportsVerification, onVerify}) {
   const dialog = $('attention-dialog'), list = $('attention-list');
   const trigger = $('attention-open'), more = $('attention-more');
   const reviews = createReviews();
@@ -51,7 +51,7 @@ export function createAttention({element, agentName, onView}) {
     if (key === signature) return;
     signature = key;
     const focused = document.activeElement.dataset.attentionId;
-    const focusedReview = document.activeElement.classList.contains('attention-mark');
+    const focusedAction = document.activeElement.className;
     const scroll = list.scrollTop;
     let restore;
     list.replaceChildren();
@@ -101,8 +101,18 @@ export function createAttention({element, agentName, onView}) {
           else reviews.mark(source);
           refresh();
         };
-        if (focused === source.id) restore = focusedReview ? mark : view;
-        actions.append(view, mark);
+        actions.append(view);
+        if (supportsVerification(source)) {
+          const verify = element('button', 'attention-verify', 'Verification');
+          verify.dataset.attentionId = source.id;
+          verify.setAttribute('aria-haspopup','dialog');
+          verify.setAttribute('aria-label', 'Verification for ' + label + ' · Source ' + shortID(source.id));
+          verify.disabled = source.status !== 'watching';
+          verify.onclick = () => onVerify(source.id);
+          actions.append(verify);
+        }
+        actions.append(mark);
+        if (focused === source.id) restore = [...actions.children].find(button => button.className === focusedAction);
         row.append(description, actions);
         group.append(row);
       }
