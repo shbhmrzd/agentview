@@ -1,0 +1,12 @@
+Checks after last edit: claude source "testdata/verify/claude_edit_tool_use_result.jsonl"
+One source only; parent and child agent sources are not combined.
+Anchor: last recorded assistant message, bytes 2236-2471
+Last supported edit: Edit "/demo/project/pkg/a/x.go" (tool reported success, claude_tool_use_result), request bytes 855-1147, result bytes 1147-1628
+No recognized check with an established outcome after the last edit.
+Checks by scope:
+  passing check predates later edit: "go test ./..." in "/demo/project"
+    * "go test ./..."; pass (claude_is_error); request bytes 181-422, result bytes 422-855; predates last edit
+Supported edits: 2 recorded (1 failed and not counted, 0 possible with unknown outcome)
+  Write "/demo/project/pkg/a/y.go" (failed, not counted, claude_is_error), request bytes 1628-1907, result bytes 1907-2236
+Evidence gaps: none of the supported gap types were recorded.
+Limits: Unsupported edits and commands are not visible. One source only: parent and child agent sources are not combined in this version. Recognized checks are go test, go build and go vet; other runners are not recognized. Check outcomes are recorded tool evidence; AgentView does not judge whether the task is complete. Edit relevance is not inferred: path annotations lower a row's rank but never hide or resolve it. Claude outcomes use the recorded is_error flag, which is weaker than a process exit code. Codex exec scripts are read by a conservative scanner; values a script printed are weaker evidence than a native result.

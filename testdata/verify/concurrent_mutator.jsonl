@@ -1,0 +1,9 @@
+{"timestamp":"2026-12-01T10:00:00Z","type":"session_meta","payload":{"id":"verify-demo","cwd":"/demo/project"}}
+{"timestamp":"2026-12-01T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Synthetic task: change pkg/a."}]}}
+{"timestamp":"2026-12-01T10:00:02Z","type":"response_item","payload":{"type":"function_call","call_id":"p1","name":"apply_patch","arguments":"{\"input\": \"*** Begin Patch\\n*** Update File: pkg/a/y.go\\n@@\\n-old\\n+new\\n*** End Patch\\n\"}"}}
+{"timestamp":"2026-12-01T10:00:03Z","type":"response_item","payload":{"type":"function_call_output","call_id":"p1","output":"{\"exit_code\": 0, \"output\": \"Success. Updated the following files:\\nM pkg/a/y.go\\n\"}"}}
+{"timestamp":"2026-12-01T10:00:04Z","type":"response_item","payload":{"type":"function_call","call_id":"s1","name":"exec_command","arguments":"{\"cmd\": \"gofmt -w pkg/a/y.go\", \"workdir\": \"/demo/project\"}"}}
+{"timestamp":"2026-12-01T10:00:05Z","type":"response_item","payload":{"type":"function_call","call_id":"t1","name":"exec_command","arguments":"{\"cmd\": \"go test ./...\", \"workdir\": \"/demo/project\"}"}}
+{"timestamp":"2026-12-01T10:00:06Z","type":"response_item","payload":{"type":"function_call_output","call_id":"t1","output":"{\"exit_code\": 0, \"output\": \"ok  \\texample/project/pkg/a\\t0.012s\\nok  \\texample/project/pkg/b\\t0.020s\\n\"}"}}
+{"timestamp":"2026-12-01T10:00:07Z","type":"response_item","payload":{"type":"function_call_output","call_id":"s1","output":"{\"exit_code\": 0, \"output\": \"\"}"}}
+{"timestamp":"2026-12-01T10:00:08Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Synthetic reply: the change is ready for review."}]}}

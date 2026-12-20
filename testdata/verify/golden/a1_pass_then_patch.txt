@@ -1,0 +1,11 @@
+Checks after last edit: codex source "testdata/verify/a1_pass_then_patch.jsonl"
+One source only; parent and child agent sources are not combined.
+Anchor: last recorded assistant message, bytes 1186-1387
+Last supported edit: apply_patch "/demo/project/pkg/a/x.go" (tool reported success, recorded_process_exit), request bytes 740-962, result bytes 962-1186
+No recognized check with an established outcome after the last edit.
+Checks by scope:
+  passing check predates later edit: "go test ./..." in "/demo/project"
+    * "go test ./..."; pass, exit 0 (recorded_process_exit); request bytes 288-495, result bytes 495-740; predates last edit
+Supported edits: 1 recorded (0 failed and not counted, 0 possible with unknown outcome)
+Evidence gaps: none of the supported gap types were recorded.
+Limits: Unsupported edits and commands are not visible. One source only: parent and child agent sources are not combined in this version. Recognized checks are go test, go build and go vet; other runners are not recognized. Check outcomes are recorded tool evidence; AgentView does not judge whether the task is complete. Edit relevance is not inferred: path annotations lower a row's rank but never hide or resolve it. Claude outcomes use the recorded is_error flag, which is weaker than a process exit code. Codex exec scripts are read by a conservative scanner; values a script printed are weaker evidence than a native result.

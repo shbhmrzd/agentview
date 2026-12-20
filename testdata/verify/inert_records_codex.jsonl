@@ -1,0 +1,13 @@
+{"timestamp":"2026-12-01T10:00:00Z","type":"session_meta","payload":{"id":"verify-demo","cwd":"/demo/project"}}
+{"timestamp":"2026-12-01T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Synthetic task: change pkg/a."}]}}
+{"timestamp":"2026-12-01T10:00:02Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"verify-demo","thread_settings":{"model":"synthetic-model","cwd":"/demo/project","approval_policy":"never"}}}
+{"timestamp":"2026-12-01T10:00:03Z","type":"world_state","payload":{"full":true,"state":{"model":"synthetic-model"}}}
+{"timestamp":"2026-12-01T10:00:04Z","type":"response_item","payload":{"type":"additional_tools","id":"a1","role":"developer","tools":[{"type":"namespace","name":"synthetic","description":"Synthetic tools","tools":[]}]}}
+{"timestamp":"2026-12-01T10:00:05Z","type":"response_item","payload":{"type":"web_search_call","status":"completed","action":{"type":"search","query":"synthetic query"}}}
+{"timestamp":"2026-12-01T10:00:06Z","type":"response_item","payload":{"type":"configuration_update","reasoning":{"effort":"medium"}}}
+{"timestamp":"2026-12-01T10:00:07Z","type":"event_msg","payload":{"type":"raw_response_completed","response_id":"r1","guardian":{"parent_turn_id":"t","model":"m","incomplete_error":null},"token_usage":{"input_tokens":1,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":1,"reasoning_output_tokens":0,"total_tokens":2},"usage_metadata":{}}}
+{"timestamp":"2026-12-01T10:00:08Z","type":"event_msg","payload":{"type":"thread_goal_updated","threadId":"verify-demo","goal":{"threadId":"verify-demo","objective":"Synthetic goal","status":"active"}}}
+{"timestamp":"2026-12-01T10:00:09Z","type":"event_msg","payload":{"type":"synthetic_unknown_event"}}
+{"timestamp":"2026-12-01T10:00:10Z","type":"response_item","payload":{"type":"function_call","call_id":"t1","name":"exec_command","arguments":"{\"cmd\": \"go test ./...\", \"workdir\": \"/demo/project\"}"}}
+{"timestamp":"2026-12-01T10:00:11Z","type":"response_item","payload":{"type":"function_call_output","call_id":"t1","output":"{\"exit_code\": 0, \"output\": \"ok  \\texample/project/pkg/a\\t0.012s\\nok  \\texample/project/pkg/b\\t0.020s\\n\"}"}}
+{"timestamp":"2026-12-01T10:00:12Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Synthetic reply: the change is ready for review."}]}}
