@@ -82,6 +82,16 @@ Commands and directory arguments must match exactly for retries. Compound shell 
 
 Findings use source order within one frozen history read. Expand an event for its payload and **Record provenance**. **Reload evidence** includes later activity. Reads stop at 25 pages or a 16 MiB event budget. Incomplete history limits conclusions. The review queue stays independent of these findings.
 
+### Review tests delegated to a child
+
+1. Open **Verification** on the parent. Under **Delegated checks**, select the child whose work you want to inspect. AgentView reads only the child you choose. The list covers that child’s recorded history. Its original assignment provides context and does not establish which task caused each check.
+2. Expand **Parent request and launch result** to see the assignment, receipt and any linked later parent edit. A launch receipt alone cannot tell you when the child finished.
+3. Select a test attempt to inspect its command, directory argument, result, nearby child edits and source records. Compare it with the parent’s recorded scope. Choose **This agent** to return to your original finding.
+
+For example, a child may pass `pytest -k cart` while the parent’s broader `pytest` run fails. Both results remain visible in their own histories. Even identical commands and paths cannot prove that agents tested the same working copy or revision. Child checks never change the parent’s completion assessment.
+
+Linking requires a uniquely paired direct launch, a readable child and consistent session identities. Missing returns, resumed tasks, ambiguous IDs or incomplete histories can prevent linking. Open the individual child from the agent tree to inspect it separately. **Reload evidence** refreshes the parent and rebuilds the list. Each selected source has its own read boundary.
+
 ## Open the dashboard
 
 To build from source on macOS or Linux, install Git, Make and Go 1.25+. The module selects Go 1.26.10 automatically.

@@ -2,7 +2,7 @@ import {test as base, expect} from '@playwright/test';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {appendFile, mkdir, writeFile} from 'node:fs/promises';
-import {join, resolve} from 'node:path';
+import {dirname, join, resolve} from 'node:path';
 
 const session = (id, parent_thread_id) => ({type:'session_meta', payload:{id, parent_thread_id, cwd:'/demo/build'}});
 const item = payload => ({type:'response_item', payload});
@@ -25,7 +25,10 @@ const test = base.extend({
     let server;
     try {
       await use(async (files, content = true, agent = 'codex') => {
-        for (const [name, rows] of Object.entries(files)) await writeFile(join(dir, name), lines(rows));
+        for (const [name, rows] of Object.entries(files)) {
+          await mkdir(dirname(join(dir,name)), {recursive:true});
+          await writeFile(join(dir, name), lines(rows));
+        }
         const args = ['serve','--agent',agent,'--dir',dir,'--listen','127.0.0.1:0','--poll','100ms'];
         if (content) args.push('--include-content');
         server = spawn(resolve('bin/agentview'), args, {stdio:['ignore','pipe','pipe']});
@@ -235,4 +238,138 @@ test('Maven and Gradle reports keep build success, test evidence and cached reru
     await expect(evidence).toContainText(summary);
     await expect(evidence).not.toContainText('mvn verify');
   }
+});
+
+const launch = [
+  item({type:'function_call',call_id:'launch',name:'collaboration.spawn_agent',arguments:'{"message":"Run the cart tests"}'}),
+  item({type:'function_call_output',call_id:'launch',output:'{"agent_id":"child","task_name":"/root/cart"}'}),
+];
+const codexFamily = () => ({
+  'rollout-parent.jsonl':[session('parent'),message('Test checkout.','user'),...launch,
+    ...shellCheck('test','pytest -q','1 failed in 0.04s',1),...patch,message('Done.')],
+  'rollout-child.jsonl':[{type:'session_meta',payload:{id:'child',parent_thread_id:'parent',agent_path:'/root/cart',cwd:'/demo/other'}},
+    shellCheck('test','pytest -q','')[0],
+    item({type:'function_call_output',call_id:'test',output:'Wall time: 1 second\nProcess exited with code 0\nFinal output:\n2 passed in 0.12s'}),...patch],
+});
+
+test('delegated verification reads only the selected child and preserves the parent finding', async ({dashboard,page}) => {
+  await dashboard(codexFamily());
+  await expect(page.locator('#timeline')).toContainText('Done.');
+  const reads = [];
+  page.on('request',r => {
+    const url = new URL(r.url());
+    if (url.pathname === '/api/history') reads.push(url.searchParams.get('id'));
+  });
+  await page.locator('#verification-open').click();
+  const picker = page.getByLabel('Verification source');
+  const evidence = page.locator('#verification-evidence');
+  await expect(picker).toContainText('/root/cart');
+  await expect(evidence).toContainText('Claim with incomplete tool evidence');
+  await page.getByLabel('Filter verification findings').selectOption('retry');
+  await expect(evidence).toContainText('No matching retry recorded');
+  expect(reads).toHaveLength(1);
+  await picker.selectOption({index:1});
+  await expect(evidence).toContainText('pytest check passed');
+  await expect(evidence).toContainText('2 passed in 0.12s');
+  await expect(evidence).toContainText('Later edit in child');
+  await expect(evidence).toContainText('shared workspace revision');
+  await expect(evidence).not.toContainText('1 failed');
+  await expect(page.locator('.verification-receipt')).toContainText('Run the cart tests');
+  await expect(page.locator('.verification-receipt')).toContainText('Later parent edit');
+  await expect(page.locator('#verification-body')).toContainText('edit after launch');
+  expect(reads).toHaveLength(2);
+  expect(reads[0]).not.toBe(reads[1]);
+  await picker.selectOption('parent');
+  await expect(page.getByLabel('Filter verification findings')).toHaveValue('retry');
+  await expect(evidence).toContainText('1 failed in 0.04s');
+  await expect(evidence).not.toContainText('2 passed');
+  expect(reads).toHaveLength(2);
+});
+
+test('Claude child shares the session ID but retains separate result and request provenance', async ({dashboard,page}) => {
+  const row = (type,content,extra={}) => ({type,sessionId:'main',message:{content},...extra});
+  const use = (id,name,input) => ({type:'tool_use',id,name,input});
+  const result = (id,content) => ({type:'tool_result',tool_use_id:id,content,is_error:false});
+  const text = text => ({type:'text',text});
+  const agent = {agentId:'review'};
+  await dashboard({
+    'main.jsonl':[
+      row('assistant',[use('launch','Agent',{prompt:'Run the Maven tests'})]),
+      row('user',[result('launch',[text('review result'),text('agentId: review')])],
+        {toolUseResult:{...agent,status:'completed',content:[text('review result')],totalTokens:100,totalToolUseCount:1,totalDurationMs:13}}),
+      row('assistant',[use('fix','Edit',{file_path:'cart.java',old_string:'old',new_string:'new'})]),
+      row('user',[result('fix','Changed cart.java')]),
+      row('assistant',[text('Parent reply')])],
+    'main/subagents/agent-review.jsonl':[
+      row('user',[text('Run the Maven tests')],agent),
+      row('assistant',[use('build','Bash',{command:'mvn test'})],agent),
+      row('user',[result('build','[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0')],agent)]
+  },true,'claude');
+  await expect(page.locator('#timeline')).toContainText('Parent reply');
+  await page.setViewportSize({width:390,height:810});
+  await page.locator('#verification-open').click();
+  const picker = page.getByLabel('Verification source');
+  await expect(picker).toContainText('review');
+  await picker.selectOption({index:1});
+  const dialog = page.locator('#verification-dialog');
+  await expect(dialog.locator('#verification-evidence')).toContainText('Maven check passed');
+  await expect(dialog.locator('#verification-evidence')).toContainText('agent-review.jsonl');
+  await expect(dialog.locator('.verification-receipt')).toContainText('Run the Maven tests');
+  await expect(dialog).toContainText('edit after the child returned');
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth+1)).toBeTruthy();
+});
+
+test('a late child history response cannot replace a restored parent view', async ({dashboard,page}) => {
+  await dashboard(codexFamily());
+  await page.locator('#verification-open').click();
+  const picker = page.getByLabel('Verification source');
+  await expect(picker).toBeVisible();
+  let release;
+  const gate = new Promise(resolve => {release=resolve;});
+  let reached;
+  const reading = new Promise(resolve => {reached=resolve;});
+  await page.route('**/api/history?*', async route => {
+    const response = await route.fetch();
+    reached();
+    await gate;
+    await route.fulfill({response}).catch(() => {});
+  },{times:1});
+  await picker.selectOption({index:1});
+  await reading;
+  await picker.selectOption('parent');
+  release();
+  await expect(page.locator('#verification-evidence')).toContainText('Claim with incomplete tool evidence');
+  await expect(page.locator('#verification-body')).not.toContainText('2 passed in 0.12s');
+});
+
+test('a duplicate source clears displayed child checks and prevents reopening the old link', async ({dashboard,page}) => {
+  const files = codexFamily();
+  const dir = await dashboard(files);
+  await page.locator('#verification-open').click();
+  const picker = page.getByLabel('Verification source');
+  await picker.selectOption({index:1});
+  await expect(page.locator('#verification-body')).toContainText('2 passed in 0.12s');
+  await writeFile(join(dir,'rollout-copy.jsonl'),lines(files['rollout-child.jsonl']));
+  await expect(page.locator('#verification-status')).toContainText('delegation changed');
+  await expect(page.locator('#verification-body')).not.toContainText('2 passed in 0.12s');
+  await page.locator('#verification-refresh').click();
+  await expect(page.locator('#verification-body')).toContainText('unique paired receipt');
+  await expect(picker).toHaveCount(0);
+});
+
+test('new parent activity blocks a child read against the old launch snapshot', async ({dashboard,page}) => {
+  const dir = await dashboard(codexFamily());
+  await page.locator('#verification-open').click();
+  const picker = page.getByLabel('Verification source');
+  await expect(picker).toBeVisible();
+  await appendFile(join(dir,'rollout-parent.jsonl'),lines([
+    item({type:'function_call',call_id:'resume',name:'collaboration.followup_task',
+      arguments:'{"target":"/root/cart","message":"Work on a new task"}'})]));
+  await expect(page.locator('#verification-new')).toBeVisible();
+  const reads = [];
+  page.on('request', r => { if (new URL(r.url()).pathname === '/api/history') reads.push(r.url()); });
+  await picker.selectOption({index:1});
+  await expect(page.locator('#verification-status')).toContainText('Parent activity changed');
+  await expect(page.locator('#verification-body')).not.toContainText('2 passed');
+  expect(reads).toHaveLength(0);
 });
