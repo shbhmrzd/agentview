@@ -77,7 +77,7 @@ function evidence(events, calls, request) {
   return item;
 }
 
-export function analyzeRepeatedWork(events, {includeContent = false, partial = false} = {}) {
+export function analyzeRepeatedWork(events, {includeContent = false, partial = false, includeSingles = false} = {}) {
   const report = {groups:[], compactions:[], unavailable:0, warnings:[], analyzed:0};
   const {warnings} = report;
   if (events.length > maxEvents || (events.length && !oneRead(events))) {
@@ -117,7 +117,7 @@ export function analyzeRepeatedWork(events, {includeContent = false, partial = f
     }
     occurrences.push(item);
   });
-  report.groups = [...groups.values()].filter(group => group.occurrences.length > 1);
+  report.groups = [...groups.values()].filter(group => includeSingles || group.occurrences.length > 1);
   if (partialMarker) warnings.push('Some compaction markers come from partial record headers.');
   if (includeContent && report.unavailable) warnings.push('Some requests lack complete tool names or arguments, or exceed matching limits.');
   return report;
