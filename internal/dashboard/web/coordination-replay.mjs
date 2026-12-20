@@ -56,13 +56,28 @@ export function replayHeading(e) {
 export function replayPrefix(parent, sessions, events, cursor) {
   const limit = Math.min(events.length,maxSteps);
   if (!Number.isInteger(cursor) || cursor < 0 || cursor > limit) throw Error('Invalid replay position.');
-  const prefix = events.slice(0,cursor);
+  return {...replayRows(parent,sessions,events.slice(0,cursor)),limit,omitted:events.length-limit};
+}
+
+// Single-source and multi-agent replay share this pairing policy. Callers
+// supply only the revealed part of one bounded, frozen history.
+export function replayRows(parent, sessions, prefix) {
   const pairs = requestEvidence(prefix);
   const rows = prefix.map((event,index) => ({index,title:replayHeading(event),event,links:[],note:''}));
   const join = (from,to,left,right) => {
     rows[from].links.push({label:left,index:to});
     rows[to].links.push({label:right,index:from});
   };
+  // Index the next eligible action once so selection remains linear even
+  // in a long tool-heavy lane.
+  const following = [];
+  let nextAction;
+  for (let i = rows.length-1; i >= 0; i--) {
+    following[i] = nextAction;
+    const e = rows[i].event;
+    if (!e.inherited && (['tool.requested','message.assistant','message.user'].includes(e.kind) ||
+        e.kind.startsWith('turn.'))) nextAction = rows[i];
+  }
   let attempts = 0, matched = 0;
   for (const row of rows) {
     const {event:e,index} = row;
@@ -93,9 +108,7 @@ export function replayPrefix(parent, sessions, events, cursor) {
     if (pair.reply !== null && !rows[pair.reply].event.inherited) {
       join(pair.result,pair.reply,'Following reply','Earlier result');
     }
-    const next = rows.find(r => r.index > pair.result && !r.event.inherited &&
-      (r.event.kind === 'tool.requested' || r.event.kind === 'message.assistant' ||
-       r.event.kind === 'message.user' || r.event.kind.startsWith('turn.')));
+    const next = following[pair.result];
     if (next && next.index !== pair.reply &&
         ['tool.requested','message.assistant'].includes(next.event.kind) &&
         !(e.turn_id && next.event.turn_id && e.turn_id !== next.event.turn_id)) {
@@ -107,5 +120,5 @@ export function replayPrefix(parent, sessions, events, cursor) {
       row.note = 'No unique request in the revealed records.';
     }
   }
-  return {rows,attempts,matched,limit,omitted:events.length-limit};
+  return {rows,attempts,matched};
 }

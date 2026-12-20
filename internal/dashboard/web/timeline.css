@@ -55,3 +55,6 @@
   .tl-agent { padding:6px; font-size:12px; }
   #av-replay .tl-controls button { font-size:12px; padding:7px; }
 }
+.tl-links { margin:12px 0; }
+#av-replay .tl-links .tl-cross { background:var(--accent-surface); color:var(--accent); border-color:var(--accent-border); }
+#av-replay .tl-links .tl-cross:hover { border-color:var(--accent); }

@@ -1,3 +1,4 @@
+import {timelineDetails} from './timeline-details.mjs';
 import {replayHeading} from './coordination-replay.mjs';
 import {timelineFrame} from './timeline-frame.mjs';
 import {timelineOrder} from './timeline-order.mjs';
@@ -37,12 +38,32 @@ function caption(event) {
     replayHeading(event);
 }
 
-function inspect(pane, step, frame, lanes, provenance) {
+function inspect(pane, step, frame, lanes, provenance, jump) {
   const {lane,index} = step;
   const {events,session} = lanes[lane].history;
   const event = events[index];
-  pane.replaceChildren(el('p',laneName(session,lane) + ' · Event ' + (index+1) + ' · ' + session.session_id,'tl-meta'),
-    el('h3',[replayHeading(event),event.tool].filter(Boolean).join(' · ')));
+  const evidence = timelineDetails(frame,lanes,step);
+  const {outcome,communication,coordination} = event;
+  const meta = [laneName(session,lane),'Event ' + (index+1),session.session_id];
+  if (evidence.attempt) meta.push('Request ' + evidence.attempt);
+  pane.replaceChildren(el('p',meta.join(' · '),'tl-meta'),
+    el('h3',[evidence.title,event.tool].filter(Boolean).join(' · ')));
+  if (communication) pane.append(el('p',(communication.author || 'Unknown sender') + ' → ' +
+    (communication.recipient || 'Unknown recipient')));
+  if (coordination?.target) pane.append(el('p','Requested target · ' + coordination.target));
+  if (outcome) pane.append(el('p',[outcome.status,outcome.exit_code != null ? 'Exit ' + outcome.exit_code : '',
+    outcome.basis].filter(Boolean).join(' · ')));
+  if (evidence.note) pane.append(el('p',evidence.note));
+  const links = el('div',null,'rp-controls tl-links');
+  for (const edge of evidence.links) {
+    const name = laneName(lanes[edge.lane].history.session,edge.lane);
+    const b = action(edge.label + ' · ' + name + ' #' + (edge.index+1),() => jump(edge),'tl-link');
+    b.dataset.lane = edge.lane;
+    b.dataset.index = edge.index;
+    if (edge.lane !== lane) b.classList.add('tl-cross');
+    links.append(b);
+  }
+  if (links.childElementCount) pane.append(links);
   if (event.gap) pane.append(el('p',event.gap,'rp-warning'));
   const text = event.captured ? event.content || '(empty)' : 'Content unavailable';
   pane.append(el('pre',text.slice(0,32768)));
@@ -91,6 +112,8 @@ export function renderTimeline(host, snapshot, {includeContent,provenance,back})
   const axis = el('div',null,'tl-axis');
   axis.append(el('strong','Agent · Level','tl-agent'));
   const tracks = lanes.map(() => el('div',null,'tl-lane'));
+  const locations = lanes.map(() => []);
+  for (const step of steps) locations[step.lane][step.index] = step;
   const eventAt = step => lanes[step.lane].history.events[step.index];
   function select(step,focus = false) {
     if (!frame.visible(step)) return;
@@ -98,7 +121,7 @@ export function renderTimeline(host, snapshot, {includeContent,provenance,back})
     selected?.setAttribute('aria-pressed','false');
     selected = button;
     selected.setAttribute('aria-pressed','true');
-    inspect(detail,step,frame,lanes,provenance);
+    inspect(detail,step,frame,lanes,provenance,edge => select(locations[edge.lane][edge.index],true));
     if (focus) button.focus({preventScroll:true});
     button.scrollIntoView({block:'nearest',inline:'nearest'});
   }
