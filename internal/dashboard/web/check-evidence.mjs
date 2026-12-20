@@ -14,7 +14,7 @@ function object(text) {
   } catch { /* Unsupported envelope. */ }
 }
 
-function testCommand(event, codex) {
+export function shellInput(event, codex) {
   const args = object(event.content);
   const keys = codex ? ['cmd','workdir','yield_time_ms','max_output_tokens'] : ['command','description','timeout'];
   if (!args || Object.keys(args).some(k => !keys.includes(k))) return;
@@ -26,8 +26,15 @@ function testCommand(event, codex) {
   if (typeof command !== 'string' || command.length > 512 || /[^\x20-\x7e]/.test(command)) return;
   if (args.workdir !== undefined && (typeof args.workdir !== 'string' ||
       !/^\/[a-zA-Z0-9._/-]{0,511}$/.test(args.workdir))) return;
+  return {command, directory:args.workdir || null};
+}
+
+function testCommand(event, codex) {
+  const input = shellInput(event,codex);
+  if (!input) return;
+  const {command} = input;
   const spec = goCommand(command) || pytestCommand(command) || npmCommand(command) || jvmCommand(command);
-  if (spec) return {...spec, command, directory:args.workdir || null};
+  if (spec) return {...spec, ...input};
 }
 
 function goCommand(command) {
@@ -47,7 +54,7 @@ function goCommand(command) {
 
 // The observer establishes the native outcome. Never extract an exit from
 // command output or treat a running process as a completed check.
-function processOutput(text, code) {
+export function processOutput(text, code) {
   if (!Number.isSafeInteger(code)) return;
   const data = object(text);
   if (data) {
@@ -103,7 +110,7 @@ function testSummary(event, codex, command) {
   return {lines, failureMarker:/^(?:FAIL(?:\s|$)|--- FAIL:)/m.test(text)};
 }
 
-function nativeOutcome(result) {
+export function nativeOutcome(result) {
   const {status,basis,exit_code:code} = result?.outcome || {};
   if (!result || !['success','failure'].includes(status) || (result.error && status !== 'failure')) return;
   if (basis === 'recorded_process_exit; not overall task outcome' && Number.isSafeInteger(code) &&
