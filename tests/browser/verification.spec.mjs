@@ -172,7 +172,7 @@ test('cancellation and disconnect remove evidence and do not affect underlying f
 
 test('overlapping identical tool calls show exact inputs in source order without suggesting recovery', async ({dashboard,page}) => {
   const pair = (id, code) => [
-    item({type:'function_call', name:'exec_command', call_id:id, arguments:'{"cmd":"npm test"}'}),
+    item({type:'function_call', name:'exec_command', call_id:id, arguments:'{"cmd":"npm run lint"}'}),
     item({type:'function_call_output', call_id:id, output:JSON.stringify({exit_code:code, output:'result ' + id})}),
   ];
   const [a, ar] = pair('a', 1), [b, br] = pair('b', 0);
@@ -183,7 +183,7 @@ test('overlapping identical tool calls show exact inputs in source order without
   await expect(entry).toContainText('Tool retry uncertain');
   await expect(entry).toContainText('Events 1–4');
   await expect(page.locator('.verification-order')).toHaveText(['1','2','3','4']);
-  await expect(page.locator('#verification-evidence')).toContainText('{"cmd":"npm test"}');
+  await expect(page.locator('#verification-evidence')).toContainText('{"cmd":"npm run lint"}');
 });
 
 const shellCheck = (call_id,cmd,output,exit_code=0) => [
@@ -204,4 +204,17 @@ test('pytest shows the matching retry and the final claim with its own recorded 
   await expect(evidence).toContainText(cmd);
   await expect(evidence).toContainText('1 failed in 0.01s');
   await expect(evidence).toContainText('2 passed in 0.02s');
+});
+
+test('npm script success alone stays inconclusive beside a passing Jest run', async ({dashboard,page}) => {
+  await dashboard({'rollout-node.jsonl':[session('node'),
+    ...shellCheck('suite','npm test','Test Suites: 1 passed, 1 total\nTests: 2 passed, 2 total'),
+    ...shellCheck('script','npm run test:e2e','Script completed')]});
+  await page.locator('#verification-open').click();
+  const evidence = page.locator('#verification-evidence');
+  await expect(evidence).toContainText('Check inconclusive');
+  await expect(evidence).toContainText('npm run test:e2e');
+  await page.locator('.verification-item').filter({hasText:'npm check passed'}).click();
+  await expect(evidence).toContainText('Tests: 2 passed, 2 total');
+  await expect(evidence).not.toContainText('Script completed');
 });
