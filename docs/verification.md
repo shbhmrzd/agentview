@@ -9,9 +9,9 @@ agentview verify --agent codex --session SESSION_ID --include-content --json
 ```
 
 - The first command searches the dashboard's Claude Code and Codex roots. Set `CLAUDE_CONFIG_DIR` or `CODEX_HOME` to change the defaults. For one provider use `--agent claude --dir /path/to/projects` or `--agent codex --dir /path/to/sessions`. Only an exact initial working directory match is considered. A checkout in another worktree is a different directory.
-- Without content consent, `--json` prints a `verification_candidates` list with provider, parent session ID and a count of skipped sources. IDs are local metadata. Keep them private.
+- Without content consent, `--json` prints a `verification_candidates` list with provider, parent session ID, file modification time in UTC and a count of skipped sources. File changes do not establish process liveness. IDs are local metadata. Keep them private.
 - With `--include-content`, the command reads a unique matching parent and direct child candidates. Multiple matches require an exact session ID or an explicit file. Duplicate identities across workspaces require explicit files. Nested workers are not followed recursively. A recorded parent ID or Claude's subagent directory helps locate files. Only a matching launch and receipt can link a worker in the report.
-- Discovery reads at most 256 KiB of metadata-bearing records per file and 64 MiB across roots. It counts skipped files across the entire inventory, including forks and sources without usable identity or working directory. Use explicit paths for a different directory, a missing candidate, or a selected subset of a large family. No transcript paths are taken from another transcript.
+- Discovery reads at most 256 KiB of metadata-bearing records per file and 64 MiB across roots. Inventory totals cover the entire provider roots. JSON separates excluded forks and other helpers (`excluded_forks` and `excluded_helpers`) from files without a usable identity or directory (`skipped` in a listing or `skipped_sources` in a summary). Use explicit paths for a different directory, a missing candidate, or a selected subset of a large family. No transcript paths are taken from another transcript.
 - The default workspace output is the redacted [summary](#follow-delegated-work). To inspect a check, run the command with an explicit file as shown below. The detailed view can contain private paths and arguments.
 
 A report describes the selected records. It cannot establish that the requested task is complete, that unrelated processes are idle or that the current checkout matches a historical result. No provider, Git, test runner or hosted CI service is invoked.
@@ -235,7 +235,7 @@ The text output is compact and grouped: anchor, last supported edit, per-scope r
 ## Limits
 
 - Unsupported edits and commands are not visible.
-- One source only. Parent and child sources are not combined, so a child's edits or checks are reported as a `delegated_agent` gap, not as evidence.
+- Each detailed report covers one source. A launch adds a `delegated_agent` gap. The group summary shows the child's evidence separately.
 - Only Go checks are recognized. pytest, cargo, npm and make are not interpreted; make, npm test and test-named scripts appear as ambiguous.
 - The shell tokenizer is deliberately conservative. Some harmless commands are reported as unclassified gaps.
 - Codex `exec` scripts are read by a conservative scanner, not executed. Calls in loops, conditionals, callbacks and helpers are not interpreted. Nested results are recorded only as values the script printed, which are weaker evidence than a native result; a result printed while still running, or polled later through `write_stdin` or `wait`, is not linked.

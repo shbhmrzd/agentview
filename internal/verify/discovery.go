@@ -39,9 +39,9 @@ func (c Candidate) ChildOf(p Candidate) bool {
 }
 
 type Inventory struct {
-	Sources []Candidate
-	Skipped int
-	bytes   int64
+	Sources                 []Candidate
+	Skipped, Forks, Helpers int
+	bytes                   int64
 }
 
 // AddRoot performs metadata discovery only. It never retains a raw record,
@@ -88,8 +88,12 @@ func (v *Inventory) AddRoot(ctx context.Context, agent, root string) error {
 					if agent == "codex" && e.Kind != "session.metadata" {
 						continue
 					}
-					if e.ForkedFromID != "" || e.AgentContext.ForkedFromID != "" || e.AgentContext.SubagentKind != "" {
-						v.Skipped++
+					if e.ForkedFromID != "" || e.AgentContext.ForkedFromID != "" {
+						v.Forks++
+						return nil
+					}
+					if e.AgentContext.SubagentKind != "" {
+						v.Helpers++
 						return nil
 					}
 					if !c.Unchanged() {

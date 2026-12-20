@@ -24,8 +24,9 @@ type verifySelection struct {
 }
 
 type verifyChoice struct {
-	Agent   string `json:"agent"`
-	Session string `json:"session_id"`
+	Agent    string `json:"agent"`
+	Session  string `json:"session_id"`
+	Modified string `json:"file_modified_utc"`
 }
 
 func (s verifySelection) discover(ctx context.Context, out, errOut io.Writer) int {
@@ -75,7 +76,7 @@ func (s verifySelection) discover(ctx context.Context, out, errOut io.Writer) in
 	if !s.content {
 		list := make([]verifyChoice, 0, len(choices))
 		for _, c := range choices {
-			list = append(list, verifyChoice{c.Agent, c.ID})
+			list = append(list, verifyChoice{c.Agent, c.ID, c.Modified.UTC().Format("2006-01-02T15:04:05Z")})
 		}
 		if s.asJSON {
 			if err := json.NewEncoder(out).Encode(struct {
@@ -83,15 +84,20 @@ func (s verifySelection) discover(ctx context.Context, out, errOut io.Writer) in
 				Kind     string         `json:"kind"`
 				Sessions []verifyChoice `json:"sessions"`
 				Skipped  int            `json:"skipped"`
-			}{1, "verification_candidates", list, inventory.Skipped}); err != nil {
+				Forks    int            `json:"excluded_forks"`
+				Helpers  int            `json:"excluded_helpers"`
+			}{1, "verification_candidates", list, inventory.Skipped, inventory.Forks, inventory.Helpers}); err != nil {
 				return 1
 			}
 			return 0
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "Current workspace · %d candidate sessions · %d sources skipped across roots\n", len(list), inventory.Skipped)
+		fmt.Fprintf(&b, "Current workspace · %d candidate sessions\n", len(list))
+		if inventory.Forks+inventory.Helpers+inventory.Skipped > 0 {
+			fmt.Fprintf(&b, "Across all roots · %d forks and %d helpers excluded · %d missing usable metadata\n", inventory.Forks, inventory.Helpers, inventory.Skipped)
+		}
 		for _, v := range list {
-			fmt.Fprintf(&b, "  %s %q\n", v.Agent, v.Session)
+			fmt.Fprintf(&b, "  %-6s %q · file changed %s\n", v.Agent, v.Session, v.Modified)
 		}
 		b.WriteString("Run agentview verify --include-content to analyze one match. For multiple sessions add --agent <provider> --session <id>.\n")
 		if len(list) == 0 {
@@ -150,8 +156,10 @@ func (s verifySelection) discover(ctx context.Context, out, errOut io.Writer) in
 	}
 	report := summarizeVerification(files, sources)
 	report.Skipped = inventory.Skipped
+	report.Forks = inventory.Forks
+	report.Helpers = inventory.Helpers
 	if report.Skipped > 0 {
-		report.Limits = append(report.Limits, fmt.Sprintf("%d sources across the scanned roots lacked usable discovery metadata or were excluded. Coverage may be incomplete.", report.Skipped))
+		report.Limits = append(report.Limits, fmt.Sprintf("%d sources across the scanned roots lacked usable discovery metadata. Coverage may be incomplete.", report.Skipped))
 	}
 	if err := writeVerifySummary(out, report, s.asJSON); err != nil {
 		fmt.Fprintln(errOut, "cannot write output")

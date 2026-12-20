@@ -34,7 +34,7 @@ func TestVerifyCandidatesAreWorkspaceScoped(t *testing.T) {
 		Sessions []verifyChoice `json:"sessions"`
 	}
 	raw := runVerifyCase(t, 0, list...)
-	if err := json.Unmarshal([]byte(raw), &choices); err != nil || len(choices.Sessions) != 1 || choices.Sessions[0].Session != "primary" {
+	if err := json.Unmarshal([]byte(raw), &choices); err != nil || len(choices.Sessions) != 1 || choices.Sessions[0].Session != "primary" || choices.Sessions[0].Modified == "" {
 		t.Fatalf("wrong inventory %s", raw)
 	}
 	args := append(list, "--include-content")
@@ -77,4 +77,30 @@ func TestVerifyClaudeDiscoveryAndCoverage(t *testing.T) {
 	runVerifyCase(t, 2, "--dir", root)
 	runVerifyCase(t, 2, "--agent", "claude", "--dir", root, "--file", verifyFixture, "--include-content")
 	runVerifyCase(t, 2, "--agent", "claude", "--dir", root, "--session", "p")
+}
+
+func TestVerifyCoverageDistinguishesExclusions(t *testing.T) {
+	root := t.TempDir()
+	for name, record := range map[string]string{
+		"fork":    `{"type":"session_meta","payload":{"id":"f","cwd":"/p","forked_from_id":"abc"}}`,
+		"helper":  `{"type":"session_meta","payload":{"id":"h","cwd":"/p","source":{"subagent":{"other":"review"}}}}`,
+		"unknown": `{}`,
+	} {
+		if err := os.WriteFile(filepath.Join(root, "rollout-"+name+".jsonl"), []byte(record+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"--agent", "codex", "--dir", root}
+	var results struct {
+		Skipped int `json:"skipped"`
+		Forks   int `json:"excluded_forks"`
+		Helpers int `json:"excluded_helpers"`
+	}
+	raw := runVerifyCase(t, 0, append(args, "--json")...)
+	if err := json.Unmarshal([]byte(raw), &results); err != nil || results.Skipped != 1 || results.Forks != 1 || results.Helpers != 1 {
+		t.Fatal(raw)
+	}
+	if text := runVerifyCase(t, 0, args...); !strings.Contains(text, "1 missing usable metadata") {
+		t.Fatal(text)
+	}
 }

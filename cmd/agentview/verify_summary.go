@@ -15,6 +15,8 @@ import (
 // Only fixed vocabulary and positions leave this view. The detailed one-file
 // report remains available separately for inspecting commands and paths.
 type verifySummary struct {
+	Forks       int                 `json:"excluded_forks,omitempty"`
+	Helpers     int                 `json:"excluded_helpers,omitempty"`
 	Skipped     int                 `json:"skipped_sources,omitempty"`
 	FollowUps   []string            `json:"follow_ups"`
 	Version     int                 `json:"schema_version"`
@@ -141,7 +143,9 @@ func writeVerifySummary(w io.Writer, s verifySummary, asJSON bool) error {
 		if src.LastEdit != nil {
 			line("  Last supported edit at byte %d", *src.LastEdit)
 		}
-		if len(src.Checks) == 0 {
+		if src.Gaps["analysis_limit"] > 0 {
+			line("  Check results withheld because the analysis exceeded its limits")
+		} else if len(src.Checks) == 0 {
 			line("  No recognized checks")
 		}
 		for _, c := range src.Checks {
@@ -158,9 +162,27 @@ func writeVerifySummary(w io.Writer, s verifySummary, asJSON bool) error {
 			if c.LaterUnresolved {
 				detail += " · later attempt unresolved"
 			}
-			line("  %s at byte %d · %s · %s%s", c.Tool, c.Request, words(c.Status), words(c.Outcome), detail)
+			if c.Outcome == verify.OutcomePassCached {
+				detail += " · cached"
+			}
+			label := words(c.Status)
+			switch c.Status {
+			case verify.PassingAfterLastEdit:
+				label = "passed after last edit"
+			case verify.PassingNoEditRecorded:
+				label = "passed, no edit recorded"
+			case verify.FailingLatest:
+				label = "latest check failed"
+			case verify.PassingPredatesEdit:
+				label = "passed before a later edit"
+			case verify.FailingPredatesEditNoRerun:
+				label = "failed before a later edit, no rerun"
+			case verify.OnlyAmbiguous:
+				label = "outcome unclear"
+			}
+			line("  %s · %s%s · byte %d", c.Tool, label, detail, c.Request)
 			if c.Revision != nil {
-				line("    %s · %s", words(c.Revision.Status), c.Revision.Reason)
+				line("    Recorded revision %s · %s", words(c.Revision.Status), c.Revision.Reason)
 			}
 		}
 		if len(src.Gaps) > 0 {
