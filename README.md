@@ -74,6 +74,7 @@ A successful tool return needs supporting test output. Cached results, empty run
 |---|---|---|
 | Go | `go test -run TestCart ./...` | An uncached `ok` package line |
 | pytest | `pytest -q tests/test_cart.py` or `python3 -m pytest -k cart` | A final pytest summary with at least one pass |
+| npm | `npm test` or `npm run test:e2e` | Consistent passing Node TAP or spec, Jest, Vitest or Playwright list reporter counts. A script exit alone is inconclusive. |
 
 Commands and directory arguments must match exactly for retries. Compound shell commands, unsupported flags, clipped output and ambiguous pairings can leave gaps. A recorded result cannot establish overall task correctness.
 
