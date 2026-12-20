@@ -30,7 +30,7 @@ func TestVerifyArguments(t *testing.T) {
 		diagnostic string
 	}{
 		{[]string{"verify", "--agent", "copilot", "--file", verifyFixture, "--include-content"}, 2, "claude or codex"},
-		{[]string{"verify", "--agent", "codex", "--include-content"}, 2, "--file"},
+		{[]string{"verify", "--file", verifyFixture, "--include-content"}, 2, "--file"},
 		{[]string{"verify", "--agent", "codex", "--file", verifyFixture, "--include-content", "--max-record-bytes", "0"}, 2, "max record bytes"},
 		{[]string{"verify", "--agent", "codex", "--file", verifyFixture + ".missing", "--include-content"}, 1, "cannot read source"},
 	} {

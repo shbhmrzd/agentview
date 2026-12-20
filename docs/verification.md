@@ -1,4 +1,22 @@
-# Checks after last edit
+# Verify a coding session
+
+From your project directory, list the session IDs recorded for this exact working directory. The first command uses metadata only. It never selects the newest file on your behalf.
+
+```sh
+agentview verify
+agentview verify --include-content
+agentview verify --agent codex --session SESSION_ID --include-content --json
+```
+
+- The first command searches the dashboard's Claude Code and Codex roots. Set `CLAUDE_CONFIG_DIR` or `CODEX_HOME` to change the defaults. For one provider use `--agent claude --dir /path/to/projects` or `--agent codex --dir /path/to/sessions`. Only an exact initial working directory match is considered. A checkout in another worktree is a different directory.
+- Without content consent, `--json` prints a `verification_candidates` list with provider, parent session ID and a count of skipped sources. IDs are local metadata. Keep them private.
+- With `--include-content`, the command reads a unique matching parent and direct child candidates. Multiple matches require an exact session ID or an explicit file. Duplicate identities across workspaces require explicit files. Nested workers are not followed recursively. A recorded parent ID or Claude's subagent directory helps locate files. Only a matching launch and receipt can link a worker in the report.
+- Discovery reads at most 256 KiB of metadata-bearing records per file and 64 MiB across roots. It counts skipped files across the entire inventory, including forks and sources without usable identity or working directory. Use explicit paths for a different directory, a missing candidate, or a selected subset of a large family. No transcript paths are taken from another transcript.
+- The default workspace output is the redacted [summary](#follow-delegated-work). To inspect a check, run the command with an explicit file as shown below. The detailed view can contain private paths and arguments.
+
+A report describes the selected records. It cannot establish that the requested task is complete, that unrelated processes are idle or that the current checkout matches a historical result. No provider, Git, test runner or hosted CI service is invoked.
+
+## Inspect a single file
 
 `agentview verify` answers one question about one Claude Code or Codex session file:
 

@@ -19,8 +19,10 @@ const verifyNeedsContent = "verify requires --include-content: check commands, t
 func runVerify(ctx context.Context, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("verify", flag.ContinueOnError)
 	flags.SetOutput(errOut)
-	agent := flags.String("agent", "", "claude or codex (required)")
-	path := flags.String("file", "", "explicit regular source file (required)")
+	agent := flags.String("agent", "", "claude or codex (both by default in workspace mode)")
+	path := flags.String("file", "", "explicit source instead of workspace discovery")
+	dir := flags.String("dir", "", "session root for one provider")
+	session := flags.String("session", "", "exact session ID in the selected provider roots")
 	content := flags.Bool("include-content", false, "required: read commands, outputs and edited paths")
 	asJSON := flags.Bool("json", false, "print the versioned JSON report")
 	scope := flags.String("scope", "local", "session identity namespace for this host/account/source environment")
@@ -38,20 +40,23 @@ func runVerify(ctx context.Context, args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "unexpected positional arguments")
 		return 2
 	}
-	if *agent != "claude" && *agent != "codex" {
+	if *agent != "" && *agent != "claude" && *agent != "codex" {
 		fmt.Fprintln(errOut, "verify supports --agent claude or codex")
-		return 2
-	}
-	if *path == "" {
-		fmt.Fprintln(errOut, "verify requires --file")
-		return 2
-	}
-	if !*content {
-		fmt.Fprintln(errOut, verifyNeedsContent)
 		return 2
 	}
 	if *maxRecord < 1 || *maxRecord > observe.MaxRecordBytes {
 		fmt.Fprintf(errOut, "max record bytes must be between 1 and %d\n", observe.MaxRecordBytes)
+		return 2
+	}
+	if *path == "" {
+		return (verifySelection{agent: *agent, id: *session, dir: *dir, related: related, content: *content, asJSON: *asJSON, maxRecord: *maxRecord, scope: *scope}).discover(ctx, out, errOut)
+	}
+	if *agent == "" || *session != "" || *dir != "" {
+		fmt.Fprintln(errOut, "--file requires --agent and cannot be combined with --dir or --session")
+		return 2
+	}
+	if !*content {
+		fmt.Fprintln(errOut, verifyNeedsContent)
 		return 2
 	}
 	if *summary || len(related) > 0 {

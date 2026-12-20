@@ -15,6 +15,7 @@ import (
 // Only fixed vocabulary and positions leave this view. The detailed one-file
 // report remains available separately for inspecting commands and paths.
 type verifySummary struct {
+	Skipped     int                 `json:"skipped_sources,omitempty"`
 	FollowUps   []string            `json:"follow_ups"`
 	Version     int                 `json:"schema_version"`
 	Kind        string              `json:"kind"`
