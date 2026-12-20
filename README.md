@@ -58,6 +58,17 @@ Use **Mark reviewed** to hide a source from **To review**. Choose **Reviewed →
 
 This works in metadata-only mode. Start the dashboard with `--include-content` to inspect recorded payloads and results.
 
+## Check a transcript from the terminal
+
+Did a successful test predate the final edit? Try the [verification command](docs/verification.md) on two synthetic Codex sessions from the repository root.
+
+```sh
+agentview verify --agent codex --file testdata/verify/a1_pass_then_patch.jsonl --include-content
+agentview verify --agent codex --file testdata/verify/a3_narrow_rerun.jsonl --include-content --json
+```
+
+The first report shows a pass followed by an edit. The second separates the narrow rerun from the earlier suite. The command reads local Claude Code or Codex records and recognizes Go checks. It never executes a command from a transcript. Reports can include paths and command arguments. Keep them private.
+
 ## Check what an agent verified
 
 Select a Codex or Claude Code transcript and open **Verification**. This works even when the agent reported zero failures. From **Needs attention**, choose **Verification** beside a specific source to inspect a child directly. Launch with `--include-content` because commands, outputs and messages are needed. Verification analyzes the chosen source on demand and runs no commands.

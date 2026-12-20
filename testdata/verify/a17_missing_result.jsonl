@@ -1,0 +1,5 @@
+{"timestamp":"2026-12-01T10:00:00Z","type":"session_meta","payload":{"id":"verify-demo","cwd":"/demo/project"}}
+{"timestamp":"2026-12-01T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Synthetic task: change pkg/a."}]}}
+{"timestamp":"2026-12-01T10:00:02Z","type":"response_item","payload":{"type":"function_call","call_id":"t1","name":"exec_command","arguments":"{\"cmd\": \"go test ./...\", \"workdir\": \"/demo/project\"}"}}
+{"timestamp":"2026-12-01T10:00:03Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Synthetic reply: the change is ready for review."}]}}
+{"timestamp":"2026-12-01T10:00:59Z","type":"response_item","payload":{"type":"message"
