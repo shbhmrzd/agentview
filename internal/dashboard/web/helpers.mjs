@@ -91,7 +91,17 @@ export function resolveTarget(sessions, current, target) {return resolveReferenc
 
 export function filterEvents(events, kind, query) {
   const needle = query.trim().toLowerCase();
-  return events.filter(e => (kind === 'all' || (kind === 'failures' ? (e.error || e.outcome?.status === 'failure') : kind === 'coordination' ? (!!e.coordination || !!e.communication || e.kind.startsWith("subagent.")) : e.kind.startsWith(kind))) &&
+  function matchesKind(e) {
+    if (kind === 'all') return true;
+    if (kind === 'coordination') return e.coordination || e.communication || e.kind.startsWith('subagent.');
+    if (kind === 'failures' || kind === 'recorded-failures') {
+      if (!e.error && e.outcome?.status !== 'failure') return false;
+      return kind === 'failures' || (!e.inherited && !e.checkpoint_replay &&
+        ['tool.result', 'hook.summary', 'api.error'].includes(e.kind));
+    }
+    return e.kind.startsWith(kind);
+  }
+  return events.filter(e => matchesKind(e) &&
     (!needle || [e.content, e.tool, e.call_id, e.detail, e.coordination?.target, e.communication?.author, e.communication?.recipient].some(v => (v || '').toLowerCase().includes(needle))));
 }
 

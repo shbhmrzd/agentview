@@ -1,0 +1,135 @@
+import {providerIcon, providerName} from './helpers.mjs';
+import {shortID} from './conversations.mjs';
+import {attentionRows} from './attention-model.mjs';
+
+const $ = id => document.getElementById(id);
+const pageSize = 30;
+const dates = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'medium'});
+
+function failureLabel(metrics) {
+  const kind = {'tool.result':'Tool failure', 'hook.summary':'Hook failure', 'api.error':'API error'}[metrics.last_failure_kind] || 'Failure';
+  const at = Date.parse(metrics.last_failure_at);
+  return kind + ' · ' + (Number.isFinite(at) ? dates.format(at) : 'Time unknown');
+}
+
+function sourceStatus(source) {
+  if (source.status === 'unavailable') return 'Source unavailable';
+  if (source.status === 'degraded') return 'Last saved snapshot unreadable';
+  if (source.status === 'indexing') return 'Indexing';
+  if (source.capture_mode === 'snapshot_observation') return 'Saved window only';
+  if (source.metrics.partial) return 'Partial coverage';
+  return '';
+}
+
+// Keep the workspace selection intact until a reviewer explicitly opens a source.
+// The queue reads inventory summaries only, even in content mode.
+export function createAttention({element, agentName, onView}) {
+  const dialog = $('attention-dialog'), list = $('attention-list');
+  const trigger = $('attention-open'), more = $('attention-more');
+  let groups = [], connected = false, limit = pageSize, signature = '';
+
+  function render() {
+    if (!dialog.open) return;
+    const total = groups.reduce((n, group) => n + group.sources.length, 0);
+    const visible = [];
+    let remaining = limit;
+    for (const {conversation, sources} of groups) {
+      if (!remaining) break;
+      const batch = sources.slice(0, remaining);
+      visible.push({conversation, sources:batch});
+      remaining -= batch.length;
+    }
+
+    // Update only when displayed evidence changes. Keep keyboard focus and
+    // scroll position as the observer refreshes the inventory every second.
+    const key = JSON.stringify([connected, total, visible.map(({conversation:c, sources}) =>
+      [c.id, c.title, c.project, sources.map(s => [s.id, s.session_id, s.generation, s.snapshot_revision, agentName(s), s.status,
+        s.capture_mode, s.metrics.partial, s.metrics.failure_evidence, s.metrics.last_failure_kind, s.metrics.last_failure_at])])]);
+    if (key === signature) return;
+    signature = key;
+    const focused = document.activeElement.dataset.attentionId;
+    const scroll = list.scrollTop;
+    let restore;
+    list.replaceChildren();
+    if (!connected || !total) {
+      list.append(element('p', 'attention-empty', !connected ? 'Observer disconnected. Waiting for an update…' :
+        'No recorded failures in this list. Try All history or check source diagnostics for coverage gaps.'));
+    }
+    if (connected) for (const {conversation, sources} of visible) {
+      const group = element('section', 'attention-group');
+      const header = element('h3');
+      const icon = element('span', 'provider-icon ' + conversation.agent, providerIcon(conversation.agent));
+      icon.setAttribute('aria-hidden', 'true');
+      const project = conversation.project || 'Project unknown';
+      const heading = element('span', 'attention-project', project);
+      heading.title = project;
+      header.append(icon, element('span', 'attention-provider', providerName(conversation.agent)), heading,
+        element('span', 'attention-id', shortID(conversation.conversation_id)));
+      group.append(header);
+      if (conversation.title_from_request) group.append(element('p', 'attention-title', conversation.title));
+      for (const source of sources) {
+        const row = element('div', 'attention-source');
+        const description = element('div', 'attention-description');
+        const count = source.metrics.failure_evidence;
+        const context = source.context;
+        const unnamedChild = context?.parent_thread_id && !context.agent_path && !context.name && !context.agent_id;
+        const role = source.agent === 'copilot' ? 'Copilot session' :
+          unnamedChild ? context.subagent_kind || 'Child agent' : agentName(source);
+        const label = role + ' · ' + shortID(source.session_id || source.id);
+        const name = element('strong', '', label);
+        name.title = label + ' · Source ' + source.id;
+        const status = sourceStatus(source);
+        description.append(name, element('span', 'attention-last', (count > 1 ? count + ' records · Last in source order · ' : '') + failureLabel(source.metrics)));
+        if (status) description.append(element('span', 'attention-coverage', status));
+        const view = element('button', 'attention-view', 'View failures');
+        view.dataset.attentionId = source.id;
+        view.disabled = ['unavailable', 'degraded'].includes(source.status);
+        view.onclick = () => {
+          dialog.close();
+          onView(source);
+        };
+        if (focused === source.id) restore = view;
+        row.append(description, view);
+        group.append(row);
+      }
+      list.append(group);
+    }
+    more.hidden = !connected || total <= limit;
+    $('attention-status').textContent = connected
+      ? Math.min(limit, total) + ' of ' + total + ' affected sources · Ordered by last recorded failure time'
+      : 'Waiting for the local observer';
+    list.scrollTop = scroll;
+    if (focused) (restore && !restore.disabled ? restore : list).focus({preventScroll:true});
+  }
+
+  trigger.onclick = () => {
+    limit = pageSize;
+    signature = '';
+    dialog.showModal();
+    render();
+    list.scrollTop = 0;
+  };
+  $('attention-close').onclick = () => dialog.close();
+  more.onclick = () => {
+    const previous = list.querySelectorAll('.attention-source').length;
+    limit += pageSize;
+    render();
+    const next = [...list.querySelectorAll('.attention-view')].slice(previous).find(button => !button.disabled);
+    (next || list).focus();
+  };
+
+  return {
+    update(inventory, rows, grouped, online, scope) {
+      connected = online;
+      groups = online ? attentionRows(inventory, rows, grouped) : [];
+      const count = groups.length;
+      $('attention-count').textContent = online ? count : '—';
+      trigger.disabled = !online;
+      trigger.classList.toggle('has-failures', count > 0);
+      trigger.title = 'Conversations with recorded failures in the filtered list';
+      $('attention-scope').textContent = (count === 1 ? '1 conversation' : count + ' conversations') +
+        ' · ' + scope + ' · Failures can predate the activity window.';
+      render();
+    }
+  };
+}
