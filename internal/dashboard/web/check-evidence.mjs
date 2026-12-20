@@ -45,18 +45,47 @@ function goCommand(command) {
   return {runner:'Go', target, run};
 }
 
-// Count literal package summary lines independently of the native outcome.
-// Even an "ok" line can reflect cached results, skipped tests or a filter.
+// The observer establishes the native outcome. Never extract an exit from
+// command output or treat a running process as a completed check.
+function processOutput(text, code) {
+  if (!Number.isSafeInteger(code)) return;
+  const data = object(text);
+  if (data) {
+    if (typeof data.output === 'string' && data.exit_code === code && !('session_id' in data)) return data.output;
+    return;
+  }
+  const rows = text.split(/\r?\n/);
+  const marker = rows.findIndex(row => row === 'Output:' || row === 'Final output:');
+  if (marker < 1 || marker > 4) return;
+  const seen = new Set();
+  let matched = false;
+  for (const row of rows.slice(0,marker)) {
+    const exit = /^(?:Process exited with code |Exit code: ?|Exit code )(-?\d+)$/.exec(row);
+    if (exit) {
+      if (matched || Number(exit[1]) !== code) return;
+      matched = true;
+    } else {
+      if (!/^(?:Chunk ID: [\w-]+|Wall time: \d+(?:\.\d+)? seconds?|Original token count: \d+)$/.test(row)) return;
+      const key = row.split(':')[0];
+      if (seen.has(key)) return;
+      seen.add(key);
+    }
+  }
+  if (!matched) return;
+  const output = rows.slice(marker+1).join('\n');
+  if (/^(?:Final output:|Output:|Process (?:exited with code|running with session)|Exit code[: ])/m.test(output)) return;
+  return output;
+}
+
 function testSummary(event, codex, command) {
   if (event.captured !== true || event.clipped || typeof event.content !== 'string' ||
       event.content.length > 65536) return null;
   let text = event.content;
   if (codex) {
-    const data = object(text);
-    if (!data || typeof data.output !== 'string' || data.exit_code !== event.outcome?.exit_code ||
-        !Number.isSafeInteger(data.exit_code) || 'session_id' in data) return null;
-    text = data.output;
+    text = processOutput(text, event.outcome?.exit_code);
+    if (text == null) return null;
   }
+  if (/^(?:Warning: truncated output|[^\n]{0,12}Output truncated\b)|…\d+ tokens truncated…/m.test(text)) return null;
   if (command.runner === 'pytest') return pytestSummary(text);
   if (command.runner === 'npm') return npmSummary(text);
   if (command.runner === 'Maven' || command.runner === 'Gradle') return jvmSummary(text, command.runner, command.target);
