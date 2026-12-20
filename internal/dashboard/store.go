@@ -34,6 +34,7 @@ type Entry struct {
 
 	PromptAnchor      string                 `json:"prompt_anchor,omitempty"`
 	AnswerHash        string                 `json:"answer_hash,omitempty"`
+	ReturnHash        string                 `json:"return_hash,omitempty"` // Frozen Claude tool results only.
 	FollowupRole      string                 `json:"followup_role,omitempty"`
 	CorrelationStatus string                 `json:"correlation_status,omitempty"`
 	RelatedAgentPaths []string               `json:"related_agent_paths,omitempty"`
