@@ -48,6 +48,14 @@ Open the printed URL or choose **Trace explorer** in the regular dashboard. [Wal
 
 AgentView exposes recorded evidence. It cannot establish process liveness, whether a child reply was actually used, or overall task correctness. Missing records and unsupported formats remain gaps. See the [debugging walkthroughs](docs/debugging.md) for practical steps and how to interpret each result.
 
+## Find conversations that need attention
+
+Choose **Needs attention** above the conversation list. The count includes each conversation once, even when several child agents recorded failures. Your provider, search and activity filters apply. **All history** includes older conversations. In **All sources**, only matching files contribute.
+
+Each source shows its last failure in record order. A tool, hook or API failure can predate recent activity or a successful retry. Missing timestamps stay unknown. Choose **View failures** beside an agent to search its transcript across pages, excluding inherited context and checkpoint replays. Rovo filters the current saved window. Unreadable sources and partial coverage can hide evidence.
+
+This works in metadata-only mode. Start the dashboard with `--include-content` to inspect recorded payloads and results.
+
 ## Open the dashboard
 
 To build from source on macOS or Linux, install Git, Make and Go 1.25+. The module selects Go 1.26.10 automatically.

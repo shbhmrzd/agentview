@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><link rel="stylesheet" href="/comparison.css"><link rel="stylesheet" href="/replay.css"><script type="module" src="/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><link rel="stylesheet" href="/comparison.css"><link rel="stylesheet" href="/replay.css"><link rel="stylesheet" href="/attention.css"><script type="module" src="/app.js"></script></head>
 <body>
 <aside class="sidebar">
   <a class="brand" href="/" aria-label="AgentView home"><span class="logo">a<span>v</span></span>AgentView<span class="preview">preview</span></a>
@@ -14,7 +14,12 @@
 </aside>
 <main>
   <header class="topbar"><span>Session workspace</span><div class="topbar-actions"><label class="theme-control">Theme<select id="theme-select" aria-label="Dashboard theme"></select></label><button id="take-tour" class="tour-trigger"><span aria-hidden="true">▷</span> Take a tour</button><span id="connection" role="status">Connecting…</span></div></header>
-  <section class="workspace-heading"><div><div class="eyebrow">OBSERVE · EXPLORE</div><h1 id="page-title">Conversations</h1><p id="page-description">Main conversations, with child agents grouped inside.</p></div><button id="recent-summary" class="summary" title="Show conversations or sources with new transcript activity observed in the last 2 minutes"><strong id="recent-count">—</strong><span id="recent-label">conversations with new activity · 2 min</span></button></section>
+  <section class="workspace-heading"><div><div class="eyebrow">OBSERVE · EXPLORE</div><h1 id="page-title">Conversations</h1><p id="page-description">Main conversations, with child agents grouped inside.</p></div><button id="attention-open" aria-haspopup="dialog" aria-controls="attention-dialog" disabled>
+    <span class="attention-indicator" aria-hidden="true">!</span>
+    <span>Needs attention<small>In this list</small></span>
+    <strong id="attention-count">—</strong>
+  </button>
+  <button id="recent-summary" class="summary" title="Show conversations or sources with new transcript activity observed in the last 2 minutes"><strong id="recent-count">—</strong><span id="recent-label">conversations with new activity · 2 min</span></button></section>
   <div id="notice" class="notice" role="status" hidden></div>
   <section class="workspace">
     <div class="session-panel">
@@ -31,7 +36,7 @@
         <div id="metric-strip" class="metric-strip"></div>
         <div class="detail-tabs"><button id="history-tab" class="active">History</button><button id="live-tab"><span id="live-label">Live activity</span> <span id="live-count">0</span></button><button id="agents-tab">Agent tree</button><button id="metrics-tab">Metrics</button><button id="work-open" aria-haspopup="dialog">Repeated work</button><button id="export-investigation" title="Download structural evidence with content removed and identifiers aliased">Export redacted evidence</button><button id="refresh-history" class="refresh">↻ Refresh</button></div>
         <form id="trace-filters" class="trace-filters" role="search" aria-label="Trace search">
-          <label><span class="sr-only">Event type</span><select id="event-type"><option value="all">All events</option><option value="message.">Messages</option><option value="tool.">Tools</option><option value="failures">Failures</option><option value="context.">Context changes</option><option value="coordination">Coordination</option><option value="turn.">Turns</option></select></label>
+          <label><span class="sr-only">Event type</span><select id="event-type"><option value="all">All events</option><option value="message.">Messages</option><option value="tool.">Tools</option><option value="failures">Failures</option><option value="recorded-failures">Counted failures</option><option value="context.">Context changes</option><option value="coordination">Coordination</option><option value="turn.">Turns</option></select></label>
           <input id="trace-search" type="search" placeholder="Find in this trace" aria-label="Find in this trace">
           <button type="submit" id="search-session" class="agent-node" title="Search the full selected source, including other history pages">Search session</button>
           <button type="button" id="clear-session-search" class="agent-node" hidden>Clear session search</button>
@@ -54,6 +59,21 @@
     </section>
   </section>
 </main>
+<dialog id="attention-dialog" aria-labelledby="attention-title" aria-describedby="attention-intro">
+  <div class="attention-head">
+    <div class="dialog-title">
+      <h2 id="attention-title">Needs attention</h2>
+      <button id="attention-close" aria-label="Close Needs attention" autofocus>✕</button>
+    </div>
+    <p id="attention-intro">These sources recorded a failure. A later retry may have succeeded.</p>
+    <div id="attention-scope"></div>
+  </div>
+  <div id="attention-list" tabindex="0" aria-label="Conversations with failure evidence" role="region"></div>
+  <div class="attention-foot">
+    <span id="attention-status" role="status"></span>
+    <button id="attention-more" hidden>Show more</button>
+  </div>
+</dialog>
 <dialog id="investigation" aria-labelledby="inv-title">
   <div class="inv-header">
     <div>
