@@ -60,7 +60,7 @@ function checkPanel(input, side, provenance, includeContent, evidence) {
   for (const gap of gaps) group.append(el('p',gap,'inv-gap'));
   if (skipped) group.append(el('p',skipped + ' unsupported or incomplete shell or edit requests excluded.'));
   if (!checks.length && !edits.length) {
-    if (!gaps.length) group.append(el('p','No direct Go checks recognized in this read.'));
+    if (!gaps.length) group.append(el('p','No direct checks recognized in this read.'));
     return group;
   }
   const lookup = new Map([...checks,...edits].map(item => [item.request,item]));
@@ -68,20 +68,20 @@ function checkPanel(input, side, provenance, includeContent, evidence) {
   const outcome = item => item.outcome ? item.outcome.status + ' · ' + item.outcome.basis : 'outcome unknown';
   const link = (item,label) => records(events,[item.request],label + ' · Event ' +
     (item.request+1) + ' · ' + outcome(item),provenance,find);
-  if (checks.length) group.append(records(events,checks.map(c => c.request),'Go checks',provenance,find,index => {
+  if (checks.length) group.append(records(events,checks.map(c => c.request),checks.every(c => c.runner === 'Go') ? 'Go checks' : 'Test checks',provenance,find,index => {
     const check = find(index);
     const box = el('div');
     box.append(el('p','Attempt ' + check.attempt + ' · ' + check.command),
       el('p','Requested directory · ' + (check.directory || 'Unknown')),
-      el('p','Package scope · ' + check.target + (check.run ? ' · Name filter ' + check.run : '')),
+      el('p',check.runner + ' scope · ' + check.target + (check.run ? ' · Name filter ' + check.run : '')),
       el('p','Tool outcome · ' + outcome(check)));
     const counts = [];
     for (const [key,label] of [['noFiles','no test files'],['noTests','no tests to run'],
       ['cached','cached'],['ok','ok'],['failed','FAIL']]) {
       if (check.lines?.[key]) counts.push(label + ' × ' + check.lines[key]);
     }
-    box.append(el('p',counts.length ? 'Package lines · ' + counts.join(' · ') :
-      'No supported package summary available.'));
+    box.append(el('p',counts.length ? (check.runner === 'Go' ? 'Package lines · ' : 'Summary lines · ') + counts.join(' · ') :
+      'No supported test summary available.'));
     if (check.overlap) {
       box.append(el('p','Order unknown. An edit request overlaps this check or has no supported outcome.','inv-gap'),
         link(check.overlap,'Overlapping edit request'));
@@ -102,7 +102,7 @@ function render(panel,a,b,provenance,name,includeContent) {
   const report = compareSessions(a,b);
   panel.replaceChildren(el('h3','Session comparison'));
   panel.append(el('p','Frozen reads in source order. Each history and its indexed counters can have different observation boundaries.'));
-  if (includeContent) panel.append(el('p','Go checks show recorded requests and package lines. A successful tool or exit cannot prove tests ran. Edit requests may leave files unchanged. Workspace revisions and order across agents remain unknown.'));
+  if (includeContent) panel.append(el('p','Checks show recorded requests and test summaries. A successful tool or exit cannot prove tests ran. Edit requests may leave files unchanged. Workspace revisions and order across agents remain unknown.'));
   for (const warning of report.warnings) panel.append(el('p',warning,'inv-gap'));
   const diff = report.firstToolDifference;
   panel.append(el('h4',diff ? 'First different tool name or sequence length · Step ' + (diff.position+1) :

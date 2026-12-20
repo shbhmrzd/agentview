@@ -4,6 +4,8 @@ import {groupConversations, visibleConversations, conversationActivity, shortID}
 import {createInvestigation} from './investigation.mjs';
 import {createWorkFindings} from './work-findings.mjs';
 import {createReplay} from './replay-panel.mjs';
+import {createVerification, supportsVerification} from './verification-panel.mjs';
+import {createAttention} from './attention.mjs';
 import {createOutline} from './outline.mjs';
 
 const $ = id => document.getElementById(id);
@@ -22,6 +24,15 @@ let tourStorage, everConnected = false;
 try { tourStorage = localStorage; } catch { /* Private browser settings may disable storage. */ }
 const tour = createTour({document, storage: tourStorage, getContext: () => ({sessions: snapshot.sessions.length, includeContent: snapshot.include_content, agent: session()?.agent, hasRovo: snapshot.roots.some(root => root.agent === 'rovo')})});
 const outline = createOutline({document, api, onJump: anchor => loadHistory('', anchor)});
+
+const verification = createVerification({api, inventory: () => connected ? snapshot : null, selected: () => selected, provenance});
+const attention = createAttention({
+  element, agentName, supportsVerification, onVerify: verification.open,
+  onView(source) {
+    selectSession(source.id, 'history', true);
+    $('event-type').focus();
+  }
+});
 
 const replay = createReplay({api, inventory: () => connected ? snapshot : null, provenance, navigate: id => { mode = 'history'; navigateAgent(id); }});
 const workFindings = createWorkFindings({api, inventory: () => connected ? snapshot : null, selected: () => selected, provenance});
@@ -240,6 +251,9 @@ function countLabel(count, label) { return `${count} ${label}${count === 1 ? '' 
 function renderList() {
   const grouped = listMode === 'conversations';
   const rows = grouped ? visibleConversations(inventory.conversations, provider, $('search').value, $('window').value) : visibleSessions(snapshot.sessions, provider, $('search').value, $('window').value);
+  const scope = [provider === 'all' ? 'All providers' : providerName(provider), $('window').selectedOptions[0].textContent];
+  if ($('search').value.trim()) scope.push('Search applied');
+  attention.update(inventory, rows, grouped, connected, scope.join(' · '), snapshot.sessions);
   const ownsSelection = row => grouped ? row.members.some(s => s.id === selected) : row.id === selected;
   const activityFor = row => grouped ? conversationActivity(row,connected) : sessionActivity(row,connected);
   $('total-count').textContent = grouped ? inventory.conversations.length : snapshot.sessions.length;
@@ -324,6 +338,7 @@ function renderHeading() {
   $('live-count').textContent = isSnapshot ? s.snapshot_count || 0 : s.live_count;
   $('live-label').textContent = isSnapshot ? 'Latest snapshot' : 'Live activity';
   $('agents-tab').hidden = s.agent === 'rovo' || s.agent === 'copilot';
+  $('verification-open').hidden = !supportsVerification(s);
   $('work-open').hidden = s.agent === 'copilot';
   $('search-session').hidden = isSnapshot;
   $('export-investigation').textContent = isSnapshot ? 'Export current window (redacted)' : 'Export redacted evidence';
@@ -373,6 +388,12 @@ function renderTimeline(force = false) {
     const omitted = Object.values(currentHistory?.diagnostic_counts || {}).reduce((a,b) => a+b, 0);
     const historyTitle = currentHistory?.query?.anchor ? 'History from outline selection' : `History page ${currentHistory?.page}`;
     $('view-note').textContent = !currentHistory ? (historyError ? 'History could not be read. Use Refresh history to retry.' : 'Reading history…') : currentHistory.error || `${historyTitle} · ${entries.length} displayed events · ${omitted} diagnostics in this page scan. ${currentHistory.next_cursor ? 'More history available below.' : 'Reached the initial file boundary.'} ${currentHistory.searching ? `Session search: ${currentHistory.scanned} records scanned; matching events in source order. A following reply is chronology, not acknowledgement.` : 'Filters apply to this page. Press Enter in the search field or choose Search session to search the whole trace.'}`;
+    if (currentHistory?.query?.kind === 'recorded-failures') {
+      $('view-note').textContent += ' Counted failures only. Inherited and replayed records are excluded.';
+      if (!currentHistory.events.length && !historyLoading) {
+        $('view-note').textContent += ' No matching records. The source may have changed since indexing.';
+      }
+    }
     if (searchProgress) $('view-note').textContent += ` ${searchProgress}`;
   } else {
     $('view-note').textContent = `Activity observed since ${new Date(snapshot.started_at).toLocaleTimeString()} · latest ${entries.length} retained events. New files include their existing records; source replacements start a fresh timeline.`;
@@ -549,12 +570,18 @@ async function loadHistory(cursor = '', outlineAnchor = '') {
   }
 }
 
-function selectSession(id, view) {
+function selectSession(id, view, recordedFailures = false) {
   participant = '';
   previousPages=[];forwardPages=[];historyLoading=false;historyError='';historyRecovery='';historyQuery={};searchProgress='';notice('');notice('','live');
   selected = id; mode = view || (mode === 'live' || $('window').value === 'updates' ? 'live' : 'history'); currentLive = []; lastTimeline = ''; currentHistory = null; detailedSession = null; currentTree = null;
   historyController?.abort(); historyVersion++;
-  $('event-type').value = 'all'; $('trace-search').value = '';
+  $('event-type').value = recordedFailures ? 'failures' : 'all';
+  $('trace-search').value = '';
+  // Saved snapshots use the visible window. Transcript searches span pages.
+  if (recordedFailures && session()?.capture_mode !== 'snapshot_observation') {
+    $('event-type').value = 'recorded-failures';
+    historyQuery = {kind:'recorded-failures', query:''};
+  }
   renderList(); renderTimeline(true);
   if (mode === 'history') loadHistory(); else if (mode === 'agents') loadAgentTree(); else loadLive().catch(error => notice(error.message, 'live'));
 }
@@ -764,12 +791,14 @@ $('close-diagnostics').addEventListener('click', () => $('diagnostics').close())
 async function poll() {
   try {
     snapshot = await api('/api/sessions'); inventory = groupConversations(snapshot.sessions); connected = true; everConnected = true;
+    verification.refresh();
     $('connection').textContent = 'Connected · local observer'; $('connection').className = 'connected';
     notice('', 'connection');
     notice(snapshot.include_content ? '' : 'Metadata-only view. Start AgentView with --include-content to read messages and tool payloads.', 'metadata');
     renderList(); renderHeading(); renderDiagnostics(); tour.maybeStart(); await loadLive(); if (mode === 'metrics') renderTimeline(); if (mode === 'agents') await loadAgentTree();
   } catch (error) {
     connected = false;
+    verification.refresh();
     $('connection').textContent = everConnected ? 'Disconnected · retrying' : 'Not connected'; $('connection').className = 'error';
     renderList(); renderHeading();
     if (mode === 'agents') renderTimeline();

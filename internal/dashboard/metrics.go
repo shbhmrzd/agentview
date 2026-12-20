@@ -10,6 +10,8 @@ import (
 // are not execution outcomes or cross-source billing totals.
 type Metrics struct {
 	FailureEvidence    uint64                 `json:"failure_evidence"`
+	LastFailureKind    string                 `json:"last_failure_kind,omitempty"`
+	LastFailureAt      string                 `json:"last_failure_at,omitempty"`
 	UnsupportedRecords uint64                 `json:"unsupported_records"`
 	UnknownOutcomes    uint64                 `json:"unknown_outcomes"`
 	ReportedStats      *observe.ReportedStats `json:"reported_stats,omitempty"`
@@ -103,6 +105,19 @@ func (m *Metrics) applyClaudeUsage(e observe.Event) {
 	m.UsageBasis, m.UsageAt = "claude_message_totals", e.OccurredAt
 }
 
+// recordedFailure defines the evidence counted in the inventory and in its
+// matching history search. Other views can still inspect replayed failures.
+func recordedFailure(e observe.Event) bool {
+	if e.Inherited || (e.Agent == "copilot" && e.CheckpointReplay != nil && *e.CheckpointReplay) {
+		return false
+	}
+	switch e.Kind {
+	case "tool.result", "api.error", "hook.summary":
+		return e.Failed()
+	}
+	return false
+}
+
 func (m *Metrics) apply(e observe.Event) *int64 {
 	if e.Inherited {
 		m.InheritedRecords++
@@ -114,8 +129,15 @@ func (m *Metrics) apply(e observe.Event) *int64 {
 	if e.Kind == "message.user" || e.Kind == "message.assistant" {
 		m.Messages++
 	}
-	if (e.Kind == "tool.result" || e.Kind == "api.error" || e.Kind == "hook.summary") && ((e.IsError != nil && *e.IsError) || (e.Outcome != nil && e.Outcome.Status == "failure")) {
+	if recordedFailure(e) {
 		m.FailureEvidence++
+		// Source order wins even when clocks move backwards. A missing or
+		// invalid timestamp must clear the previous record's time.
+		m.LastFailureKind = e.Kind
+		m.LastFailureAt = ""
+		if e.TimeStatus == "source" {
+			m.LastFailureAt = e.OccurredAt
+		}
 	}
 	if e.Call != nil && e.Call.Status != "paired" && e.Call.Status != "pending" {
 		m.Partial = true

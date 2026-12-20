@@ -116,7 +116,7 @@ func TestRovoDashboardReplacementHistoryAndRecovery(t *testing.T) {
 			if fetchPage(older.Next).Events[0].ID != p.Events[0].ID {
 				t.Fatal("forward cursor identity changed")
 			}
-			for _, query := range []string{"&cursor=invalid", "&query=PUBLIC", "&call=test"} {
+			for _, query := range []string{"&cursor=invalid", "&query=PUBLIC", "&call=test", "&kind=recorded-failures"} {
 				if w := request("/api/history?id=" + id + query); w.Code != 400 {
 					t.Fatalf("invalid query: %s = %d", query, w.Code)
 				}

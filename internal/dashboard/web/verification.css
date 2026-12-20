@@ -1,0 +1,124 @@
+/* A single explicit history read. Keep the evidence beside its finding. */
+.detail-tabs { flex-wrap: wrap; row-gap: 0; }
+#verification-dialog {
+  width: min(1000px, 95vw);
+  max-width: 95vw;
+  padding: 22px 26px;
+  max-height: 91dvh;
+  overflow-wrap: anywhere;
+}
+.verification-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.verification-bar > div { margin-right: auto; }
+.verification-bar h2 { font-size: 23px; margin: 4px 0 0; letter-spacing: -.6px; }
+#verification-dialog h3 { font-size: 17px; margin: 12px 0 0; }
+#verification-dialog p { font-size: 13px; line-height: 1.5; margin: 8px 0; }
+#verification-dialog button, #verification-dialog select {
+  padding: 8px 12px;
+  font-size: 13px;
+  border-radius: 7px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+}
+#verification-dialog button:hover { background: var(--hover); border-color: var(--accent-border); }
+#verification-source { color: var(--accent); font: 12px/1.5 var(--mono); margin-top: 10px; }
+#verification-dialog .verification-warning {
+  background: var(--warning-bg);
+  color: var(--warning);
+  padding: 9px 12px;
+  border-radius: 7px;
+}
+.verification-method { font-size: 12px; color: var(--muted); margin: 10px 0 16px; }
+#verification-dialog summary { cursor: pointer; }
+.verification-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 31%) minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.verification-rail, #verification-evidence {
+  max-height: 55dvh;
+  overflow: auto;
+  padding: 15px;
+  min-width: 0;
+}
+.verification-rail { background: var(--wash); border-right: 1px solid var(--line); }
+.verification-rail select, .verification-rail button { width: 100%; }
+.verification-list button { text-align: left; display: grid; gap: 5px; margin: 9px 0 0; line-height: 1.4; }
+.verification-item span { font: 11px var(--mono); color: var(--muted); }
+.verification-item[data-tone="warning"] span { color: var(--warning); }
+.verification-item[data-tone="positive"] span { color: var(--success); }
+#verification-dialog .verification-item[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
+  background: var(--accent-surface);
+}
+.verification-more { margin-top: 9px; }
+#verification-evidence { padding: 18px 22px; outline-offset: -3px; }
+#verification-evidence:focus-visible { outline: 2px solid var(--focus); }
+#verification-evidence h3 { margin-top: 0; }
+.verification-record { border-top: 1px solid var(--line); margin: 12px 0 0; }
+.verification-record > summary { font-size: 13px; padding: 12px 0 4px; }
+.verification-record > summary strong { margin: 0 8px; }
+.verification-record > summary span { color: var(--muted); font: 11px var(--mono); }
+.verification-record .verification-order { color: var(--accent); }
+.verification-record pre {
+  border-radius: 6px;
+  font: 12px/1.6 var(--mono);
+  padding: 12px;
+  background: var(--wash);
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  max-height: 25dvh;
+}
+.verification-record .provenance { font-size: 12px; }
+@media (max-width: 760px) {
+  #verification-dialog { padding: 16px; }
+  .verification-bar > div { width: 100%; }
+  .verification-layout { display: block; }
+  .verification-rail { max-height: 24dvh; border-right: 0; border-bottom: 1px solid var(--line); }
+  #verification-evidence { max-height: none; padding: 14px; }
+}
+#verification-evidence blockquote {
+  margin: 12px 0;
+  padding: 12px 14px;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
+  background: var(--wash);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+}
+.verification-record > summary .verification-outcome {
+  color: var(--ink);
+  margin-left: 10px;
+}
+.verification-children {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  font-size: 13px;
+}
+.verification-children select { min-width: 0; max-width: 100%; flex: 1 1 240px; }
+.verification-receipt {
+  font-size: 13px;
+  border-radius: 8px;
+  background: var(--wash);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+#verification-status { overflow-wrap: anywhere; }
+.verification-item .verification-command {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+  color: var(--muted);
+}
+.verification-item { grid-template-columns: minmax(0, 1fr); }

@@ -48,6 +48,50 @@ Open the printed URL or choose **Trace explorer** in the regular dashboard. [Wal
 
 AgentView exposes recorded evidence. It cannot establish process liveness, whether a child reply was actually used, or overall task correctness. Missing records and unsupported formats remain gaps. See the [debugging walkthroughs](docs/debugging.md) for practical steps and how to interpret each result.
 
+## Find conversations that need attention
+
+Choose **Needs attention** above the conversation list. The count includes each conversation once, even when several child agents recorded failures. Your provider, search and activity filters apply. **All history** includes older conversations. In **All sources**, only matching files contribute.
+
+Each source shows its last failure in record order. A tool, hook or API failure can predate recent activity or a successful retry. Missing timestamps stay unknown. Choose **View failures** beside an agent to search its transcript across pages, excluding inherited context and checkpoint replays. Rovo filters the current saved window. Unreadable sources and partial coverage can hide evidence.
+
+Use **Mark reviewed** to hide a source from **To review**. Choose **Reviewed → Undo review** to restore it. A new failure or source replacement brings the source back. Each conversation can have both reviewed and unreviewed agents. Reviews live only in this open page and clear on reload. They leave the transcript untouched and say nothing about whether a failure was fixed.
+
+This works in metadata-only mode. Start the dashboard with `--include-content` to inspect recorded payloads and results.
+
+## Check what an agent verified
+
+Select a Codex or Claude Code transcript and open **Verification**. This works even when the agent reported zero failures. From **Needs attention**, choose **Verification** beside a specific source to inspect a child directly. Launch with `--include-content` because commands, outputs and messages are needed. Verification analyzes the chosen source on demand and runs no commands.
+
+| Question | Evidence to inspect |
+|---|---|
+| Did a failed check recover? | Open **Retry** and compare the failed result with the matching rerun. A narrower test or a different directory argument stays separate. Other tool retries match exact tool and input text and report tool outcomes only. |
+| Was there an edit after a passing check? | Open **Edit** to compare the check, successful edit tool return and any later matching run. A recorded edit cannot establish which workspace revision was tested. |
+| What supports the final reply? | Open **Completion claim** to compare a standalone reply such as “Done.” or “All tests passed.” with checks after the latest user message. Earlier tasks cannot support it. A missing check means verification was not observed in the supported formats. |
+
+A successful tool return needs supporting test output. Cached results, empty runs and missing evidence stay distinct. The table shows examples of supported literal requests.
+
+| Runner | Example | Passing evidence |
+|---|---|---|
+| Go | `go test -run TestCart ./...` | An uncached `ok` package line |
+| pytest | `pytest -q tests/test_cart.py` or `python3 -m pytest -k cart` | A final pytest summary with at least one pass |
+| npm | `npm test` or `npm run test:e2e` | Consistent passing Node TAP or spec, Jest, Vitest or Playwright list reporter counts. A script exit alone is inconclusive. |
+| Maven | `mvn test` or `./mvnw verify -Dtest=CartTest` | Aggregate test counts with at least one executed test and no failures or errors |
+| Gradle | `gradle test` or `./gradlew :shop:test --tests CartTest` | Passing events or test counts under the requested task. A successful build alone stays inconclusive. Enable test logging to capture individual results. |
+
+Commands and directory arguments must match exactly for retries. Compound shell commands, unsupported flags, clipped output and ambiguous pairings can leave gaps. A recorded result cannot establish overall task correctness.
+
+Findings use source order within one frozen history read. Expand an event for its payload and **Record provenance**. **Reload evidence** includes later activity. Reads stop at 25 pages or a 16 MiB event budget. Incomplete history limits conclusions. The review queue stays independent of these findings.
+
+### Review tests delegated to a child
+
+1. Open **Verification** on the parent. Under **Delegated checks**, select the child whose work you want to inspect. AgentView reads only the child you choose. The list covers that child’s recorded history. Its original assignment provides context and does not establish which task caused each check.
+2. Expand **Parent request and launch result** to see the assignment, receipt and any linked later parent edit. A launch receipt alone cannot tell you when the child finished.
+3. Select a test attempt to inspect its command, directory argument, result, nearby child edits and source records. Compare it with the parent’s recorded scope. Choose **This agent** to return to your original finding.
+
+For example, a child may pass `pytest -k cart` while the parent’s broader `pytest` run fails. Both results remain visible in their own histories. Even identical commands and paths cannot prove that agents tested the same working copy or revision. Child checks never change the parent’s completion assessment.
+
+Linking requires a uniquely paired direct launch, a readable child and consistent session identities. Missing returns, resumed tasks, ambiguous IDs or incomplete histories can prevent linking. Open the individual child from the agent tree to inspect it separately. **Reload evidence** refreshes the parent and rebuilds the list. Each selected source has its own read boundary.
+
 ## Open the dashboard
 
 To build from source on macOS or Linux, install Git, Make and Go 1.25+. The module selects Go 1.26.10 automatically.

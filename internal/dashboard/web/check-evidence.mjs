@@ -1,3 +1,6 @@
+import {jvmCommand, jvmSummary} from './jvm-checks.mjs';
+import {npmCommand, npmSummary} from './npm-checks.mjs';
+import {pytestCommand, pytestSummary} from './pytest-checks.mjs';
 import {requestEvidence} from './repeated-work.mjs';
 
 // Accept a small literal subset. In particular, parsing a JSON object alone
@@ -11,14 +14,23 @@ function object(text) {
   } catch { /* Unsupported envelope. */ }
 }
 
-function goCommand(event, codex) {
+function testCommand(event, codex) {
   const args = object(event.content);
-  const keys = codex ? ['cmd','workdir'] : ['command'];
+  const keys = codex ? ['cmd','workdir','yield_time_ms','max_output_tokens'] : ['command','description','timeout'];
   if (!args || Object.keys(args).some(k => !keys.includes(k))) return;
+  for (const key of ['yield_time_ms','max_output_tokens','timeout']) {
+    if (key in args && (!Number.isSafeInteger(args[key]) || args[key] < 0)) return;
+  }
+  if ('description' in args && typeof args.description !== 'string') return;
   const command = args[keys[0]];
   if (typeof command !== 'string' || command.length > 512 || /[^\x20-\x7e]/.test(command)) return;
   if (args.workdir !== undefined && (typeof args.workdir !== 'string' ||
       !/^\/[a-zA-Z0-9._/-]{0,511}$/.test(args.workdir))) return;
+  const spec = goCommand(command) || pytestCommand(command) || npmCommand(command) || jvmCommand(command);
+  if (spec) return {...spec, command, directory:args.workdir || null};
+}
+
+function goCommand(command) {
   const [go,test,...tokens] = command.split(' ');
   if (go !== 'go' || test !== 'test') return;
   let run;
@@ -30,21 +42,54 @@ function goCommand(event, codex) {
   const target = tokens.shift() ?? '.';
   if (tokens.length || (target !== '.' && target !== './...' &&
       !/^\.\/[a-zA-Z0-9_][a-zA-Z0-9_-]*(?:\/[a-zA-Z0-9_][a-zA-Z0-9_-]*)*(?:\/\.\.\.)?$/.test(target))) return;
-  return {command, directory:args.workdir || null, target, run};
+  return {runner:'Go', target, run};
 }
 
-// Count literal package summary lines independently of the native outcome.
-// Even an "ok" line can reflect cached results, skipped tests or a filter.
-function packageLines(event, codex) {
+// The observer establishes the native outcome. Never extract an exit from
+// command output or treat a running process as a completed check.
+function processOutput(text, code) {
+  if (!Number.isSafeInteger(code)) return;
+  const data = object(text);
+  if (data) {
+    if (typeof data.output === 'string' && data.exit_code === code && !('session_id' in data)) return data.output;
+    return;
+  }
+  const rows = text.split(/\r?\n/);
+  const marker = rows.findIndex(row => row === 'Output:' || row === 'Final output:');
+  if (marker < 1 || marker > 4) return;
+  const seen = new Set();
+  let matched = false;
+  for (const row of rows.slice(0,marker)) {
+    const exit = /^(?:Process exited with code |Exit code: ?|Exit code )(-?\d+)$/.exec(row);
+    if (exit) {
+      if (matched || Number(exit[1]) !== code) return;
+      matched = true;
+    } else {
+      if (!/^(?:Chunk ID: [\w-]+|Wall time: \d+(?:\.\d+)? seconds?|Original token count: \d+)$/.test(row)) return;
+      const key = row.split(':')[0];
+      if (seen.has(key)) return;
+      seen.add(key);
+    }
+  }
+  if (!matched) return;
+  const output = rows.slice(marker+1).join('\n');
+  if (/^(?:Final output:|Output:|Process (?:exited with code|running with session)|Exit code[: ])/m.test(output)) return;
+  return output;
+}
+
+function testSummary(event, codex, command) {
   if (event.captured !== true || event.clipped || typeof event.content !== 'string' ||
       event.content.length > 65536) return null;
   let text = event.content;
   if (codex) {
-    const data = object(text);
-    if (!data || typeof data.output !== 'string' || data.exit_code !== event.outcome?.exit_code ||
-        !Number.isSafeInteger(data.exit_code) || 'session_id' in data) return null;
-    text = data.output;
+    text = processOutput(text, event.outcome?.exit_code);
+    if (text == null) return null;
   }
+  if (/^(?:Warning: truncated output|[^\n]{0,12}Output truncated\b)|…\d+ tokens truncated…/m.test(text)) return null;
+  if (command.runner === 'pytest') return pytestSummary(text);
+  if (command.runner === 'npm') return npmSummary(text);
+  if (command.runner === 'Maven' || command.runner === 'Gradle') return jvmSummary(text, command.runner, command.target);
+  if (command.runner !== 'Go') return null;
   const lines = {ok:0, cached:0, noFiles:0, noTests:0, failed:0};
   for (const line of text.split(/\r?\n/)) {
     if (/^\?[ \t]+\S+[ \t]+\[no test files\]$/.test(line)) lines.noFiles++;
@@ -53,7 +98,9 @@ function packageLines(event, codex) {
     else if (/^ok[ \t]+\S+[ \t]+[0-9]+\.[0-9]+s$/.test(line)) lines.ok++;
     else if (/^FAIL[ \t]+\S+[ \t]+[0-9]+\.[0-9]+s$/.test(line)) lines.failed++;
   }
-  return lines;
+  // A bare FAIL, setup/build failure or test-level failure can coexist
+  // with successful package lines. Keep this separate from package counts.
+  return {lines, failureMarker:/^(?:FAIL(?:\s|$)|--- FAIL:)/m.test(text)};
 }
 
 function nativeOutcome(result) {
@@ -84,11 +131,11 @@ function ordered(events, path) {
 export function recordedChecks({session, events, partial}, {includeContent = false, evidence} = {}) {
   const report = {checks:[], edits:[], gaps:[], skipped:0};
   const {checks, edits, gaps} = report;
-  if (includeContent !== true) gaps.push('Go checks need --include-content.');
+  if (includeContent !== true) gaps.push('Checks need --include-content.');
   else if (!['codex','claude'].includes(session.agent) || session.capture_mode !== 'file_observation')
-    gaps.push('Go checks support Claude Code and Codex file history.');
+    gaps.push('Checks support Claude Code and Codex file history.');
   else if (!events.length || events.length > 10000 || !ordered(events,session.path))
-    gaps.push('Go checks need an ordered read of one source.');
+    gaps.push('Checks need an ordered read of one source.');
   if (gaps.length) return report;
   const codex = session.agent === 'codex';
   evidence ??= requestEvidence(events);
@@ -103,10 +150,11 @@ export function recordedChecks({session, events, partial}, {includeContent = fal
       (edit && e.native_type === 'response_item:custom_tool_call') : e.native_type === 'assistant';
     if (!native || e.captured !== true || e.clipped || e.partial_record ||
         typeof e.content !== 'string' || !e.content || (shell && e.content.length > 4096)) {
+      if (shell) report.lastUnreadableShell = request;
       report.skipped++;
       return;
     }
-    const command = shell && goCommand(e,codex);
+    const command = shell && testCommand(e,codex);
     if (!edit && !command) { report.skipped++; return; }
     const pair = evidence(request);
     const r = events[pair.result];
@@ -120,8 +168,9 @@ export function recordedChecks({session, events, partial}, {includeContent = fal
     if (edit) { edits.push(item); return; }
     const attempt = (counts.get(key(command)) || 0) + 1;
     counts.set(key(command),attempt);
-    checks.push({...item, ...command, attempt,
-      lines:result == null ? null : packageLines(r,codex)});
+    const summary = result == null ? null : testSummary(r,codex,command);
+    checks.push({...item, ...command, attempt, lines:summary?.lines ?? null,
+      failureMarker:summary?.failureMarker ?? false});
   });
 
   if (typeof session.session_id !== 'string' || !session.session_id.trim() || session.status !== 'watching')
@@ -158,3 +207,5 @@ export function recordedChecks({session, events, partial}, {includeContent = fal
   }
   return report;
 }
+
+export {object as literalObject};
