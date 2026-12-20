@@ -115,6 +115,15 @@ func (h *historyRead) entry(e observe.Event) (Entry, bool) {
 			entry.ContextCWD = h.codexContext.cwd
 		case "claude":
 			entry.ContextCWD = e.RecordCWD
+			// Match only the answer validated by the native decoder. The full
+			// tool result can also contain IDs, usage and routing metadata.
+			if e.Kind == "tool.result" && (e.ToolName == "Agent" || e.ToolName == "Task") &&
+				entry.ReturnState == "completed" && entry.CorrelationStatus == "paired" &&
+				len(e.RelatedAgentIDs) == 1 && !e.Failed() {
+				answer := e
+				answer.Content = e.AgentReturn.Content
+				entry.ReturnHash = answerHash(answer)
+			}
 		}
 	}
 	return entry, true

@@ -29,3 +29,35 @@ func TestReplayReturnsCarryStateWithoutPrivateHandbackFields(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeReturnHashInFrozenHistoryOnly(t *testing.T) {
+	base := observe.Event{Agent: "claude", Kind: "tool.result", ToolName: "Agent", ContentCaptured: true,
+		RelatedAgentIDs: []string{"review"}, Call: &observe.CallEvidence{Status: "paired"},
+		Content: "outer receipt", AgentReturn: &observe.AgentReturn{Status: "completed", Content: "Reviewed\n"}}
+	want := answerHash(observe.Event{ContentCaptured: true, Content: "Reviewed\n"})
+	var history historyRead
+	if entry, ok := history.entry(base); !ok || entry.ReturnHash != want || want == "" {
+		t.Fatal("validated answer was not matched independently of the receipt")
+	}
+	if entry, _ := displayEvent(base); entry.ReturnHash != "" {
+		t.Fatal("exposed hash in live activity")
+	}
+	for _, change := range []func(*observe.Event){
+		func(e *observe.Event) { e.ContentCaptured = false },
+		func(e *observe.Event) { e.ContentClipped = true },
+		func(e *observe.Event) { e.Inherited = true },
+		func(e *observe.Event) { e.PartialRecord = true },
+		func(e *observe.Event) { e.Call = nil },
+		func(e *observe.Event) { e.AgentReturn = nil },
+		func(e *observe.Event) { e.RelatedAgentIDs = []string{"x", "y"} },
+		func(e *observe.Event) {
+			e.AgentReturn = &observe.AgentReturn{Status: "async_launched", Content: "Reviewed\n"}
+		},
+	} {
+		e := base
+		change(&e)
+		if entry, _ := history.entry(e); entry.ReturnHash != "" {
+			t.Fatal("ambiguous or unavailable return exposed")
+		}
+	}
+}
