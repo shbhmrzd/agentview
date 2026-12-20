@@ -94,3 +94,10 @@ test('metadata, incomplete history and split native blocks suppress claims', () 
   for (const e of input.events) Object.defineProperty(e,'content',{get() { throw Error('content read'); }});
   assert.equal(finding(input,{}),null);
 });
+
+test('a named runner in the claim must match the recorded runner', () => {
+  const rows = [prompt,...pair('a',{cmd:'pytest -q',output:'2 passed in 0.01s'})];
+  for (const [content,status] of [['All pytest tests passed.','passed'],['Done. Go tests passed.','uncertain']]) {
+    assert.equal(finding(history([...rows,{...answer,content}])).status,status);
+  }
+});

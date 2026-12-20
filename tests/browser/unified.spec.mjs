@@ -469,7 +469,7 @@ test.describe('metadata-only comparison', () => {
     await expect(host).toContainText('Step 1');
     await host.getByText(/at step 1/).first().click();
     await expect(host).toContainText('Content unavailable');
-    await expect(host.locator('.cmp-checks')).toHaveText(Array(2).fill('Go checks need --include-content.'));
+    await expect(host.locator('.cmp-checks')).toHaveText(Array(2).fill('Checks need --include-content.'));
     await expect(host).not.toContainText('retry.go');
     await expect(host).not.toContainText('go test');
     let release;

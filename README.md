@@ -68,7 +68,14 @@ Select a Codex or Claude Code transcript and open **Verification**. This works e
 | Was there an edit after a passing check? | Open **Edit** to compare the check, successful edit tool return and any later matching run. A recorded edit cannot establish which workspace revision was tested. |
 | What supports the final reply? | Open **Completion claim** to compare a standalone reply such as “Done.” or “All tests passed.” with checks after the latest user message. Earlier tasks cannot support it. A missing check means verification was not observed in the supported formats. |
 
-The Go check recognizer accepts literal `go test` commands, including supported relative package patterns and simple `-run` names. A successful result needs an uncached package `ok` line to count as a passing check. Cached output and runs without tests are labeled separately. A compound shell command, wrapper, unsupported flag or ambiguous pairing can leave a gap. A recorded tool outcome cannot establish overall task correctness.
+A successful tool return needs supporting test output. Cached results, empty runs and missing evidence stay distinct. The table shows examples of supported literal requests.
+
+| Runner | Example | Passing evidence |
+|---|---|---|
+| Go | `go test -run TestCart ./...` | An uncached `ok` package line |
+| pytest | `pytest -q tests/test_cart.py` or `python3 -m pytest -k cart` | A final pytest summary with at least one pass |
+
+Commands and directory arguments must match exactly for retries. Compound shell commands, unsupported flags, clipped output and ambiguous pairings can leave gaps. A recorded result cannot establish overall task correctness.
 
 Findings use source order within one frozen history read. Expand an event for its payload and **Record provenance**. **Reload evidence** includes later activity. Reads stop at 25 pages or a 16 MiB event budget. Incomplete history limits conclusions. The review queue stays independent of these findings.
 

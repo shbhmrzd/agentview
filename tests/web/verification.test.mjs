@@ -141,3 +141,39 @@ test('a clipped later input cannot establish the absence of a matching rerun', (
     assert.equal(items.at(-1).links.at(-1).index, earlier.length);
   }
 });
+
+test('pytest requires an exact literal invocation and a consistent, final test summary', () => {
+  for (const cmd of ['pytest','pytest tests/test_cart.py::TestCart::test_total -q',
+    'python -m pytest -x -k total tests/','python3 -m pytest ./tests -vv']) {
+    const a = request('a',cmd);
+    a.content = JSON.stringify({cmd,workdir:'/project',yield_time_ms:1000,max_output_tokens:4096});
+    for (const [state,text] of [
+      ['passed','== 2 passed, 1 skipped, 3 warnings in 0.01s ==\n'],
+      ['passed','.\n\x1b[32m1 passed\x1b[0m in 0.01s'],
+      ['empty','no tests ran in 0.01s'], ['empty','2 skipped, 1 xfailed in 0.45s'],
+      ['empty','1 deselected in 0.01s'], ['unknown','1 passed, 1 failed in 0.02s'], ['unknown','=== FAILURES ===\n1 passed in 0.02s'], ['unknown','test\rFAIL tests/x\n1 passed in 0.02s'],
+      ['unknown','1 error in 0.01s\n2 passed in 0.01s'], ['unknown','FAILED tests/test.py\n1 passed in 0.02s'],
+      ['unknown','1 passed in 0.01s\nmore output'], ['unknown','0 passed in 0.02s'],
+      ['unknown','1 passed, 1 passed in 0.01s'], ['unknown','Tests: 1 passed, 1 total'], ['unknown',ok],
+    ]) assert.deepEqual(statuses([a,result(a,0,text)]),[state],cmd+' '+text);
+    assert.deepEqual(statuses([a,result(a,1,'1 passed in 0.01s')]),['no_retry']);
+    assert.deepEqual(statuses([a,{...result(a,0,'2 passed in 0.01s'),clipped:true}]),['unknown']);
+  }
+  for (const cmd of ['pytest --collect-only','pytest -k --collect-only','pytest -k','python -c pytest','pytest && true',
+    'pytest ../outside','py.test','pytest "$file"','pytest tests; echo ok','pytest -k one -k two']) {
+    assert.equal(report([request('a',cmd)]).checks.length,0,cmd);
+  }
+});
+
+test('pytest checks cannot refresh a different runner, path or filter', () => {
+  const a = request('a','pytest -q'), b = request('b','pytest -k cart'), c = request('c'), d = request('d','pytest -q');
+  const text = '1 passed in 0.02s';
+  const rows = [a,result(a,1),b,result(b,0,text),c,result(c)];
+  assert.deepEqual(statuses(rows),['no_retry','passed','passed']);
+  assert.deepEqual(statuses([...rows,d,result(d,0,text)]),['retry_passed','passed','passed']);
+  const claude = {...a, native_type:'assistant',tool:'Bash',content:'{"command":"pytest -q","description":"Run tests"}'};
+  const ret = {...result(claude),native_type:'user',outcome:{status:'success',basis:'native_is_error'},content:text};
+  const {checks} = report([claude,ret],{session:{...session,agent:'claude'}});
+  assert.equal(checks[0].runner,'pytest');
+  assert.equal(checkState(checks[0]),'passed');
+});

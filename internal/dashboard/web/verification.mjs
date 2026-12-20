@@ -1,7 +1,7 @@
 import {recordedChecks} from './check-evidence.mjs';
 
 // A successful tool return alone is insufficient. Require at least one
-// non-cached Go package summary and keep contradictory output inconclusive.
+// non-cached test summary and keep contradictory output inconclusive.
 export function checkState({outcome, lines, failureMarker}) {
   if (outcome?.status === 'failure') return 'failed';
   if (outcome?.status !== 'success' || !lines || lines.failed || failureMarker) return 'unknown';
@@ -12,11 +12,11 @@ export function checkState({outcome, lines, failureMarker}) {
 }
 
 const descriptions = {
-  passed: 'The tool reported success and at least one package reported an uncached ok line.',
+  passed: 'The tool reported success and the output contains evidence of at least one passing test or package.',
   failed: 'The tool reported a failure.',
-  cached: 'Only cached package successes were recorded.',
-  empty: 'The package summaries reported no test files or no tests to run.',
-  unknown: 'No conclusive combination of tool outcome and package evidence was recorded.',
+  cached: 'Only cached or up-to-date results were recorded.',
+  empty: 'The recorded summary shows no test files, no selected tests or only skipped tests.',
+  unknown: 'No conclusive combination of tool outcome and test evidence was recorded.',
 };
 
 function links(item, label) {
@@ -32,7 +32,7 @@ function scope(check) {
 function checkItem(check) {
   const state = checkState(check);
   const titles = {
-    passed:'Go check passed', failed:'Go check failed', cached:'Cached check',
+    passed:check.runner + ' check passed', failed:check.runner + ' check failed', cached:'Cached check',
     empty:'No tests observed', unknown:'Check inconclusive',
   };
   return {kind:'check', status:state, title:titles[state],
@@ -155,8 +155,8 @@ export function verificationReport(history, {includeContent = false} = {}) {
       detail:edit.gap || 'A successful edit cannot be established from this result.', links:links(edit,'Edit')});
   }
   if (latestEdit && !report.checks.length) {
-    items.push({kind:'edit', status:'edit_without_check', title:'Edit without a recorded Go check', tone:'warning',
-      detail:'An edit tool reported success. No supported Go test command appears in this read.',
+    items.push({kind:'edit', status:'edit_without_check', title:'Edit without a recorded check', tone:'warning',
+      detail:'An edit tool reported success. No supported test command appears in this read.',
       links:links(latestEdit,'Edit')});
   }
   const groups = new Map();

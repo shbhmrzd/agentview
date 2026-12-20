@@ -3,7 +3,7 @@ import {checkState} from './verification.mjs';
 // Match a whole, standalone statement. A quote, a question or a substring
 // inside a longer report is too ambiguous to classify.
 const done = /^(?:done|(?:the )?(?:implementation|task|work) (?:is )?completed?)[.!]?$/i;
-const testsPassed = /^(?:all )?(?:go )?tests (?:passed|pass|are passing|have passed)[.!]?$/i;
+const testsPassed = /^(?:all )?(?:(go|pytest) )?tests (?:passed|pass|are passing|have passed)[.!]?$/i;
 
 function explicitClaim(text) {
   const statements = text.trim().split(/(?<=[.!])\s+/);
@@ -70,8 +70,8 @@ export function completionFinding(history, report, {includeContent = false} = {}
     return finding('uncertain', 'Claim with an uncertain edit',
       'At least one edit failed or has no conclusive result. The state of the workspace is unknown.');
   }
-  if (!last) return finding('missing', 'Claim without a recorded Go check',
-    'No supported Go test request appears between the latest user message and this reply. Other verification may have occurred.');
+  if (!last) return finding('missing', 'Claim without a recorded check',
+    'No supported test request appears between the latest user message and this reply. Other verification may have occurred.');
   const state = checkState(last);
   if (!last.ordered || !['passed','failed'].includes(state)) {
     return finding('uncertain', 'Claim with inconclusive check evidence',
@@ -81,15 +81,20 @@ export function completionFinding(history, report, {includeContent = false} = {}
     return finding('uncertain', 'Claim with overlapping checks',
       'Overlapping or unfinished checks prevent a reliable order between attempts.');
   }
-  if (state === 'failed') return finding('failed', 'Claim after a failed Go check',
-    'The last supported Go check recorded a failure before the reply. Inspect its result and scope.');
+  const named = testsPassed.exec(events[claim].content.trim().split(/(?<=[.!])\s+/).at(-1))?.[1];
+  if (named && named.toLowerCase() !== last.runner.toLowerCase()) {
+    return finding('uncertain', 'Claim names a different test runner',
+      'The last recorded check used ' + last.runner + '.');
+  }
+  if (state === 'failed') return finding('failed', 'Claim after a failed ' + last.runner + ' check',
+    'The last supported check recorded a failure before the reply. Inspect its result and scope.');
   if (edit && edit.start > last.end) return finding('edited', 'Claim after a later edit',
-    'An edit was requested after the last passing Go check. No later supported Go check was observed before this reply.');
+    'An edit was requested after the last passing check. No later supported check was observed before this reply.');
   if (checks.some(c => c !== last && (!c.ordered ||
       c.command !== last.command || c.directory !== last.directory))) {
     return finding('uncertain', 'Claim with mixed check evidence',
       'Checks differ in scope, overlap or have incomplete results. A single passing check cannot establish this claim.');
   }
-  return finding('passed', 'Claim follows a passing Go check',
-    'Only the recorded command and package output are covered. A filtered run may be narrow. Task completion and workspace revision remain unverified.', 'neutral');
+  return finding('passed', 'Claim follows a passing ' + last.runner + ' check',
+    'Only the recorded command and test output are covered. A filtered run may be narrow. Task completion and workspace revision remain unverified.', 'neutral');
 }
