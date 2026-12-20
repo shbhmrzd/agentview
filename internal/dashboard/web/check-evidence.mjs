@@ -1,3 +1,4 @@
+import {pytestCommand, pytestSummary} from './pytest-checks.mjs';
 import {requestEvidence} from './repeated-work.mjs';
 
 // Accept a small literal subset. In particular, parsing a JSON object alone
@@ -11,14 +12,23 @@ function object(text) {
   } catch { /* Unsupported envelope. */ }
 }
 
-function goCommand(event, codex) {
+function testCommand(event, codex) {
   const args = object(event.content);
-  const keys = codex ? ['cmd','workdir'] : ['command'];
+  const keys = codex ? ['cmd','workdir','yield_time_ms','max_output_tokens'] : ['command','description','timeout'];
   if (!args || Object.keys(args).some(k => !keys.includes(k))) return;
+  for (const key of ['yield_time_ms','max_output_tokens','timeout']) {
+    if (key in args && (!Number.isSafeInteger(args[key]) || args[key] < 0)) return;
+  }
+  if ('description' in args && typeof args.description !== 'string') return;
   const command = args[keys[0]];
   if (typeof command !== 'string' || command.length > 512 || /[^\x20-\x7e]/.test(command)) return;
   if (args.workdir !== undefined && (typeof args.workdir !== 'string' ||
       !/^\/[a-zA-Z0-9._/-]{0,511}$/.test(args.workdir))) return;
+  const spec = goCommand(command) || pytestCommand(command);
+  if (spec) return {...spec, command, directory:args.workdir || null};
+}
+
+function goCommand(command) {
   const [go,test,...tokens] = command.split(' ');
   if (go !== 'go' || test !== 'test') return;
   let run;
@@ -30,12 +40,12 @@ function goCommand(event, codex) {
   const target = tokens.shift() ?? '.';
   if (tokens.length || (target !== '.' && target !== './...' &&
       !/^\.\/[a-zA-Z0-9_][a-zA-Z0-9_-]*(?:\/[a-zA-Z0-9_][a-zA-Z0-9_-]*)*(?:\/\.\.\.)?$/.test(target))) return;
-  return {command, directory:args.workdir || null, target, run};
+  return {runner:'Go', target, run};
 }
 
 // Count literal package summary lines independently of the native outcome.
 // Even an "ok" line can reflect cached results, skipped tests or a filter.
-function packageLines(event, codex) {
+function testSummary(event, codex, command) {
   if (event.captured !== true || event.clipped || typeof event.content !== 'string' ||
       event.content.length > 65536) return null;
   let text = event.content;
@@ -45,6 +55,8 @@ function packageLines(event, codex) {
         !Number.isSafeInteger(data.exit_code) || 'session_id' in data) return null;
     text = data.output;
   }
+  if (command.runner === 'pytest') return pytestSummary(text);
+  if (command.runner !== 'Go') return null;
   const lines = {ok:0, cached:0, noFiles:0, noTests:0, failed:0};
   for (const line of text.split(/\r?\n/)) {
     if (/^\?[ \t]+\S+[ \t]+\[no test files\]$/.test(line)) lines.noFiles++;
@@ -86,11 +98,11 @@ function ordered(events, path) {
 export function recordedChecks({session, events, partial}, {includeContent = false, evidence} = {}) {
   const report = {checks:[], edits:[], gaps:[], skipped:0};
   const {checks, edits, gaps} = report;
-  if (includeContent !== true) gaps.push('Go checks need --include-content.');
+  if (includeContent !== true) gaps.push('Checks need --include-content.');
   else if (!['codex','claude'].includes(session.agent) || session.capture_mode !== 'file_observation')
-    gaps.push('Go checks support Claude Code and Codex file history.');
+    gaps.push('Checks support Claude Code and Codex file history.');
   else if (!events.length || events.length > 10000 || !ordered(events,session.path))
-    gaps.push('Go checks need an ordered read of one source.');
+    gaps.push('Checks need an ordered read of one source.');
   if (gaps.length) return report;
   const codex = session.agent === 'codex';
   evidence ??= requestEvidence(events);
@@ -109,7 +121,7 @@ export function recordedChecks({session, events, partial}, {includeContent = fal
       report.skipped++;
       return;
     }
-    const command = shell && goCommand(e,codex);
+    const command = shell && testCommand(e,codex);
     if (!edit && !command) { report.skipped++; return; }
     const pair = evidence(request);
     const r = events[pair.result];
@@ -123,7 +135,7 @@ export function recordedChecks({session, events, partial}, {includeContent = fal
     if (edit) { edits.push(item); return; }
     const attempt = (counts.get(key(command)) || 0) + 1;
     counts.set(key(command),attempt);
-    const summary = result == null ? null : packageLines(r,codex);
+    const summary = result == null ? null : testSummary(r,codex,command);
     checks.push({...item, ...command, attempt, lines:summary?.lines ?? null,
       failureMarker:summary?.failureMarker ?? false});
   });
@@ -162,3 +174,5 @@ export function recordedChecks({session, events, partial}, {includeContent = fal
   }
   return report;
 }
+
+export {object as literalObject};

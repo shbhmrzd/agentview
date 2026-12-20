@@ -185,3 +185,23 @@ test('overlapping identical tool calls show exact inputs in source order without
   await expect(page.locator('.verification-order')).toHaveText(['1','2','3','4']);
   await expect(page.locator('#verification-evidence')).toContainText('{"cmd":"npm test"}');
 });
+
+const shellCheck = (call_id,cmd,output,exit_code=0) => [
+  item({type:'function_call',call_id,name:'exec_command',arguments:JSON.stringify({cmd,workdir:'/demo/build',yield_time_ms:500})}),
+  item({type:'function_call_output',call_id,output:JSON.stringify({exit_code,output})}),
+];
+
+test('pytest shows the matching retry and the final claim with its own recorded results', async ({dashboard,page}) => {
+  const cmd = 'python3 -m pytest -q tests/test_cart.py';
+  await dashboard({'rollout-cart.jsonl':[session('cart'),message('Test checkout.','user'),
+    ...shellCheck('first',cmd,'1 failed in 0.01s',1), ...shellCheck('retry',cmd,'2 passed in 0.02s'),
+    message('All tests passed.')]});
+  await page.locator('#verification-open').click();
+  const evidence = page.locator('#verification-evidence');
+  await expect(evidence).toContainText('Claim follows a passing pytest check');
+  await page.locator('.verification-item[data-kind=retry]').click();
+  await expect(evidence).toContainText('Matching rerun passed');
+  await expect(evidence).toContainText(cmd);
+  await expect(evidence).toContainText('1 failed in 0.01s');
+  await expect(evidence).toContainText('2 passed in 0.02s');
+});
