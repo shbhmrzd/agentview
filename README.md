@@ -75,6 +75,8 @@ A successful tool return needs supporting test output. Cached results, empty run
 | Go | `go test -run TestCart ./...` | An uncached `ok` package line |
 | pytest | `pytest -q tests/test_cart.py` or `python3 -m pytest -k cart` | A final pytest summary with at least one pass |
 | npm | `npm test` or `npm run test:e2e` | Consistent passing Node TAP or spec, Jest, Vitest or Playwright list reporter counts. A script exit alone is inconclusive. |
+| Maven | `mvn test` or `./mvnw verify -Dtest=CartTest` | Aggregate test counts with at least one executed test and no failures or errors |
+| Gradle | `gradle test` or `./gradlew :shop:test --tests CartTest` | Passing events or test counts under the requested task. A successful build alone stays inconclusive. Enable test logging to capture individual results. |
 
 Commands and directory arguments must match exactly for retries. Compound shell commands, unsupported flags, clipped output and ambiguous pairings can leave gaps. A recorded result cannot establish overall task correctness.
 

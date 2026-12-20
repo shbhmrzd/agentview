@@ -218,3 +218,21 @@ test('npm script success alone stays inconclusive beside a passing Jest run', as
   await expect(evidence).toContainText('Tests: 2 passed, 2 total');
   await expect(evidence).not.toContainText('Script completed');
 });
+
+test('Maven and Gradle reports keep build success, test evidence and cached reruns distinct', async ({dashboard,page}) => {
+  await dashboard({'rollout-jvm.jsonl':[session('jvm'),
+    ...shellCheck('mvn','./mvnw test','[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0\n[INFO] BUILD SUCCESS'),
+    ...shellCheck('fresh','gradle test','> Task :test\nCartTest > total PASSED\nBUILD SUCCESSFUL in 7s'),
+    ...shellCheck('cached','./gradlew :shop:test','> Task :shop:test UP-TO-DATE\nBUILD SUCCESSFUL in 5s'),
+    ...shellCheck('build','mvn verify','[INFO] BUILD SUCCESS')]});
+  await page.locator('#verification-open').click();
+  const evidence = page.locator('#verification-evidence');
+  await expect(evidence).toContainText('Check inconclusive');
+  await expect(evidence).toContainText('mvn verify');
+  for (const [title,summary] of [['Gradle check passed','CartTest > total PASSED'],
+    ['Maven check passed','Tests run: 1'], ['Cached check','UP-TO-DATE']]) {
+    await page.locator('.verification-item').filter({hasText:title}).click();
+    await expect(evidence).toContainText(summary);
+    await expect(evidence).not.toContainText('mvn verify');
+  }
+});
