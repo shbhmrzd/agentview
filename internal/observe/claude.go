@@ -51,13 +51,20 @@ func (n *claudeDecoder) Decode(r Record, base Event) []Event {
 	case "attachment":
 		var attachment struct {
 			Attachment struct {
-				Type string `json:"type"`
+				Type     string          `json:"type"`
+				Filename json.RawMessage `json:"filename"`
 			} `json:"attachment"`
 		}
 		if json.Unmarshal(r.Data, &attachment) == nil && (attachment.Attachment.Type == "prompt_snapshot" || attachment.Attachment.Type == "budget_usd") {
 			return []Event{ignored(base)}
 		}
-		return []Event{unsupported(base)}
+		base = unsupported(base)
+		base.NativeSubtype = attachment.Attachment.Type
+		var filename string
+		if n.includeContent && base.NativeSubtype == "edited_text_file" && json.Unmarshal(attachment.Attachment.Filename, &filename) == nil {
+			base.ChangedFilePath = filename
+		}
+		return []Event{base}
 	case "custom-title", "ai-title":
 		// custom-title is the user's name for the session; ai-title is the
 		// title Claude Code generated. Keep the source so a generated title
@@ -166,10 +173,18 @@ func (n *claudeDecoder) Decode(r Record, base Event) []Event {
 		// This optional field also contains strings, arrays and provider-specific
 		// objects. Its shape must never invalidate the message or error evidence.
 		var result struct {
-			AgentID string `json:"agentId"`
+			AgentID  string          `json:"agentId"`
+			FilePath json.RawMessage `json:"filePath"`
 		}
 		if json.Unmarshal(row.ToolUseResult, &result) != nil {
-			result.AgentID = ""
+			result.AgentID, result.FilePath = "", nil
+		}
+		// Successful file edits carry no is_error flag; their record-level
+		// result is an object naming the file. Like AgentReturn, this is kept
+		// only when the record has exactly one tool result.
+		var filePath string
+		if len(events) == 1 && events[0].Kind == "tool.result" && json.Unmarshal(result.FilePath, &filePath) == nil && filePath != "" {
+			events[0].ResultFilePath = true
 		}
 		for i := range events {
 			if n.includeContent && (events[i].Kind == "tool.requested" || events[i].Kind == "tool.result") {
