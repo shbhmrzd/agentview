@@ -35,7 +35,7 @@ function recipient(parent, result, sessions) {
   return child;
 }
 
-function heading(e) {
+export function replayHeading(e) {
   if (e.inherited) return 'Inherited record';
   if (e.return_state === 'completed') return 'Recorded agent return';
   if (e.kind === 'tool.requested') {
@@ -58,7 +58,7 @@ export function replayPrefix(parent, sessions, events, cursor) {
   if (!Number.isInteger(cursor) || cursor < 0 || cursor > limit) throw Error('Invalid replay position.');
   const prefix = events.slice(0,cursor);
   const pairs = requestEvidence(prefix);
-  const rows = prefix.map((event,index) => ({index,title:heading(event),event,links:[],note:''}));
+  const rows = prefix.map((event,index) => ({index,title:replayHeading(event),event,links:[],note:''}));
   const join = (from,to,left,right) => {
     rows[from].links.push({label:left,index:to});
     rows[to].links.push({label:right,index:from});
