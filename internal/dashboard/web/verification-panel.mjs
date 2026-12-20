@@ -1,5 +1,6 @@
+import {delegationLinks, sameDelegation, delegatedChecks} from './delegated-verification.mjs';
 import {loadWorkHistory, HistoryOwnerError} from './work-findings.mjs';
-import {providerName} from './helpers.mjs';
+import {providerName, spawnInstruction} from './helpers.mjs';
 import {shortID} from './conversations.mjs';
 import {verificationReport} from './verification.mjs';
 import {completionFinding} from './verification-claims.mjs';
@@ -34,7 +35,12 @@ function showEvidence(pane, item, events, provenance) {
     pane.append(el('blockquote', statement.content.trim()));
   }
   pane.append(description);
-  for (const {index, label} of item.links) {
+  appendRecords(pane, item.links, events, provenance, item.kind !== 'claim');
+  pane.scrollTop = 0;
+}
+
+function appendRecords(pane, links, events, provenance, expand) {
+  for (const {index, label} of links) {
     const event = events[index];
     const detail = el('details', null, 'verification-record');
     const summary = el('summary');
@@ -53,10 +59,9 @@ function showEvidence(pane, item, events, provenance) {
     detail.append(el('pre', text.slice(0,32768)));
     if (event.clipped || text.length > 32768) detail.append(el('p', 'Preview truncated.'));
     detail.append(provenance(event));
-    detail.open = item.kind !== 'claim' && event.kind === 'tool.result';
+    detail.open = expand && event.kind === 'tool.result';
     pane.append(detail);
   }
-  pane.scrollTop = 0;
 }
 
 function renderReport(body, history, provenance) {
@@ -78,8 +83,12 @@ function renderReport(body, history, provenance) {
   const limits = el('details', null, 'verification-method');
   limits.append(el('summary', 'What counts as verification?'),
     el('p', 'This view compares literal Go, pytest, npm, Maven and Gradle test commands and their directory arguments in one source. A passing check needs a successful result and a supported test summary. Cached results and empty runs stay separate. Other tools match on exact recorded input only.'),
-    el('p', 'Edit tools report outcomes without proving which revision was tested. Only a standalone completion statement at the end of the latest user task is considered. The report cannot establish task correctness or include work in other agents. Reads stop after 25 pages or 16 MiB of event text.'));
+    el('p', 'Edit tools report outcomes without proving which revision was tested. Only a standalone completion statement at the end of the latest user task is considered. Each agent is assessed separately. A child’s result cannot certify a parent’s work. Reads stop after 25 pages or 16 MiB of event text.'));
   body.append(limits);
+  renderItems(body, items, history, provenance);
+}
+
+function renderItems(body, items, history, provenance) {
   if (!items.length) {
     body.append(el('h3', 'No findings available'),
       el('p', 'This read may lack supported checks, edits, failed tool requests or a clear completion claim. Open History to inspect other records.'));
@@ -113,6 +122,7 @@ function renderReport(body, history, provenance) {
       const label = kinds[item.kind] + ' · ' + (location.length === 1 ? 'Event ' : 'Events ') +
         location[0] + (location.length > 1 ? '–' + location.at(-1) : '');
       button.append(el('span', label), el('strong',item.title));
+      if (item.command) button.append(el('span',item.command,'verification-command'));
       button.onclick = () => {
         active?.setAttribute('aria-pressed','false');
         active = button;
@@ -147,12 +157,14 @@ function renderReport(body, history, provenance) {
 export function createVerification({api, inventory, selected, provenance}) {
   const dialog = $('verification-dialog'), body = $('verification-body');
   const status = $('verification-status'), reload = $('verification-refresh');
-  let sourceID, owner, controller;
+  let sourceID, owner, controller, activeLink;
+  const changed = (a,b) => a.last_activity !== b.last_activity || a.live_count !== b.live_count ||
+    a.last_update_at !== b.last_update_at;
   const current = () => inventory()?.sessions.find(source => source.id === sourceID);
 
   function reset(message) {
     controller?.abort();
-    controller = owner = null;
+    controller = owner = activeLink = null;
     body.replaceChildren();
     $('verification-new').hidden = true;
     reload.textContent = 'Reload evidence';
@@ -165,8 +177,22 @@ export function createVerification({api, inventory, selected, provenance}) {
       reset('Source changed or disconnected. Reload to check the current source.');
       return;
     }
-    if (source.last_activity !== owner.last_activity || source.live_count !== owner.live_count ||
-        source.last_update_at !== owner.last_update_at) $('verification-new').hidden = false;
+    if (activeLink) {
+      // A later parent record can resume or reassign this child. Never use
+      // its new history with the previous launch snapshot.
+      if (changed(source, owner)) {
+        reset('Parent activity changed. Reload evidence before inspecting child checks.');
+        return;
+      }
+      const sessions = inventory().sessions;
+      if (!sameDelegation(activeLink, sessions)) {
+        reset('Child source or delegation changed. Reload evidence to inspect the current links.');
+        return;
+      }
+      const child = sessions.find(s => s.id === activeLink.child.id);
+      if (changed(child, activeLink.child)) $('verification-new').hidden = false;
+    }
+    if (changed(source, owner)) $('verification-new').hidden = false;
   }
   async function read() {
     reset('');
@@ -195,16 +221,100 @@ export function createVerification({api, inventory, selected, provenance}) {
       if (signal.aborted || !dialog.open) return;
       refresh();
       if (signal.aborted) return;
-      renderReport(body, {session:source, ...history}, provenance);
-      status.textContent = history.events.length + ' events · Source order · Read at ' +
-        new Date(history.readAt).toLocaleTimeString();
-      reload.textContent = 'Reload evidence';
       controller = null;
+      showSources({session:source, ...history});
     } catch (error) {
       if (!signal.aborted) reset(error instanceof HistoryOwnerError ? error.message :
         'Could not verify a consistent history. Reload evidence to try again.');
     }
   }
+  // Read one child only after selection. Switching back restores the exact
+  // parent snapshot, filter and selected finding without fetching it again.
+  function showSources(parent) {
+    const {links, gaps} = delegationLinks(parent, inventory().sessions, {includeContent:true});
+    const choices = el('div', null, 'verification-children');
+    const content = el('div'), original = el('div');
+    const picker = el('select');
+    picker.setAttribute('aria-label','Verification source');
+    picker.add(new Option('This agent', 'parent'));
+    for (const {child} of links) {
+      const name = child.context.agent_path || child.context.name || child.context.agent_id || child.session_id;
+      picker.add(new Option('Child · ' + name + ' · ' + shortID(child.id), child.id));
+    }
+    if (links.length) {
+      choices.append(el('strong','Delegated checks · ' + links.length), picker);
+      body.append(choices);
+    }
+    if (gaps.length) body.append(el('p',gaps.join(' '),'verification-warning'));
+    body.append(content);
+    renderReport(original, parent, provenance);
+    const stamp = history => history.events.length + ' events · Source order · Read at ' +
+      new Date(history.readAt).toLocaleTimeString();
+
+    async function select() {
+      controller?.abort();
+      controller = null;
+      activeLink = links.find(link => link.child.id === picker.value);
+      $('verification-new').hidden = true;
+      refresh();
+      if (!owner) return;
+      const link = activeLink;
+      reload.textContent = 'Reload evidence';
+      if (!link) {
+        content.replaceChildren(original);
+        status.textContent = stamp(parent);
+        return;
+      }
+      const {child} = link;
+      const receipt = el('details',null,'verification-receipt');
+      receipt.append(el('summary','Parent request and launch result · Events ' +
+        (link.request + 1) + '–' + (link.result + 1)));
+      appendRecords(receipt, [{index:link.request,label:'Parent request'}, {index:link.result,label:'Launch result'}],
+        parent.events, provenance, false);
+      const report = el('div');
+      const task = spawnInstruction([{result:parent.events[link.result]}]);
+      content.replaceChildren();
+      if (task) content.append(el('p','Original assignment · ' + (task.length > 200 ? task.slice(0,200) + '…' : task)));
+      if (link.laterEdit) {
+        const {request,result} = link.laterEdit;
+        const completed = parent.events[link.result].return_state === 'completed';
+        const summary = completed ? 'The parent recorded a successful edit after the child returned.' :
+          'The parent recorded a successful edit after launch. Its order relative to child tests is unknown.';
+        content.append(el('p',summary,'verification-warning'));
+        appendRecords(receipt, [{index:request,label:'Later parent edit'}, {index:result,label:'Edit result'}],
+          parent.events, provenance, false);
+      }
+      content.append(receipt, report);
+      controller = new AbortController();
+      const {signal} = controller;
+      status.textContent = 'Reading child checks…';
+      reload.textContent = 'Cancel read';
+      try {
+        const history = await loadWorkHistory(api, child, signal, n => {
+          if (!signal.aborted) status.textContent = n + ' child events read…';
+        });
+        if (signal.aborted || !dialog.open) return;
+        refresh();
+        if (signal.aborted) return;
+        const result = delegatedChecks(link, {session:child, ...history}, {includeContent:true});
+        status.textContent = 'Child history · ' + child.session_id + ' · ' + stamp(history);
+        if (result.gaps.length) report.append(el('p',result.gaps.join(' '),'verification-warning'));
+        if (result.items.length) renderItems(report, result.items.reverse(), history, provenance);
+      } catch (error) {
+        if (signal.aborted) return;
+        status.textContent = error instanceof HistoryOwnerError ? error.message :
+          'Could not read this child consistently. Reload evidence to try again.';
+      } finally {
+        if (!signal.aborted) {
+          reload.textContent = 'Reload evidence';
+          controller = null;
+        }
+      }
+    }
+    picker.onchange = select;
+    select();
+  }
+
   function open(sourceIDToRead) {
     sourceID = sourceIDToRead;
     dialog.showModal();
