@@ -114,6 +114,9 @@ func (n *codexDecoder) payload(base Event, typ string, raw json.RawMessage) []Ev
 		base.SessionID, base.GroupSessionID = n.sessionID, n.groupSessionID
 		base.ParentThreadID, base.ForkedFromID = payload.ParentThreadID, payload.ForkedFromID
 		base.Kind = "session.metadata"
+		if n.includeContent {
+			base.RecordCWD = recordCWD(payload.Cwd)
+		}
 	case "response_item":
 		switch payload.Type {
 		case "message":
@@ -183,6 +186,9 @@ func (n *codexDecoder) payload(base Event, typ string, raw json.RawMessage) []Ev
 	case "turn_context":
 		n.debug.Model, n.debug.Effort = payload.Model, payload.Effort
 		base.Kind = "session.context"
+		if n.includeContent {
+			base.RecordCWD = recordCWD(payload.Cwd)
+		}
 	case "token_usage_record":
 		if payload.ThreadID != "" && payload.ThreadID != n.sessionID {
 			return []Event{ignored(base)}

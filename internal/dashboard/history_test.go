@@ -18,7 +18,7 @@ func TestPagedHistoryPreservesAllRecordsAndCrossPagePairs(t *testing.T) {
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	path := filepath.Join(root, "rollout-test.jsonl")
 	var data strings.Builder
-	data.WriteString(`{"type":"session_meta","payload":{"id":"parent"}}` + "\n")
+	data.WriteString(`{"type":"session_meta","payload":{"id":"parent","cwd":"/frozen"}}` + "\n")
 	for i := 0; i < 198; i++ {
 		fmt.Fprintf(&data, "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":\"message %d\"}}\n", i)
 	}
@@ -29,7 +29,7 @@ func TestPagedHistoryPreservesAllRecordsAndCrossPagePairs(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := NewServer(Options{Roots: []Root{{Agent: "codex", Path: root}}, IncludeContent: true, Poll: time.Second, MaxRecordBytes: 1024}, "127.0.0.1:7433")
-	s.Store.Apply(observe.Event{Agent: "codex", Source: observe.Source{Path: path, Generation: 1}})
+	s.Store.Apply(observe.Event{Agent: "codex", WorkingDirectory: "/inventory", Source: observe.Source{Path: path, Generation: 1}})
 	get := func(cursor string) historyPage {
 		t.Helper()
 		r := httptest.NewRequest("GET", "http://"+s.authority+"/api/history?id="+sourceID("codex", path)+"&cursor="+cursor, nil)
@@ -53,6 +53,9 @@ func TestPagedHistoryPreservesAllRecordsAndCrossPagePairs(t *testing.T) {
 	if b.Events[0].Request == nil || b.Events[0].Request.Content != "payload" || !b.Events[0].Error || len(b.Events[1].PrecedingCalls) != 1 {
 		t.Fatalf("lost cross-page evidence: %+v", b.Events)
 	}
+	if a.Events[198].ContextCWD != "/frozen" || b.Events[0].ContextCWD != "/frozen" || b.Events[1].ContextCWD != "" {
+		t.Fatal("history lost recorded directory across pages or exposed it outside tool entries")
+	}
 	if a.Source.ReaderID == "" || a.Source.ReaderID != b.Source.ReaderID {
 		t.Fatal("page reader identity changed")
 	}
@@ -75,7 +78,7 @@ func TestRedactedExportOmitsPrivateFieldsAndMarksCompletion(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
 	body := w.Body.String()
-	if w.Code != 200 || strings.Contains(body, "PRIVATE_FIXTURE") || strings.Contains(body, root) || strings.Contains(body, "fixture-parent") || !strings.Contains(body, `"complete":true`) || !strings.Contains(body, `"status":"failure"`) {
+	if w.Code != 200 || strings.Contains(body, "PRIVATE_FIXTURE") || strings.Contains(body, root) || strings.Contains(body, "fixture-parent") || strings.Contains(body, "/demo/project") || !strings.Contains(body, `"complete":true`) || !strings.Contains(body, `"status":"failure"`) {
 		t.Fatal(body)
 	}
 }

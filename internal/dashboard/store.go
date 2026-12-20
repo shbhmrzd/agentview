@@ -30,6 +30,7 @@ type Entry struct {
 	FailureAnchor      string `json:"failure_anchor,omitempty"`
 	ParentPromptAnchor string `json:"parent_prompt_anchor,omitempty"`
 	Workdir            string `json:"workdir,omitempty"`
+	ContextCWD         string `json:"context_cwd,omitempty"` // History only. A recorded hint, not the tool's effective workdir.
 
 	PromptAnchor      string                 `json:"prompt_anchor,omitempty"`
 	AnswerHash        string                 `json:"answer_hash,omitempty"`

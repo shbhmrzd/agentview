@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path"
 	"strings"
 	"time"
+	"unicode"
 )
 
 type Event struct {
@@ -14,6 +16,9 @@ type Event struct {
 	RecordDigest     [sha256.Size]byte `json:"-"`
 	Metadata         *SourceMetadata   `json:"source_metadata,omitempty"`
 	SnapshotCoverage *SnapshotCoverage `json:"snapshot_coverage,omitempty"`
+	// RecordCWD is a directory explicitly reported on this native record.
+	// Unlike WorkingDirectory it never carries over from inventory metadata.
+	RecordCWD string `json:"-"`
 	// OutlineAnchor identifies a recorded block across content-enabled history reads.
 	// Request anchors also bind failed results to their paired request when available.
 	OutlineAnchor   string `json:"-"`
@@ -74,6 +79,20 @@ type Event struct {
 	ContentCaptured   bool           `json:"content_captured"`
 	Content           string         `json:"content,omitempty"`
 	Detail            string         `json:"detail,omitempty"`
+}
+
+// Preserve the exact recorded path or omit it. Truncating or cleaning it
+// could make distinct directories look identical in a historical comparison.
+func recordCWD(dir string) string {
+	if len(dir) > 512 || !strings.HasPrefix(dir, "/") || path.Clean(dir) != dir {
+		return ""
+	}
+	for _, r := range dir {
+		if !unicode.IsPrint(r) || r == '\uFFFD' || r == '\\' {
+			return ""
+		}
+	}
+	return dir
 }
 
 // Failed reports an explicit native error or a normalized failure outcome.
