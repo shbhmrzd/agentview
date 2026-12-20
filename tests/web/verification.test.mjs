@@ -177,3 +177,21 @@ test('pytest checks cannot refresh a different runner, path or filter', () => {
   assert.equal(checks[0].runner,'pytest');
   assert.equal(checkState(checks[0]),'passed');
 });
+
+test('Codex process headers require one matching exit and an explicit output boundary', () => {
+  const a = request('test','pytest -q');
+  const status = content => statuses([a,{...result(a),content}])[0];
+  for (const header of ['Exit code: 0\nOutput:', 'Wall time: 1 second\nProcess exited with code 0\nFinal output:',
+    'Chunk ID: 37ac\nWall time: 0.029 seconds\nProcess exited with code 0\nOriginal token count: 20\nOutput:']) {
+    assert.equal(status(header+'\n2 passed in 0.10s'),'passed');
+    assert.equal(status((header+'\n2 passed in 0.10s').replaceAll('\n','\r\n')),'passed');
+  }
+  for (const header of ['Exit code: 1\nOutput:', 'Process exited with code 0', 'Output:',
+    'Exit code: 0\nExit code: 0\nOutput:', 'Exit code: 0\nProcess running with session ID 23\nOutput:',
+    'Exit code: 0\nOutput:\nProcess exited with code 0\nFinal output:', 'Exit code: 0\nOutput:\nExit code: 1',
+    'Exit code: 0\nOutput:\nWarning: truncated output', 'Script completed\nExit code: 0\nOutput:']) {
+    assert.equal(status(header+'\n2 passed in 0.10s'),'unknown',header);
+  }
+  assert.equal(status('Exit code: 0\nOutput:\n2 passed in 0.10s\n…23 tokens truncated…'),'unknown');
+  assert.equal(status('Exit code: 0\nOutput:\nTests: 2 passed, 2 total'),'unknown');
+});
