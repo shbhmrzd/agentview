@@ -47,3 +47,24 @@ test('Rovo partial saves retain accepted contents, recover, and discover new ses
  await mkdir(join(root,'new'));await writeFile(join(root,'new','session_context.json'),JSON.stringify({id:'new-rovo-session',message_history:[]}));await expect(page.locator('#session-list button')).toHaveCount(2);
  await expect(page.locator('#detail-status')).not.toHaveText('New activity');
 });
+
+test('repeated Rovo bash commands link the saved failure and possible retry',async({page})=>{
+ const run=(id,outcome)=>[
+  {kind:'response',parts:[{part_kind:'tool-call',tool_name:'bash',tool_call_id:id,args:{command:'go test ./...'}}]},
+  {kind:'request',parts:[{part_kind:'tool-return',tool_name:'bash',tool_call_id:id,content:'result '+id,outcome}]},
+  {kind:'response',parts:[{part_kind:'text',content:'reply '+id}]},
+ ];
+ await replace(JSON.stringify({id:'rovo-demo',message_history:[...run('first','failed'),...run('second','success')]}));
+ await expect(page.locator('#detail-status')).toHaveText('Snapshot changed');
+ await page.getByRole('button',{name:'Repeated work',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Repeated work'});
+ await expect(dialog).toContainText('Saved snapshot only');
+ await expect(dialog).toContainText('bash × 2');
+ await expect(dialog.getByRole('heading',{name:'bash · command'})).toBeVisible();
+ await dialog.getByRole('button',{name:/^Result ·/}).click();
+ await expect(dialog.locator('article')).toContainText('result first');
+ await dialog.getByLabel('Occurrence').selectOption('1');
+ await expect(dialog).toContainText('Possible retry ·');
+ await dialog.getByRole('button',{name:/^Following reply/}).click();
+ await expect(dialog.locator('article')).toContainText('reply second');
+});

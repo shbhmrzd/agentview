@@ -3,7 +3,8 @@
 const maxEvents = 10000;
 const bounded = (text, limit) => typeof text === 'string' && text.length > 0 && text.length <= limit;
 
-function toolKind(name) {
+function toolKind({tool:name, source, native_type}) {
+  if (name === 'bash' && source.kind === 'snapshot' && native_type === 'response:tool-call') return 'command';
   if (['Bash', 'exec_command', 'functions.exec_command', 'shell_command'].includes(name)) return 'command';
   if (['Read', 'read_file', 'functions.read_file'].includes(name)) return 'file read';
   return 'tool';
@@ -106,7 +107,7 @@ export function analyzeRepeatedWork(events, {includeContent = false, partial = f
     // Keep the original text, including whitespace, quoting and duplicate
     // JSON keys. Parsing then re-encoding can erase meaningful differences.
     const key = JSON.stringify([e.tool, e.content]);
-    if (!groups.has(key)) groups.set(key, {tool:e.tool, kind:toolKind(e.tool), occurrences:[]});
+    if (!groups.has(key)) groups.set(key, {tool:e.tool, kind:toolKind(e), occurrences:[]});
     const {occurrences} = groups.get(key);
     const previous = occurrences.at(-1);
     const item = evidence(events, calls, index);
