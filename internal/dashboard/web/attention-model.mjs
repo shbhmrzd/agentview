@@ -12,12 +12,10 @@ function recordedTime(value) {
 // as keys so a provisional ID cannot collide with a recorded session ID.
 export function attentionRows(inventory, visibleRows, grouped) {
   const families = new Map();
-  const times = new Map();
   function include(conversation, source) {
     if (!conversation || !(source.metrics?.failure_evidence > 0)) return;
     if (!families.has(conversation)) families.set(conversation, {conversation, sources: []});
     families.get(conversation).sources.push(source);
-    times.set(source, recordedTime(source.metrics.last_failure_at));
   }
   for (const row of visibleRows) {
     if (grouped) {
@@ -27,14 +25,59 @@ export function attentionRows(inventory, visibleRows, grouped) {
     }
   }
 
+  return sortGroups([...families.values()]);
+}
+
+function sortGroups(rows) {
+  const times = new Map();
+  for (const {sources} of rows) {
+    for (const s of sources) times.set(s, recordedTime(s.metrics.last_failure_at));
+  }
   // Stable identifiers break ties so unrelated file updates do not reshuffle
   // equal or undated failures. Never substitute file activity for failure time.
   function newest(a, b) {
     const left = times.get(a), right = times.get(b);
     return right.ms - left.ms || right.remainder - left.remainder;
   }
-  const rows = [...families.values()];
   for (const row of rows) row.sources.sort((a, b) => newest(a, b) || a.id.localeCompare(b.id));
   return rows.sort((a, b) => newest(a.sources[0], b.sources[0]) ||
     a.conversation.id.localeCompare(b.conversation.id) || a.sources[0].id.localeCompare(b.sources[0].id));
+}
+
+// Review is local to this open page. Match the source version as well as
+// the count so a replacement with the same number of failures reopens it.
+export function createReviews() {
+  const seen = new Map();
+  function version(source) {
+    const m = source.metrics;
+    return JSON.stringify([source.agent, source.session_id, source.reader_id,
+      source.generation, source.snapshot_revision, m.failure_evidence, m.last_failure_kind, m.last_failure_at]);
+  }
+  return {
+    mark(source) { seen.set(source.id, version(source)); },
+    undo(source) { seen.delete(source.id); },
+    refresh(sessions) {
+      if (!seen.size) return;
+      const stale = new Set(seen.keys());
+      for (const s of sessions) {
+        if (seen.has(s.id) && s.metrics?.failure_evidence > 0 && seen.get(s.id) === version(s)) stale.delete(s.id);
+      }
+      for (const id of stale) seen.delete(id);
+    },
+    split(rows) {
+      if (!seen.size) return {pending:rows, reviewed:[]};
+      const pending = [], reviewed = [];
+      for (const {conversation, sources} of rows) {
+        const todo = [], done = [];
+        for (const source of sources) {
+          (seen.has(source.id) && seen.get(source.id) === version(source) ? done : todo).push(source);
+        }
+        if (todo.length) pending.push({conversation, sources:todo});
+        if (done.length) reviewed.push({conversation, sources:done});
+      }
+      // A reviewed child must no longer determine the position of its
+      // remaining siblings. Each queue orders just its own evidence.
+      return {pending:sortGroups(pending), reviewed:sortGroups(reviewed)};
+    }
+  };
 }

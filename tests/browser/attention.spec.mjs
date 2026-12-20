@@ -165,3 +165,45 @@ test('Copilot counts child failures once and keeps checkpoint replays out when s
   await expect(results).toHaveCount(2);
   await expect(page.locator('#timeline')).toContainText('Checkpoint replay');
 });
+
+test('reviewing a source survives polls, allows undo and reopens on a new failure', async ({dashboard, page}) => {
+  const file = 'rollout-review.jsonl';
+  const root = await dashboard({[file]: lines([session('review'), ...run('first', 2)])});
+  const count = page.locator('#attention-count');
+  const mark = page.getByRole('button', {name:'Mark reviewed', exact:true});
+  await expect(count).toHaveText('1');
+  await page.locator('#attention-open').click();
+  await mark.click();
+  await expect(count).toHaveText('0');
+  await page.locator('#attention-reviewed').click();
+  await expect(page.locator('.attention-source')).toHaveCount(1);
+  await page.getByRole('button', {name:'Undo review'}).click();
+  await expect(count).toHaveText('1');
+  await page.locator('#attention-pending').click();
+  await mark.click();
+  const path = join(root, file);
+  await appendFile(path, lines(run('successful-retry', 0)));
+  await expect(page.locator('#metric-strip')).toContainText(/Tool calls\s*2/i);
+  await expect(count).toHaveText('0');
+  await appendFile(path, lines(run('second', 2)));
+  await expect(count).toHaveText('1');
+  await expect(page.locator('.attention-source')).toContainText('2 records');
+  await mark.click();
+  await expect(count).toHaveText('0');
+  await page.reload();
+  await expect(count).toHaveText('1');
+});
+
+test('a disconnected queue hides stale actions and restores the current inventory on reconnect', async ({dashboard, page}) => {
+  await dashboard({'rollout-offline.jsonl':lines([session('offline'), ...run('check', 1)])});
+  const count = page.locator('#attention-count');
+  await expect(count).toHaveText('1');
+  await page.locator('#attention-open').click();
+  await page.route('**/api/sessions', route => route.abort());
+  await expect(page.locator('#attention-list')).toContainText('disconnected');
+  await expect(page.locator('.attention-view')).toHaveCount(0);
+  await expect(page.locator('.attention-mark')).toHaveCount(0);
+  await page.unroute('**/api/sessions');
+  await expect(page.locator('.attention-view')).toBeEnabled();
+  await expect(count).toHaveText('1');
+});

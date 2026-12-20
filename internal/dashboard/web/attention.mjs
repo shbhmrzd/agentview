@@ -1,6 +1,6 @@
 import {providerIcon, providerName} from './helpers.mjs';
 import {shortID} from './conversations.mjs';
-import {attentionRows} from './attention-model.mjs';
+import {attentionRows, createReviews} from './attention-model.mjs';
 
 const $ = id => document.getElementById(id);
 const pageSize = 30;
@@ -26,6 +26,9 @@ function sourceStatus(source) {
 export function createAttention({element, agentName, onView}) {
   const dialog = $('attention-dialog'), list = $('attention-list');
   const trigger = $('attention-open'), more = $('attention-more');
+  const reviews = createReviews();
+  const pending = $('attention-pending'), reviewed = $('attention-reviewed');
+  let rows = [], showingReviewed = false, scope = '';
   let groups = [], connected = false, limit = pageSize, signature = '';
 
   function render() {
@@ -42,18 +45,20 @@ export function createAttention({element, agentName, onView}) {
 
     // Update only when displayed evidence changes. Keep keyboard focus and
     // scroll position as the observer refreshes the inventory every second.
-    const key = JSON.stringify([connected, total, visible.map(({conversation:c, sources}) =>
-      [c.id, c.title, c.project, sources.map(s => [s.id, s.session_id, s.generation, s.snapshot_revision, agentName(s), s.status,
+    const key = JSON.stringify([connected, showingReviewed, total, visible.map(({conversation:c, sources}) =>
+      [c.id, c.title, c.project, sources.map(s => [s.id, s.session_id, s.reader_id, s.generation, s.snapshot_revision, agentName(s), s.status,
         s.capture_mode, s.metrics.partial, s.metrics.failure_evidence, s.metrics.last_failure_kind, s.metrics.last_failure_at])])]);
     if (key === signature) return;
     signature = key;
     const focused = document.activeElement.dataset.attentionId;
+    const focusedReview = document.activeElement.classList.contains('attention-mark');
     const scroll = list.scrollTop;
     let restore;
     list.replaceChildren();
     if (!connected || !total) {
       list.append(element('p', 'attention-empty', !connected ? 'Observer disconnected. Waiting for an update…' :
-        'No recorded failures in this list. Try All history or check source diagnostics for coverage gaps.'));
+        showingReviewed ? 'No reviewed sources in this list.' :
+        'No recorded failures left to review in this list. Try All history or check source diagnostics for coverage gaps.'));
     }
     if (connected) for (const {conversation, sources} of visible) {
       const group = element('section', 'attention-group');
@@ -88,8 +93,17 @@ export function createAttention({element, agentName, onView}) {
           dialog.close();
           onView(source);
         };
-        if (focused === source.id) restore = view;
-        row.append(description, view);
+        const actions = element('div', 'attention-actions');
+        const mark = element('button', 'attention-mark', showingReviewed ? 'Undo review' : 'Mark reviewed');
+        mark.dataset.attentionId = source.id;
+        mark.onclick = () => {
+          if (showingReviewed) reviews.undo(source);
+          else reviews.mark(source);
+          refresh();
+        };
+        if (focused === source.id) restore = focusedReview ? mark : view;
+        actions.append(view, mark);
+        row.append(description, actions);
         group.append(row);
       }
       list.append(group);
@@ -99,15 +113,41 @@ export function createAttention({element, agentName, onView}) {
       ? Math.min(limit, total) + ' of ' + total + ' affected sources · Ordered by last recorded failure time'
       : 'Waiting for the local observer';
     list.scrollTop = scroll;
-    if (focused) (restore && !restore.disabled ? restore : list).focus({preventScroll:true});
+    if (focused) {
+      const fallback = connected && !total ? (showingReviewed ? pending : reviewed) : list;
+      (restore && !restore.disabled ? restore : fallback).focus({preventScroll:true});
+    }
   }
 
+  function refresh() {
+    const queues = reviews.split(rows);
+    groups = showingReviewed ? queues.reviewed : queues.pending;
+    const count = queues.pending.length;
+    $('attention-count').textContent = connected ? count : '—';
+    trigger.disabled = !connected;
+    trigger.classList.toggle('has-failures', count > 0);
+    pending.setAttribute('aria-pressed', String(!showingReviewed));
+    reviewed.setAttribute('aria-pressed', String(showingReviewed));
+    pending.textContent = 'To review · ' + queues.pending.length;
+    reviewed.textContent = 'Reviewed · ' + queues.reviewed.length;
+    $('attention-scope').textContent = scope + ' · Counts are conversations. Failures can predate the activity window.';
+    render();
+  }
+
+  function switchView(done) {
+    showingReviewed = done;
+    limit = pageSize;
+    refresh();
+    list.scrollTop = 0;
+  }
+  pending.onclick = () => switchView(false);
+  reviewed.onclick = () => switchView(true);
+  trigger.title = 'Conversations with failures to review in the filtered list';
   trigger.onclick = () => {
     limit = pageSize;
     signature = '';
     dialog.showModal();
-    render();
-    list.scrollTop = 0;
+    switchView(false);
   };
   $('attention-close').onclick = () => dialog.close();
   more.onclick = () => {
@@ -119,17 +159,12 @@ export function createAttention({element, agentName, onView}) {
   };
 
   return {
-    update(inventory, rows, grouped, online, scope) {
+    update(inventory, visible, grouped, online, filterScope, sessions) {
       connected = online;
-      groups = online ? attentionRows(inventory, rows, grouped) : [];
-      const count = groups.length;
-      $('attention-count').textContent = online ? count : '—';
-      trigger.disabled = !online;
-      trigger.classList.toggle('has-failures', count > 0);
-      trigger.title = 'Conversations with recorded failures in the filtered list';
-      $('attention-scope').textContent = (count === 1 ? '1 conversation' : count + ' conversations') +
-        ' · ' + scope + ' · Failures can predate the activity window.';
-      render();
+      scope = filterScope;
+      if (online) reviews.refresh(sessions);
+      rows = online ? attentionRows(inventory, visible, grouped) : [];
+      refresh();
     }
   };
 }
