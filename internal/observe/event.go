@@ -25,7 +25,20 @@ type Event struct {
 	omitFromOutline bool
 	// Decoded Claude completion evidence used while scanning history. The
 	// original message/result remains Content; do not export a second payload.
-	AgentReturn       *AgentReturn  `json:"-"`
+	AgentReturn *AgentReturn `json:"-"`
+	// Claude-only native details read by internal/verify; never exported.
+	// NativeSubtype is an attachment record's attachment.type. ChangedFilePath
+	// is an edited_text_file attachment's filename, set only with content.
+	// ResultFilePath reports that the record-level toolUseResult of a record
+	// with exactly one tool result is an object with a non-empty filePath.
+	NativeSubtype   string `json:"-"`
+	ChangedFilePath string `json:"-"`
+	ResultFilePath  bool   `json:"-"`
+	// WorkingDirectoryChanged reports a Codex thread_settings_applied record
+	// whose cwd differs from the source's working directory. Read by
+	// internal/verify; never exported.
+	WorkingDirectoryChanged bool `json:"-"`
+
 	Call              *CallEvidence `json:"correlation,omitempty"`
 	PrecedingCalls    []string      `json:"preceding_calls,omitempty"`
 	EvidenceGap       string        `json:"evidence_gap,omitempty"`

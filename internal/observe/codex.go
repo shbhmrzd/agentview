@@ -173,6 +173,16 @@ func (n *codexDecoder) payload(base Event, typ string, raw json.RawMessage) []Ev
 			// Transcript messages use response_item as their canonical source;
 			// event_msg copies do not become duplicate conversation messages.
 			base = ignored(base)
+		case "thread_settings_applied":
+			base = unsupported(base)
+			var settings struct {
+				ThreadSettings struct {
+					Cwd string `json:"cwd"`
+				} `json:"thread_settings"`
+			}
+			if json.Unmarshal(raw, &settings) == nil && settings.ThreadSettings.Cwd != "" && settings.ThreadSettings.Cwd != n.workingDirectory {
+				base.WorkingDirectoryChanged = true
+			}
 		default:
 			base = unsupported(base)
 		}
