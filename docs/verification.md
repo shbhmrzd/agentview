@@ -244,3 +244,13 @@ Parent event numbers and related source numbers start at one. The latter follow 
 Summary JSON has `kind` set to `verification_summary`, `schema_version` 1 and separate `parent`, `related` and `delegations` fields. Each scope shows its latest established attempt or its last inconclusive attempt. A later unresolved attempt or possible external change is flagged separately. The gap counts on a source reflect its independent coverage. The `follow_ups` list suggests where to look next. Only known labels, counts, evidence positions and outcomes are included. The summary is still private work metadata.
 
 Use at most 32 related regular files, 64 MiB and 100,000 events combined. Duplicate files and failed reads stop the report. Each source is a separate snapshot. There is no common clock or atomic snapshot across agents.
+
+### Compare recorded commits
+
+For a linked child, the summary includes a revision comparison on the displayed check. Open its `revision` in JSON for the reason and available byte offsets. A matching commit never updates the parent's check history.
+
+- `same_revision` requires matching full Git object IDs, an explicit matching working directory, clean recorded status immediately before and after a supported direct child Go test, and a matching final status in the parent.
+- `different_revision` means the parent's recorded commit differs from the child's stable commit. The file contents might still be identical.
+- `unknown` covers missing evidence, dirty or changing workspaces, different directories, overlapping calls, indirect tests and unsupported formats.
+
+The supported status command is `git status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=none`. AgentView only reads existing records. It never invokes Git or runs a test. Matching observations cannot exclude temporary changes, ignored files or environment differences.

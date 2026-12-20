@@ -31,19 +31,20 @@ type sourceSummary struct {
 	Gaps         map[string]int `json:"gaps"`
 }
 type scopeSummary struct {
-	Tool            string `json:"tool"`
-	Narrow          bool   `json:"narrow"`
-	Status          string `json:"status"`
-	Outcome         string `json:"outcome"`
-	Relation        string `json:"relation_to_edit"`
-	Request         int64  `json:"request_offset"`
-	Result          *int64 `json:"result_offset,omitempty"`
-	ViaBroaderScope bool   `json:"via_broader_scope,omitempty"`
-	PossibleChange  bool   `json:"possible_change_after_check,omitempty"`
-	LaterUnresolved bool   `json:"later_unresolved_attempt,omitempty"`
+	Revision        *verify.RevisionComparison `json:"revision,omitempty"`
+	Tool            string                     `json:"tool"`
+	Narrow          bool                       `json:"narrow"`
+	Status          string                     `json:"status"`
+	Outcome         string                     `json:"outcome"`
+	Relation        string                     `json:"relation_to_edit"`
+	Request         int64                      `json:"request_offset"`
+	Result          *int64                     `json:"result_offset,omitempty"`
+	ViaBroaderScope bool                       `json:"via_broader_scope,omitempty"`
+	PossibleChange  bool                       `json:"possible_change_after_check,omitempty"`
+	LaterUnresolved bool                       `json:"later_unresolved_attempt,omitempty"`
 }
 
-func summarizeSource(agent, relationship string, events []observe.Event) sourceSummary {
+func summarizeSource(agent, relationship string, events, parent []observe.Event) sourceSummary {
 	report := verify.Analyze(events)
 	s := sourceSummary{Agent: agent, Relationship: relationship, Checks: []scopeSummary{}, Gaps: map[string]int{}}
 	if report.LastEdit != nil {
@@ -52,6 +53,7 @@ func summarizeSource(agent, relationship string, events []observe.Event) sourceS
 	for _, g := range report.Gaps {
 		s.Gaps[g.Type] = g.Count
 	}
+	var attempts []verify.Check
 	for _, row := range report.Scopes {
 		if len(row.Checks) == 0 {
 			continue
@@ -88,6 +90,12 @@ func summarizeSource(agent, relationship string, events []observe.Event) sourceS
 			check.Result = &c.Result.Offset
 		}
 		s.Checks = append(s.Checks, check)
+		attempts = append(attempts, c.Check)
+	}
+	if relationship == "child" {
+		for i, rev := range verify.CompareRevisions(parent, events, attempts) {
+			s.Checks[i].Revision = &rev
+		}
 	}
 	return s
 }
@@ -98,7 +106,7 @@ func summarizeVerification(files []verifyFile, sources [][]observe.Event) verify
 		"Each source stands alone. A child check cannot clear a parent gap.",
 		"Only Go test, build and vet commands are recognized. Missing evidence does not prove failure.",
 	}}
-	s.Parent = summarizeSource(files[0].agent, "parent", sources[0])
+	s.Parent = summarizeSource(files[0].agent, "parent", sources[0], nil)
 	s.Delegations = verify.AnalyzeDelegations(sources[0], sources[1:])
 	if s.Delegations == nil {
 		s.Delegations = []verify.Delegation{}
@@ -114,7 +122,7 @@ func summarizeVerification(files []verifyFile, sources [][]observe.Event) verify
 		if linked[i] {
 			relationship = "child"
 		}
-		s.Related = append(s.Related, summarizeSource(files[i].agent, relationship, sources[i]))
+		s.Related = append(s.Related, summarizeSource(files[i].agent, relationship, sources[i], sources[0]))
 	}
 	s.FollowUps = followUps(s)
 	return s
@@ -150,6 +158,9 @@ func writeVerifySummary(w io.Writer, s verifySummary, asJSON bool) error {
 				detail += " · later attempt unresolved"
 			}
 			line("  %s at byte %d · %s · %s%s", c.Tool, c.Request, words(c.Status), words(c.Outcome), detail)
+			if c.Revision != nil {
+				line("    %s · %s", words(c.Revision.Status), c.Revision.Reason)
+			}
 		}
 		if len(src.Gaps) > 0 {
 			for _, k := range slices.Sorted(maps.Keys(src.Gaps)) {
