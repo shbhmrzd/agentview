@@ -1,3 +1,4 @@
+import {timelineAnalysis} from './timeline-analysis.mjs';
 import {timelineDetails} from './timeline-details.mjs';
 import {replayHeading} from './coordination-replay.mjs';
 import {timelineFrame} from './timeline-frame.mjs';
@@ -71,6 +72,43 @@ function inspect(pane, step, frame, lanes, provenance, jump) {
   pane.append(provenance(event));
 }
 
+function analysisView(panel, {path,waits,gaps}, buttons, names, jump) {
+  const toggle = action('Show dependency path',() => {
+    const active = toggle.getAttribute('aria-pressed') !== 'true';
+    toggle.setAttribute('aria-pressed',String(active));
+    toggle.textContent = active ? 'Hide dependency path' : 'Show dependency path';
+    for (const point of path) buttons[point.lane][point.index].classList.toggle('tl-path',active);
+    explanation.hidden = !active;
+  });
+  toggle.setAttribute('aria-pressed','false');
+  const explanation = el('p','Highlighted · one longest chain of source records and established links to this event. A longer chain need not take more time.');
+  explanation.hidden = true;
+  const toolbar = el('div',null,'rp-controls');
+  toolbar.append(toggle,el('span',path.length + (path.length === 1 ? ' record' : ' records')));
+  const details = el('details');
+  if (waits.length) {
+    details.append(el('summary',waits.length + (waits.length === 1 ? ' recorded wait' : ' recorded waits')));
+    details.append(el('p','Intervals run from a request to its response on the same source clock. Waits may overlap. A response alone cannot tell us how long a worker was blocked or which child finished.'));
+    const rows = el('div',null,'rp-controls');
+    const more = action('Show more waits',page);
+    let cursor = 0;
+    function page() {
+      const end = Math.min(cursor+12,waits.length);
+      while (cursor < end) {
+        const row = waits[cursor++];
+        const label = row.result == null ? 'No paired response' : row.ms == null ? 'Time unknown' :
+          row.ms.toLocaleString('en-US') + ' ms';
+        rows.append(action(names[row.lane] + ' #' + (row.index+1) + ' · ' + label,() => jump(row)));
+      }
+      more.hidden = cursor >= waits.length;
+    }
+    page();
+    details.append(rows,more,...gaps.map(note => el('p',note)));
+    toolbar.append(details);
+  }
+  panel.replaceChildren(toolbar,explanation);
+}
+
 // Each column is one dependency level. A short lane can sit beside a longer
 // lane without implying simultaneous execution or a shared wall clock.
 export function renderTimeline(host, snapshot, {includeContent,provenance,back}) {
@@ -105,7 +143,8 @@ export function renderTimeline(host, snapshot, {includeContent,provenance,back})
   detail.tabIndex = -1;
   const warnings = el('details',null,'tl-gaps');
   warnings.append(el('summary','Evidence gaps · ' + gaps.length), ...gaps.map(gap => el('p',gap)));
-  panel.append(controls,heading,chart,detail);
+  const analysis = el('section',null,'tl-analysis');
+  panel.append(controls,heading,chart,analysis,detail);
   let cursor, frame, selected;
   const names = lanes.map(({history},lane) => laneName(history.session,lane));
   const buttons = lanes.map(() => []);
@@ -121,7 +160,10 @@ export function renderTimeline(host, snapshot, {includeContent,provenance,back})
     selected?.setAttribute('aria-pressed','false');
     selected = button;
     selected.setAttribute('aria-pressed','true');
-    inspect(detail,step,frame,lanes,provenance,edge => select(locations[edge.lane][edge.index],true));
+    const jump = edge => select(locations[edge.lane][edge.index],true);
+    for (const b of chart.querySelectorAll('.tl-path')) b.classList.remove('tl-path');
+    analysisView(analysis,timelineAnalysis(frame,lanes,step),buttons,names,jump);
+    inspect(detail,step,frame,lanes,provenance,jump);
     if (focus) button.focus({preventScroll:true});
     button.scrollIntoView({block:'nearest',inline:'nearest'});
   }

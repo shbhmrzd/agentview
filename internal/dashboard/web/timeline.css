@@ -58,3 +58,8 @@
 .tl-links { margin:12px 0; }
 #av-replay .tl-links .tl-cross { background:var(--accent-surface); color:var(--accent); border-color:var(--accent-border); }
 #av-replay .tl-links .tl-cross:hover { border-color:var(--accent); }
+.tl-analysis { margin:0 0 14px; font-size:12px; color:var(--muted); }
+#av-replay .tl-analysis details { margin:0; }
+.tl-analysis summary { color:var(--accent); cursor:pointer; font-weight:600; }
+.tl-analysis details[open] { flex-basis:100%; background:var(--wash); border-radius:8px; padding:12px; }
+#av-replay .tl-event.tl-path { border-color:var(--accent); border-bottom:4px solid var(--accent); }
