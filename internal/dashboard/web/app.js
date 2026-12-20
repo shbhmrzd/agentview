@@ -25,7 +25,8 @@ try { tourStorage = localStorage; } catch { /* Private browser settings may disa
 const tour = createTour({document, storage: tourStorage, getContext: () => ({sessions: snapshot.sessions.length, includeContent: snapshot.include_content, agent: session()?.agent, hasRovo: snapshot.roots.some(root => root.agent === 'rovo')})});
 const outline = createOutline({document, api, onJump: anchor => loadHistory('', anchor)});
 
-const verification = createVerification({api, inventory: () => connected ? snapshot : null, selected: () => selected, provenance});
+const verification = createVerification({api, inventory: () => connected ? snapshot : null,
+  selected: () => selected, provenance, replay: source => replay.open(source)});
 const attention = createAttention({
   element, agentName, supportsVerification, onVerify: verification.open,
   onView(source) {

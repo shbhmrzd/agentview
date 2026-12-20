@@ -234,7 +234,7 @@ export function delegatedChecks(link, history, {includeContent = false} = {}) {
       linkPair(edit, label);
       details.push(label + ' in child · ' + (edit.outcome?.status || 'outcome unknown') + '.');
     }
-    details.push('Order across agents and a shared workspace revision are unknown. This check cannot verify the parent’s claim.');
+    details.push('Open Workspace revisions to compare recorded order. A shared workspace revision remains unproven. This check cannot verify the parent’s claim.');
     links.sort((a,b) => a.index - b.index);
     return {kind:'check', status, command:check.command, title:check.runner + ' ' + titles[status], detail:details.join(' '),
       tone:status === 'failed' || check.after ? 'warning' : 'neutral', links};

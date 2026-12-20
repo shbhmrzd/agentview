@@ -4,6 +4,7 @@ import {providerName, spawnInstruction} from './helpers.mjs';
 import {shortID} from './conversations.mjs';
 import {verificationReport} from './verification.mjs';
 import {completionFinding} from './verification-claims.mjs';
+import {addRevisionView} from './revision-panel.mjs';
 import {toolRetries} from './tool-retries.mjs';
 
 const $ = id => document.getElementById(id);
@@ -154,7 +155,7 @@ function renderItems(body, items, history, provenance) {
   filter.onchange();
 }
 
-export function createVerification({api, inventory, selected, provenance}) {
+export function createVerification({api, inventory, selected, provenance, replay}) {
   const dialog = $('verification-dialog'), body = $('verification-body');
   const status = $('verification-status'), reload = $('verification-refresh');
   let sourceID, owner, controller, activeLink;
@@ -248,6 +249,8 @@ export function createVerification({api, inventory, selected, provenance}) {
     if (gaps.length) body.append(el('p',gaps.join(' '),'verification-warning'));
     body.append(content);
     renderReport(original, parent, provenance);
+    const records = (pane,links,history,expand) => appendRecords(pane,links,history.events,provenance,expand);
+    const parentView = addRevisionView(original,parent,null,null,records,replay);
     const stamp = history => history.events.length + ' events · Source order · Read at ' +
       new Date(history.readAt).toLocaleTimeString();
 
@@ -261,7 +264,7 @@ export function createVerification({api, inventory, selected, provenance}) {
       const link = activeLink;
       reload.textContent = 'Reload evidence';
       if (!link) {
-        content.replaceChildren(original);
+        content.replaceChildren(parentView);
         status.textContent = stamp(parent);
         return;
       }
@@ -279,7 +282,7 @@ export function createVerification({api, inventory, selected, provenance}) {
         const {request,result} = link.laterEdit;
         const completed = parent.events[link.result].return_state === 'completed';
         const summary = completed ? 'The parent recorded a successful edit after the child returned.' :
-          'The parent recorded a successful edit after launch. Its order relative to child tests is unknown.';
+          'The parent recorded a successful edit after launch. Open Workspace revisions to compare it with the child’s checks.';
         content.append(el('p',summary,'verification-warning'));
         appendRecords(receipt, [{index:request,label:'Later parent edit'}, {index:result,label:'Edit result'}],
           parent.events, provenance, false);
@@ -296,10 +299,12 @@ export function createVerification({api, inventory, selected, provenance}) {
         if (signal.aborted || !dialog.open) return;
         refresh();
         if (signal.aborted) return;
-        const result = delegatedChecks(link, {session:child, ...history}, {includeContent:true});
+        const childRead = {session:child, ...history};
+        const result = delegatedChecks(link, childRead, {includeContent:true});
         status.textContent = 'Child history · ' + child.session_id + ' · ' + stamp(history);
         if (result.gaps.length) report.append(el('p',result.gaps.join(' '),'verification-warning'));
         if (result.items.length) renderItems(report, result.items.reverse(), history, provenance);
+        content.append(addRevisionView(report,parent,childRead,link,records,replay));
       } catch (error) {
         if (signal.aborted) return;
         status.textContent = error instanceof HistoryOwnerError ? error.message :
