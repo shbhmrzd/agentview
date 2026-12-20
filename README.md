@@ -58,6 +58,20 @@ Use **Mark reviewed** to hide a source from **To review**. Choose **Reviewed →
 
 This works in metadata-only mode. Start the dashboard with `--include-content` to inspect recorded payloads and results.
 
+## Check what an agent verified
+
+Select a Codex or Claude Code transcript and open **Verification**. This works even when the agent reported zero failures. From **Needs attention**, choose **Verification** beside a specific source to inspect a child directly. Launch with `--include-content` because commands, outputs and messages are needed. Verification analyzes the chosen source on demand and runs no commands.
+
+| Question | Evidence to inspect |
+|---|---|
+| Did a failed check recover? | Open **Retry** and compare the failed result with the matching rerun. A narrower test or a different directory argument stays separate. Other tool retries match exact tool and input text and report tool outcomes only. |
+| Was there an edit after a passing check? | Open **Edit** to compare the check, successful edit tool return and any later matching run. A recorded edit cannot establish which workspace revision was tested. |
+| What supports the final reply? | Open **Completion claim** to compare a standalone reply such as “Done.” or “All tests passed.” with checks after the latest user message. Earlier tasks cannot support it. A missing check means verification was not observed in the supported formats. |
+
+The Go check recognizer accepts literal `go test` commands, including supported relative package patterns and simple `-run` names. A successful result needs an uncached package `ok` line to count as a passing check. Cached output and runs without tests are labeled separately. A compound shell command, wrapper, unsupported flag or ambiguous pairing can leave a gap. A recorded tool outcome cannot establish overall task correctness.
+
+Findings use source order within one frozen history read. Expand an event for its payload and **Record provenance**. **Reload evidence** includes later activity. Reads stop at 25 pages or a 16 MiB event budget. Incomplete history limits conclusions. The review queue stays independent of these findings.
+
 ## Open the dashboard
 
 To build from source on macOS or Linux, install Git, Make and Go 1.25+. The module selects Go 1.26.10 automatically.

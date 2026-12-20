@@ -4,6 +4,7 @@ import {groupConversations, visibleConversations, conversationActivity, shortID}
 import {createInvestigation} from './investigation.mjs';
 import {createWorkFindings} from './work-findings.mjs';
 import {createReplay} from './replay-panel.mjs';
+import {createVerification, supportsVerification} from './verification-panel.mjs';
 import {createAttention} from './attention.mjs';
 import {createOutline} from './outline.mjs';
 
@@ -24,8 +25,9 @@ try { tourStorage = localStorage; } catch { /* Private browser settings may disa
 const tour = createTour({document, storage: tourStorage, getContext: () => ({sessions: snapshot.sessions.length, includeContent: snapshot.include_content, agent: session()?.agent, hasRovo: snapshot.roots.some(root => root.agent === 'rovo')})});
 const outline = createOutline({document, api, onJump: anchor => loadHistory('', anchor)});
 
+const verification = createVerification({api, inventory: () => connected ? snapshot : null, selected: () => selected, provenance});
 const attention = createAttention({
-  element, agentName,
+  element, agentName, supportsVerification, onVerify: verification.open,
   onView(source) {
     selectSession(source.id, 'history', true);
     $('event-type').focus();
@@ -336,6 +338,7 @@ function renderHeading() {
   $('live-count').textContent = isSnapshot ? s.snapshot_count || 0 : s.live_count;
   $('live-label').textContent = isSnapshot ? 'Latest snapshot' : 'Live activity';
   $('agents-tab').hidden = s.agent === 'rovo' || s.agent === 'copilot';
+  $('verification-open').hidden = !supportsVerification(s);
   $('work-open').hidden = s.agent === 'copilot';
   $('search-session').hidden = isSnapshot;
   $('export-investigation').textContent = isSnapshot ? 'Export current window (redacted)' : 'Export redacted evidence';
@@ -788,12 +791,14 @@ $('close-diagnostics').addEventListener('click', () => $('diagnostics').close())
 async function poll() {
   try {
     snapshot = await api('/api/sessions'); inventory = groupConversations(snapshot.sessions); connected = true; everConnected = true;
+    verification.refresh();
     $('connection').textContent = 'Connected · local observer'; $('connection').className = 'connected';
     notice('', 'connection');
     notice(snapshot.include_content ? '' : 'Metadata-only view. Start AgentView with --include-content to read messages and tool payloads.', 'metadata');
     renderList(); renderHeading(); renderDiagnostics(); tour.maybeStart(); await loadLive(); if (mode === 'metrics') renderTimeline(); if (mode === 'agents') await loadAgentTree();
   } catch (error) {
     connected = false;
+    verification.refresh();
     $('connection').textContent = everConnected ? 'Disconnected · retrying' : 'Not connected'; $('connection').className = 'error';
     renderList(); renderHeading();
     if (mode === 'agents') renderTimeline();
