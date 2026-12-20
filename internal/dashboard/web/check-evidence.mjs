@@ -1,3 +1,4 @@
+import {jvmCommand, jvmSummary} from './jvm-checks.mjs';
 import {npmCommand, npmSummary} from './npm-checks.mjs';
 import {pytestCommand, pytestSummary} from './pytest-checks.mjs';
 import {requestEvidence} from './repeated-work.mjs';
@@ -25,7 +26,7 @@ function testCommand(event, codex) {
   if (typeof command !== 'string' || command.length > 512 || /[^\x20-\x7e]/.test(command)) return;
   if (args.workdir !== undefined && (typeof args.workdir !== 'string' ||
       !/^\/[a-zA-Z0-9._/-]{0,511}$/.test(args.workdir))) return;
-  const spec = goCommand(command) || pytestCommand(command) || npmCommand(command);
+  const spec = goCommand(command) || pytestCommand(command) || npmCommand(command) || jvmCommand(command);
   if (spec) return {...spec, command, directory:args.workdir || null};
 }
 
@@ -58,6 +59,7 @@ function testSummary(event, codex, command) {
   }
   if (command.runner === 'pytest') return pytestSummary(text);
   if (command.runner === 'npm') return npmSummary(text);
+  if (command.runner === 'Maven' || command.runner === 'Gradle') return jvmSummary(text, command.runner, command.target);
   if (command.runner !== 'Go') return null;
   const lines = {ok:0, cached:0, noFiles:0, noTests:0, failed:0};
   for (const line of text.split(/\r?\n/)) {

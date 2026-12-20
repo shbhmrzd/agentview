@@ -3,7 +3,7 @@ import {checkState} from './verification.mjs';
 // Match a whole, standalone statement. A quote, a question or a substring
 // inside a longer report is too ambiguous to classify.
 const done = /^(?:done|(?:the )?(?:implementation|task|work) (?:is )?completed?)[.!]?$/i;
-const testsPassed = /^(?:all )?(?:(go|pytest|npm) )?tests (?:passed|pass|are passing|have passed)[.!]?$/i;
+const testsPassed = /^(?:all )?(?:(go|pytest|npm|maven|gradle) )?tests (?:passed|pass|are passing|have passed)[.!]?$/i;
 
 function explicitClaim(text) {
   const statements = text.trim().split(/(?<=[.!])\s+/);
