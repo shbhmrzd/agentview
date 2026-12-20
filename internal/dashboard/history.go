@@ -28,6 +28,7 @@ type historyRead struct {
 	page          int
 	last          historyPage
 	owner         historyOwner
+	codexContext  codexContext
 	followup      *parentFollowup
 	lastPromptEnd int64  // Multiple text blocks in one native user record form one outline item.
 	parentAnchor  string // Most recent visible prompt before any uninterpreted record.
@@ -46,10 +47,38 @@ type historyQuery struct {
 	AfterCall   string `json:"after_call,omitempty"`
 }
 
+// codexContext belongs to one frozen read. Advance before filtering, since a
+// query for one tool can skip the session or turn metadata that describes it.
+type codexContext struct {
+	cwd, turn string
+	inTurn    bool
+}
+
+func (c *codexContext) advance(e observe.Event) {
+	switch {
+	case e.Inherited:
+		return
+	case e.UninterpretedRecord(), e.PartialRecord, e.Kind == "turn.ended", e.Kind == "turn.interrupted":
+		*c = codexContext{}
+	case e.Kind == "session.metadata", e.Kind == "session.context":
+		*c = codexContext{cwd: e.RecordCWD, turn: e.TurnID, inTurn: e.Kind == "session.context"}
+	case c.turn != "" && e.TurnID != "" && e.TurnID != c.turn:
+		*c = codexContext{}
+	case e.Kind == "turn.started" && c.inTurn && (c.turn == "" || e.TurnID == ""):
+		// Without matching IDs a second start cannot reuse an earlier turn.
+		*c = codexContext{}
+	case e.Kind == "turn.started" || e.TurnID != "":
+		c.turn, c.inTurn = e.TurnID, true
+	}
+}
+
 // entry advances the query in source order, including over non-displayable
 // records which can invalidate a follow-up. A jump keeps the decoder and tool
 // correlations accumulated on its way to the selected occurrence.
 func (h *historyRead) entry(e observe.Event) (Entry, bool) {
+	if e.Agent == "codex" {
+		h.codexContext.advance(e)
+	}
 	var prompt, failure string
 	if h.query.outline() || h.query.Anchor != "" && !h.anchorFound {
 		item, ok := h.outlineEntry(e)
@@ -80,6 +109,14 @@ func (h *historyRead) entry(e observe.Event) (Entry, bool) {
 	}
 	entry.PromptAnchor, entry.FailureAnchor, entry.FollowupRole = prompt, failure, role
 	entry.Content, entry.Clipped = e.Content, e.ContentClipped
+	if e.ContentCaptured && !e.PartialRecord && !e.Inherited && (e.Kind == "tool.requested" || e.Kind == "tool.result") {
+		switch e.Agent {
+		case "codex":
+			entry.ContextCWD = h.codexContext.cwd
+		case "claude":
+			entry.ContextCWD = e.RecordCWD
+		}
+	}
 	return entry, true
 }
 

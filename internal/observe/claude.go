@@ -172,6 +172,9 @@ func (n *claudeDecoder) Decode(r Record, base Event) []Event {
 			result.AgentID = ""
 		}
 		for i := range events {
+			if n.includeContent && (events[i].Kind == "tool.requested" || events[i].Kind == "tool.result") {
+				events[i].RecordCWD = recordCWD(row.Cwd)
+			}
 			if events[i].Kind == "tool.result" && result.AgentID != "" {
 				events[i].RelatedAgentIDs = []string{result.AgentID}
 			}
