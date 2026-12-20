@@ -58,7 +58,20 @@ Use **Mark reviewed** to hide a source from **To review**. Choose **Reviewed →
 
 This works in metadata-only mode. Start the dashboard with `--include-content` to inspect recorded payloads and results.
 
-## Check a transcript from the terminal
+## Verify work across agents
+
+From the directory where you started Claude Code or Codex, list local sessions. Then inspect the matching parent, the children it launched and their recorded checks.
+
+```sh
+agentview verify
+agentview verify --include-content
+# When several sessions match, select the exact ID from the list
+agentview verify --agent codex --session SESSION_ID --include-content --json
+```
+
+Look for an earlier pass followed by an edit, a child with a launch receipt but no recorded answer, or tests run against a different commit. The summary omits prompts, paths and command arguments. The command reads local records and never launches agents or runs tests. Check recognition in this CLI starts with Go test, build and vet. [See examples, evidence requirements and limits](docs/verification.md).
+
+### Try the command without a provider account
 
 Did a successful test predate the final edit? Try the [verification command](docs/verification.md) on two synthetic Codex sessions from the repository root.
 
