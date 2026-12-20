@@ -1,3 +1,4 @@
+import {timelineChecks} from './timeline-checks.mjs';
 import {timelineAnalysis} from './timeline-analysis.mjs';
 import {timelineDetails} from './timeline-details.mjs';
 import {replayHeading} from './coordination-replay.mjs';
@@ -72,6 +73,50 @@ function inspect(pane, step, frame, lanes, provenance, jump) {
   pane.append(provenance(event));
 }
 
+function checkView(panel, frame, lanes, names, buttons, jump, includeContent) {
+  const {checks,edits,gaps} = timelineChecks(frame,lanes,{includeContent});
+  const stale = checks.filter(row => row.stale).length;
+  const failed = checks.filter(row => row.outcome === 'failed').length;
+  const facts = ['Check evidence',checks.length + (checks.length === 1 ? ' attempt' : ' attempts'),
+    edits.length + (edits.length === 1 ? ' edit' : ' edits')];
+  if (failed) facts.push(failed + ' failed');
+  if (stale) facts.push(stale + ' before a later edit without a confirmed rerun');
+  panel.hidden = !(checks.length || edits.length || gaps.length);
+  panel.replaceChildren(el('summary',facts.join(' · ')),
+    el('p','Only revealed records count. Each check is compared with that agent’s latest successful edit, or a recorded Git status if available. A child’s pass cannot certify the parent’s working copy.'));
+  for (const gap of gaps) panel.append(el('p',gap,'rp-warning'));
+  for (const edit of edits) buttons[edit.lane][edit.index].lastChild.textContent = 'Edited';
+  for (const row of checks) {
+    const request = buttons[row.lane][row.request];
+    request.lastChild.textContent = 'Check';
+    if (row.index === row.request) continue;
+    const button = buttons[row.lane][row.index];
+    button.lastChild.textContent = row.label;
+    button.dataset.outcome = row.stale ? 'stale' : row.outcome;
+    button.title = names[row.lane] + ' · ' + row.label + ' · ' + row.command + ' · ' + row.context;
+    button.setAttribute('aria-label',button.title);
+  }
+  const list = el('div',null,'tl-check-list');
+  let cursor = 0;
+  const more = action('Show more checks',page);
+  function page() {
+    const end = Math.min(cursor+20,checks.length);
+    while (cursor < end) {
+      const row = checks[cursor++];
+      const b = action(null,() => jump(row),'tl-check');
+      b.dataset.lane = row.lane;
+      b.dataset.index = row.index;
+      b.dataset.outcome = row.stale ? 'stale' : row.outcome;
+      b.append(el('strong',row.label),el('code',row.command),
+        el('small',names[row.lane] + ' · Attempt ' + row.attempt + ' · ' + row.context));
+      list.append(b);
+    }
+    more.hidden = cursor >= checks.length;
+  }
+  page();
+  panel.append(list,more);
+}
+
 function analysisView(panel, {path,waits,gaps}, buttons, names, jump) {
   const toggle = action('Show dependency path',() => {
     const active = toggle.getAttribute('aria-pressed') !== 'true';
@@ -144,7 +189,8 @@ export function renderTimeline(host, snapshot, {includeContent,provenance,back})
   const warnings = el('details',null,'tl-gaps');
   warnings.append(el('summary','Evidence gaps · ' + gaps.length), ...gaps.map(gap => el('p',gap)));
   const analysis = el('section',null,'tl-analysis');
-  panel.append(controls,heading,chart,analysis,detail);
+  const checks = el('details',null,'tl-checks');
+  panel.append(controls,heading,checks,chart,analysis,detail);
   let cursor, frame, selected;
   const names = lanes.map(({history},lane) => laneName(history.session,lane));
   const buttons = lanes.map(() => []);
@@ -154,13 +200,13 @@ export function renderTimeline(host, snapshot, {includeContent,provenance,back})
   const locations = lanes.map(() => []);
   for (const step of steps) locations[step.lane][step.index] = step;
   const eventAt = step => lanes[step.lane].history.events[step.index];
+  const jump = edge => select(locations[edge.lane][edge.index],true);
   function select(step,focus = false) {
     if (!frame.visible(step)) return;
     const button = buttons[step.lane][step.index];
     selected?.setAttribute('aria-pressed','false');
     selected = button;
     selected.setAttribute('aria-pressed','true');
-    const jump = edge => select(locations[edge.lane][edge.index],true);
     for (const b of chart.querySelectorAll('.tl-path')) b.classList.remove('tl-path');
     analysisView(analysis,timelineAnalysis(frame,lanes,step),buttons,names,jump);
     inspect(detail,step,frame,lanes,provenance,jump);
@@ -181,7 +227,10 @@ export function renderTimeline(host, snapshot, {includeContent,provenance,back})
       chart.insertBefore(track,next || null);
     }
     const event = eventAt(step);
-    const b = action(null,() => select(step),'tl-event');
+    const b = action(null,() => {
+      select(step);
+      if (matchMedia('(max-width:720px)').matches) detail.focus();
+    },'tl-event');
     b.dataset.lane = lane;
     b.dataset.index = index;
     b.style.gridColumn = String(level+2);
@@ -190,6 +239,7 @@ export function renderTimeline(host, snapshot, {includeContent,provenance,back})
     b.setAttribute('aria-pressed','false');
     b.title = names[lane] + ' · Event ' + (index+1) + ' · ' + replayHeading(event) + (event.tool ? ' · ' + event.tool : '');
     b.setAttribute('aria-label',b.title);
+    if (event.kind.startsWith('tool.') || event.kind === 'agent.message') b.dataset.original = b.title;
     b.append(el('small',String(index+1)),el('span',caption(event)));
     buttons[lane][index] = b;
     track.append(b);
@@ -215,6 +265,24 @@ export function renderTimeline(host, snapshot, {includeContent,provenance,back})
       if (index === 0) tracks[lane].remove();
     }
     for (let i = old; i < n; i++) show(steps[i]);
+    // Rewind can withdraw a pairing or erase an intervening edit. Remove
+    // badges and accessible descriptions before projecting this prefix.
+    for (const step of frame.shown) {
+      const {lane,index} = step;
+      const b = buttons[lane][index];
+      if (b.dataset.original) {
+        b.title = b.dataset.original;
+        b.setAttribute('aria-label',b.title);
+        b.lastChild.textContent = caption(eventAt(step));
+        delete b.dataset.outcome;
+        const cross = frame.links(step);
+        if (cross.some(link => link.label === 'Child answer')) b.lastChild.textContent = 'Return';
+        else if (eventAt(step).kind === 'tool.result' && cross.some(link => link.label === 'Child start')) {
+          b.lastChild.textContent = 'Receipt';
+        }
+      }
+    }
+    checkView(checks,frame,lanes,names,buttons,jump,includeContent);
     const total = frame.lengths.filter(Boolean).length;
     count.textContent = total + (total === 1 ? ' agent' : ' agents') + ' · ' + n + (n === 1 ? ' event revealed' : ' events revealed');
     // Omission notes can disclose later returns. Show them at the end only.

@@ -63,3 +63,11 @@
 .tl-analysis summary { color:var(--accent); cursor:pointer; font-weight:600; }
 .tl-analysis details[open] { flex-basis:100%; background:var(--wash); border-radius:8px; padding:12px; }
 #av-replay .tl-event.tl-path { border-color:var(--accent); border-bottom:4px solid var(--accent); }
+.tl-checks { padding:10px 12px; background:var(--wash); border-radius:8px; }
+.tl-checks summary { cursor:pointer; color:var(--accent); font-weight:600; }
+.tl-check-list { display:grid; gap:6px; grid-template-columns:minmax(0,1fr); max-height:22dvh; overflow:auto; }
+#av-replay .tl-check { display:grid; grid-template-columns:85px minmax(0,1fr); gap:4px; text-align:left; }
+#av-replay .tl-check small { grid-column:2; color:var(--muted); font-weight:400; font-size:12px; }
+#av-replay .tl-check:is([data-outcome="failed"],[data-outcome="stale"]) strong { color:var(--warning); }
+#av-replay .tl-event[data-outcome="passed"] { background:var(--success-bg); color:var(--success); }
+#av-replay .tl-event[data-outcome="stale"] { background:var(--warning-bg); color:var(--warning); }
