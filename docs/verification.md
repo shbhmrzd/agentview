@@ -225,3 +225,22 @@ The text output is compact and grouped: anchor, last supported edit, per-scope r
 - MCP tools inside `exec` are judged by their action name only.
 - Runner summary lines behind a pipe are not interpreted in this version.
 - The examples under [testdata/verify](../testdata/verify) are synthetic. They are not captures of real sessions.
+
+## Follow delegated work
+
+Use `--summary` for a view that omits paths, prompts, IDs, arguments and raw output. A repeatable `--related` adds another source and selects this summary automatically. Prefix a different provider's path with `claude:` or `codex:`.
+
+```sh
+agentview verify --agent codex --include-content \
+  --file tests/browser/fixtures/timeline/rollout-cart.jsonl \
+  --related tests/browser/fixtures/timeline/rollout-pricing.jsonl \
+  --related tests/browser/fixtures/timeline/rollout-tests.jsonl
+```
+
+In this example the pricing answer returned. The tests worker has a launch acknowledgement and a recorded failure in its own transcript. A matching return to the parent is missing. The parent's later focused rerun has a different result. Inspect any individual file without `--related` or `--summary` for commands and byte ranges.
+
+Parent event numbers and related source numbers start at one. The latter follow flag order. Direct children need native identity and launch evidence. A matching answer must be visible on both sides to count as returned. A return alone cannot establish that the parent used the answer. Gaps, duplicate identities, forks and incomplete answers can leave links unconfirmed. Explicitly supplied cross-provider sources remain independent.
+
+Summary JSON has `kind` set to `verification_summary`, `schema_version` 1 and separate `parent`, `related` and `delegations` fields. Each scope shows its latest established attempt or its last inconclusive attempt. A later unresolved attempt or possible external change is flagged separately. The gap counts on a source reflect its independent coverage. The `follow_ups` list suggests where to look next. Only known labels, counts, evidence positions and outcomes are included. The summary is still private work metadata.
+
+Use at most 32 related regular files, 64 MiB and 100,000 events combined. Duplicate files and failed reads stop the report. Each source is a separate snapshot. There is no common clock or atomic snapshot across agents.
