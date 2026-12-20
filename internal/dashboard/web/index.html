@@ -67,6 +67,11 @@
     </div>
     <p id="attention-intro">These sources recorded a failure. A later retry may have succeeded.</p>
     <div id="attention-scope"></div>
+    <div class="attention-switch" role="group" aria-label="Review status">
+      <button id="attention-pending" aria-pressed="true">To review</button>
+      <button id="attention-reviewed" aria-pressed="false">Reviewed</button>
+      <span>New failures reopen a review. Reloading clears reviews.</span>
+    </div>
   </div>
   <div id="attention-list" tabindex="0" aria-label="Conversations with failure evidence" role="region"></div>
   <div class="attention-foot">

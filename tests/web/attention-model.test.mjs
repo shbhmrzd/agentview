@@ -1,7 +1,7 @@
 import {filterEvents} from '../../internal/dashboard/web/helpers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {attentionRows} from '../../internal/dashboard/web/attention-model.mjs';
+import {attentionRows, createReviews} from '../../internal/dashboard/web/attention-model.mjs';
 import {groupConversations, visibleConversations} from '../../internal/dashboard/web/conversations.mjs';
 
 const source = (id, time, fields = {}) => ({
@@ -97,4 +97,51 @@ test('counted failure preview excludes replays and inherited history while ordin
   ];
   assert.deepEqual(filterEvents(events, 'recorded-failures', ''), events.slice(0,3));
   assert.deepEqual(filterEvents(events, 'failures', ''), events.slice(0,6));
+});
+
+test('reviews apply to one version of one source and do not outlive the page', () => {
+  const initial = source('child', undefined, {generation:1, reader_id:'reader1', context:{parent_thread_id:'root'}});
+  const sibling = source('sibling', late, {context:{parent_thread_id:'root'}});
+  const other = source('other', early, {agent:'claude', session_id:'child'});
+  function project(reviews, sessions) {
+    const inventory = groupConversations(sessions);
+    reviews.refresh(sessions);
+    return reviews.split(attentionRows(inventory, inventory.conversations, true));
+  }
+  const reviews = createReviews();
+  reviews.mark(initial);
+  const both = project(reviews, [{...initial, last_activity:late}, sibling, other]);
+  assert.deepEqual(ids(both.reviewed), [['child']]);
+  assert.deepEqual(ids(both.pending), [['sibling'], ['other']]);
+  assert.deepEqual(ids(project(createReviews(), [initial]).pending), [['child']]);
+  reviews.undo(initial);
+  assert.deepEqual(ids(project(reviews, [initial]).pending), [['child']]);
+
+  for (const change of [
+    {generation:2}, {reader_id:'reader2'}, {snapshot_revision:'another-save'},
+    {session_id:'another'}, {metrics:{failure_evidence:2}}, {metrics:{failure_evidence:1, last_failure_at:early}},
+  ]) {
+    reviews.mark(initial);
+    assert.deepEqual(ids(project(reviews, [{...initial, ...change}]).pending), [['child']]);
+    assert.deepEqual(ids(project(reviews, [initial]).pending), [['child']]);
+  }
+  reviews.mark(initial);
+  reviews.refresh([]);
+  assert.deepEqual(ids(project(reviews, [initial]).pending), [['child']]);
+});
+
+test('each review queue sorts by its own most recent affected source', () => {
+  const newest = source('child', '2026-12-01T12:00:00Z', {group_id:'family'});
+  const second = source('sibling', early, {group_id:'family'});
+  const other = source('other', late);
+  const inventory = groupConversations([newest, second, other]);
+  const rows = attentionRows(inventory, inventory.conversations, true);
+  const reviews = createReviews();
+  reviews.mark(newest);
+  assert.deepEqual(ids(reviews.split(rows).pending), [['other'], ['sibling']]);
+  reviews.undo(newest);
+  assert.deepEqual(ids(reviews.split(rows).pending), [['child','sibling'], ['other']]);
+  reviews.mark(second);
+  reviews.mark(other);
+  assert.deepEqual(ids(reviews.split(rows).reviewed), [['other'], ['sibling']]);
 });

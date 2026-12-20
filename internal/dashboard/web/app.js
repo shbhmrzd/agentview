@@ -251,7 +251,7 @@ function renderList() {
   const rows = grouped ? visibleConversations(inventory.conversations, provider, $('search').value, $('window').value) : visibleSessions(snapshot.sessions, provider, $('search').value, $('window').value);
   const scope = [provider === 'all' ? 'All providers' : providerName(provider), $('window').selectedOptions[0].textContent];
   if ($('search').value.trim()) scope.push('Search applied');
-  attention.update(inventory, rows, grouped, connected, scope.join(' · '));
+  attention.update(inventory, rows, grouped, connected, scope.join(' · '), snapshot.sessions);
   const ownsSelection = row => grouped ? row.members.some(s => s.id === selected) : row.id === selected;
   const activityFor = row => grouped ? conversationActivity(row,connected) : sessionActivity(row,connected);
   $('total-count').textContent = grouped ? inventory.conversations.length : snapshot.sessions.length;

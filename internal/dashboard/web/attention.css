@@ -97,3 +97,16 @@
   .attention-id { overflow-wrap: anywhere; }
   .attention-description { width: 100%; }
 }
+
+.attention-switch, .attention-actions { display: flex; align-items: center; gap: 8px; }
+.attention-actions { flex-shrink: 0; flex-wrap: wrap; }
+.attention-switch { margin-top: 14px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+#attention-dialog button[aria-pressed="true"] {
+  border-color: var(--accent-border);
+  color: var(--accent);
+  background: var(--accent-surface);
+}
+@media (max-width: 740px) {
+  .attention-actions { flex-shrink: 1; }
+  .attention-switch span { flex-basis: 100%; }
+}
