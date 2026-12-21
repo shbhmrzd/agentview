@@ -115,6 +115,18 @@ test('an invalid ancestor receipt or reassignment stops before reading the selec
   assert.match(missing.gaps.join(),/lack a verified link/);
 });
 
+test('a malformed native launch still signals missing coverage without a child source', async () => {
+  const [request] = launch('missing');
+  const rows = [{...request,tool:'collaboration.spawn_agent',content:'{',coordination:undefined}];
+  const {run,requests} = fixture([root],{root:page(root,rows)});
+  const result = await run();
+  assert.equal(result.lanes.length,1);
+  assert.match(result.gaps.join(),/launch request could not be interpreted/);
+  assert.deepEqual(requests,[['root','1',null]]);
+  const valid = await fixture([root],{root:page(root,launch('missing'))}).run();
+  assert.match(valid.gaps.join(),/unique paired receipt/);
+});
+
 test('a gap in one branch preserves readable siblings and never exposes raw read errors', async () => {
   for (const invalid of [() => {throw Error('SECRET');},page(b),{...page(a),owner_conflict:true},
     {...page(a),diagnostic_counts:{malformed:1}},page(a,[{...reply,inherited:true}]),

@@ -67,5 +67,11 @@ export async function loadFailureTree({api, source, sessions, includeContent, si
   const parents = new Set(lanes.map(lane => lane.history.session.session_id));
   if (sessions.some(s => s.agent === source.agent && parents.has(s.context?.parent_thread_id) && !included.has(s.id)))
     gaps.push('Some sources naming a parent in this tree lack a verified link or a complete read. Their failures are excluded.');
+  // Malformed arguments can prevent a native launch from getting a
+  // coordination record, leaving it invisible to delegationLinks.
+  const launch = source.agent === 'codex' ? ['spawn_agent','functions.spawn_agent','collaboration.spawn_agent'] : ['Agent','Task'];
+  if (lanes.some(({history}) => history.events.some(e =>
+    e.kind === 'tool.requested' && launch.includes(e.tool) && !e.coordination?.operation)))
+    gaps.push('A launch request could not be interpreted. Additional agents may be missing.');
   return {lanes,gaps,selected};
 }
