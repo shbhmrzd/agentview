@@ -167,7 +167,7 @@
 }
 
 /* One source read, ordered by recorded event position. */
-.trail-open {
+.trail-open, .trace-across {
   margin: 12px 12px 2px;
   border: 1px solid var(--accent-border);
   border-radius: 7px;
@@ -178,7 +178,8 @@
 }
 .event > .trail-open { margin-left: 0; }
 .trail-open::after { content: ' →'; }
-.trail-open:hover { border-color: var(--accent); }
+.trace-across { margin-left: 0; background: var(--surface); }
+.trail-open:hover, .trace-across:hover { border-color: var(--accent); }
 #failure-trail {
   padding: 0;
   width: min(940px, 94vw);

@@ -27,6 +27,8 @@ Open **Needs attention → View failures** in a Claude Code or Codex session. Ch
 
 The Mac companion can compare exact recorded inputs without displaying them. Start the dashboard with `--include-content` to inspect payloads, follow confirmed child links and check possible completion claims. [Walk through a failure investigation](docs/debugging.md#follow-a-failure).
 
+A worker failed and the main agent says “All tests passed.” Choose **Agent tree → Failure tree** or **Trace across agents** on the failed result to compare retries, delivered answers and ancestor claims. [Try the four-agent example](docs/debugging.md#trace-a-failure-across-agents).
+
 ## Investigate across sessions
 
 [Follow one failure across Codex and Claude Code](docs/unified-investigations.md) with two synthetic transcripts and a linked trace. Use **Investigation** to inspect a native request and result, see where the evidence conflicts and open the original conversation. You can also [compare two pinned sessions](docs/session-comparison.md) when you have no trace.
@@ -56,6 +58,7 @@ Open the printed URL or choose **Trace explorer** in the regular dashboard. [Wal
 | “Did the answer include the expected finding?” | Trace explorer → select a model call → Check answer | Local exact or substring comparison against a complete text answer |
 | “Which tools overlapped across providers?” | Trace explorer → Open OTLP file | Recorded parent links, tool intervals, overlap and missing evidence |
 | “Did that test or tool call fail?” | History → Failures → Search session | Supported failure flags/exit codes, input payload, result and following reply |
+| “Did the worker recover before the parent reported completion?” | Agent tree → Failure tree | Exact retries by worker, the return path, possible claim conflicts and missing evidence |
 | “Why was this child spawned?” | Agent tree → child → Recorded spawn request & result | Delegation instructions, launch receipt and the child's own reply |
 | “What tools did the child use?” | Agent tree → child → View tools | Calls, recorded results, reported failures and unknown outcomes |
 | “What did the parent do after this child's answer?” | Child answer → Find parent follow-up | Matching Codex agent-message return and following parent actions, with provenance |

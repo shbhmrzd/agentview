@@ -121,7 +121,7 @@ function render(body, history, recovery, followup, options) {
   showMore();
 }
 
-export function createFailureTrail({api, inventory, selected, provenance, navigate}) {
+export function createFailureTrail({api, inventory, selected, provenance, navigate, openTree}) {
   const dialog = $('failure-trail'), body = $('trail-body'), reload = $('trail-reload');
   const status = $('trail-status'), update = $('trail-update');
   let anchor, owner, controller;
@@ -219,7 +219,11 @@ export function createFailureTrail({api, inventory, selected, provenance, naviga
       dialog.showModal();
       read();
     };
-    card.append(button);
+    const tree = el('button', 'Trace across agents', 'trace-across');
+    tree.setAttribute('aria-haspopup', 'dialog');
+    tree.setAttribute('aria-controls', 'failure-tree');
+    tree.onclick = () => openTree({ref});
+    card.append(button, tree);
   }
   reload.onclick = () => controller ? clear('Read cancelled.') : read();
   $('trail-close').onclick = () => dialog.close();
