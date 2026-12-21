@@ -73,7 +73,18 @@ function notice(text, channel = 'action') {
 }
 function session() { return detailedSession?.id === selected ? detailedSession : snapshot.sessions.find(s => s.id === selected); }
 function number(n) { return n == null ? 'Unavailable' : new Intl.NumberFormat().format(n); }
-function agentName(s) { return s.agent === 'rovo' ? 'Rovo session' : s.context?.agent_path?.split('/').filter(Boolean).pop() || s.context?.name || s.context?.agent_id || (s.context?.parent_thread_id ? `${s.context?.subagent_kind ? `${s.context.subagent_kind} · ` : ''}${s.session_id ? `${s.session_id.slice(0, 8)}…${s.session_id.slice(-4)}` : 'Child agent'}` : 'Main agent'); }
+function folderName(root) {
+  const parts = root.path.split(/[\\/]/);
+  return (parts.at(-1) === 'sessions' ? parts.at(-2) : parts.at(-1)) || root.path;
+}
+
+function rovoFolder(source) {
+  const root = snapshot.roots.find(r => r.agent === 'rovo' &&
+    (source.path.startsWith(r.path + '/') || source.path.startsWith(r.path + '\\')));
+  return root ? folderName(root) : '';
+}
+
+function agentName(s) { return s.agent === 'rovo' ? rovoFolder(s) || 'Rovo session' : s.context?.agent_path?.split('/').filter(Boolean).pop() || s.context?.name || s.context?.agent_id || (s.context?.parent_thread_id ? `${s.context?.subagent_kind ? `${s.context.subagent_kind} · ` : ''}${s.session_id ? `${s.session_id.slice(0, 8)}…${s.session_id.slice(-4)}` : 'Child agent'}` : 'Main agent'); }
 function navigateAgent(id) { provider = 'all'; $('window').value = 'all'; $('search').value = ''; selectSession(id); }
 
 function participantLabel(key, name) {
@@ -117,13 +128,36 @@ function renderParticipants(pane, s) {
   pane.append(element('span','muted','Recorded IDs only. Metrics cover the whole session.'));
 }
 
+function renderRovoCopies(pane, signature, family, s) {
+  pane.dataset.version = signature;
+  pane.replaceChildren();
+  // A migrated session can have two distinct saved windows under the same native ID.
+  const copies = family.filter(item => item.session_id === s.session_id);
+  if (copies.length > 1 && copies.length <= 100 && listMode === 'conversations') {
+    pane.append(element('span', 'family-label', 'SAVED COPIES'));
+    const folders = copies.map(rovoFolder);
+    const unique = new Set(folders).size === copies.length;
+    for (const [index, copy] of copies.entries()) {
+      const name = folders[index];
+      const label = name && unique ? name : 'Copy ' + (index + 1);
+      const button = element('button', 'agent-node' + (copy.id === selected ? ' active' : ''), label);
+      button.title = copy.path;
+      button.setAttribute('aria-pressed', String(copy.id === selected));
+      button.onclick = () => selectSession(copy.id, 'history');
+      pane.append(button);
+    }
+  }
+  if (copies.length > 100 && listMode === 'conversations') pane.append(element('span', 'muted', 'Choose All sources to inspect each copy.'));
+  pane.append(element('span', 'muted', 'Rovo session · fork and subagent relationships are not reconstructed from these snapshots.'));
+}
+
 function renderFamily() {
   const s = session(); if (!s) return;
   const family = relatedSessions(snapshot.sessions, selected);
-  const pane = $('agent-family'), signature = JSON.stringify([family.map(a => [a.id, a.context, a.status, sessionActivity(a, connected).kind]), selected]);
+  const pane = $('agent-family'), signature = JSON.stringify([listMode, family.map(a => [a.id, a.context, a.status, sessionActivity(a, connected).kind]), selected]);
   if (s.agent === 'copilot') renderParticipants(pane, s);
   else if (s.agent === 'rovo') {
-    pane.dataset.version = ''; pane.replaceChildren(element('span', 'muted', 'Rovo session · fork and subagent relationships are not reconstructed from these snapshots.'));
+    if (pane.dataset.version !== signature) renderRovoCopies(pane, signature, family, s);
   } else if (pane.dataset.version !== signature) {
     pane.dataset.version = signature; pane.replaceChildren();
     pane.append(element('span', 'family-label', `AGENTS · ${family.length}`));
@@ -247,13 +281,23 @@ function renderSources() {
   const hasRovo = snapshot.roots.some(root => root.agent === 'rovo');
   document.querySelector('#window option[value="updates"]').textContent = hasRovo ? 'Recent changes (2 min)' : 'New activity (2 min)';
   document.querySelector('.activity-legend').replaceChildren(element('span','activity-dot'), document.createTextNode(hasRovo ? 'New activity = appended events · Snapshot changed = saved revision' : 'New activity = recent transcript updates'));
-  for (const root of snapshot.roots) {
-    const button = element('button', `nav ${provider === root.agent ? 'selected' : ''}`);
-    button.dataset.provider = root.agent;
-    button.title = `${units.filter(s => s.agent === root.agent).length} ${listMode} · ${root.path}`;
-    button.append(element('span', `provider-icon ${root.agent}`, providerIcon(root.agent)), document.createTextNode(providerName(root.agent)), element('b', '', units.filter(s => s.agent === root.agent).length));
-    $('sources').append(button, element('div', `root-state ${root.status}`, root.status === 'watching' ? 'Watching local files' : root.status));
-    if (root.agent === 'copilot' && root.coverage) $('sources').append(element('div','root-state copilot-coverage',root.coverage));
+  for (const agent of new Set(snapshot.roots.map(root => root.agent))) {
+    const roots = snapshot.roots.filter(root => root.agent === agent);
+    const count = units.filter(s => s.agent === agent).length;
+    const button = element('button', `nav ${provider === agent ? 'selected' : ''}`);
+    button.dataset.provider = agent;
+    button.title = [count + ' ' + listMode, ...roots.map(root => root.path)].join(' · ');
+    button.append(element('span', `provider-icon ${agent}`, providerIcon(agent)), document.createTextNode(providerName(agent)), element('b', '', count));
+    $('sources').append(button);
+    for (const root of roots) {
+      const status = root.status === 'missing' ? 'not found' : root.status;
+      const text = roots.length > 1 ? folderName(root) + ' · ' + status :
+        status === 'watching' ? 'Watching local files' : status;
+      const state = element('div', 'root-state ' + root.status, text);
+      state.title = root.path;
+      $('sources').append(state);
+      if (agent === 'copilot' && root.coverage) $('sources').append(element('div','root-state copilot-coverage',root.coverage));
+    }
   }
   document.querySelector('[data-provider="all"]').classList.toggle('selected', provider === 'all');
 }
@@ -301,9 +345,14 @@ function renderList() {
     if (grouped) {
       bottom.append(element('span', '', `${s.source_count} ${s.source_count === 1 ? 'source' : 'sources'}${s.child_count ? ` · ${countLabel(s.child_count, 'child source')}` : ''}`));
       if (s.main_missing) bottom.append(element('span', 'row-problem', 'Main source unavailable'));
-      if (s.members.some(member => member.id === selected) && selected !== s.primary.id) bottom.append(element('span', '', 'Viewing an agent in this conversation'));
+      if (s.agent !== 'rovo' && s.members.some(member => member.id === selected) && selected !== s.primary.id) bottom.append(element('span', '', 'Viewing an agent in this conversation'));
     } else if (source.context?.parent_thread_id) bottom.append(element('span', '', `Child of ${shortID(source.context.parent_thread_id)}`));
     else if (source.live_count) bottom.append(element('span', '', `${source.live_count} new events`));
+    if (source.agent === 'rovo' && (!grouped || s.source_count === 1)) {
+      const folder = element('span', '', rovoFolder(source));
+      folder.title = source.path;
+      bottom.append(folder);
+    }
     row.append(top, element('div', 'row-sub', `${s.project || 'Project unknown'} · ${shortID(grouped ? s.conversation_id : source.session_id || source.id)}`), bottom);
     $('session-list').append(row);
     if (focusedID === s.id) row.focus({preventScroll: true});
@@ -827,7 +876,7 @@ $('session-list').addEventListener('click', event => {
     const conversation = inventory.bySource.get(row.dataset.session); if (conversation) selectConversation(conversation);
   } else if (row.dataset.session !== selected) selectSession(row.dataset.session);
 });
-$('inventory-view').addEventListener('change', () => { listMode = $('inventory-view').value; renderList(); });
+$('inventory-view').addEventListener('change', () => { listMode = $('inventory-view').value; renderList(); renderHeading(); });
 $('search').addEventListener('input', renderList);
 function showUpdatedActivity() {
   renderList();

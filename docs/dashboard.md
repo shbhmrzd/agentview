@@ -1,6 +1,6 @@
 # Local agent workspace
 
-Run `agentview serve --include-content` and open the complete printed URL. The Go binary contains the browser assets; it needs no Node.js runtime, package installation, cloud account, or frontend build. Default roots cover Claude Code and Codex. Select a provider with `--agent`; use `--dir` with a specific provider to override its root. `--listen` accepts loopback IPs only and defaults to `127.0.0.1:7433`.
+Run `agentview serve --include-content` and open the complete printed URL. The Go binary contains the browser assets; it needs no Node.js runtime, package installation, cloud account, or frontend build. Default roots cover Claude Code, Codex and both Rovo session stores. To exclude Rovo, pass `--include-rovo=false`. Select a provider with `--agent`; use `--dir` with a specific provider to override its root. `--listen` accepts loopback IPs only and defaults to `127.0.0.1:7433`.
 
 ## Copilot CLI participants
 
@@ -12,7 +12,7 @@ Copilot is opt-in. Choose one command to use the default session-state folder, a
 ./bin/agentview serve --include-copilot
 ```
 
-The first and third commands resolve `$COPILOT_HOME/session-state`, falling back to `~/.copilot/session-state`. The third adds Copilot to Claude Code and Codex. You can combine it with `--include-rovo`. To keep the dashboard on one provider, use `--agent copilot`. Add `--include-content` only when you want recorded text and payloads visible in the browser.
+The first and third commands resolve `$COPILOT_HOME/session-state`, falling back to `~/.copilot/session-state`. The third adds Copilot to Claude Code, Codex and Rovo. To keep the dashboard on one provider, use `--agent copilot`. Add `--include-content` only when you want recorded text and payloads visible in the browser.
 
 The dashboard uses [the same session folder and header checks as directory observation](directory-observation.md#what-qualifies-as-a-session). It repeats the header check when reading history or preparing an export. Check the Copilot sidebar entry and **View diagnostics** for incomplete, unsupported or mismatched headers. The counts update as incomplete files become readable. An unavailable source can leave previously loaded events on screen. Refresh history after the file recovers.
 
@@ -135,7 +135,9 @@ The manifest states scope and omissions. The final coverage record reports wheth
 
 ## Rovo saved snapshots
 
-`serve --agent rovo` opts into `~/.rovodev/sessions/`; `--dir` overrides that root. `serve --include-rovo` adds it to the default Claude/Codex roots. Plain `serve` continues to watch only Claude/Codex. Discovery recursively matches the exact `session_context.json` filename. Use a custom root when your Rovo installation stores sessions elsewhere.
+Plain `serve`, the Mac companion and `serve --agent rovo` search both `~/.rovo/sessions/` and `~/.rovodev/sessions/` for the exact filename `session_context.json`. The last command selects only Rovo. Use `serve --agent rovo --dir PATH` to watch one specific directory instead. Existing `serve --include-rovo` commands still work. Use `serve --include-rovo=false` for the previous Claude Code and Codex default.
+
+A missing default Rovo folder is checked again automatically. AgentView never creates it. Two paths resolving to the same directory at launch share a watcher. Restart after redirecting a folder through a new symlink. Different files that share a session ID keep independent history, paging and export. Use the source selector or **All sources** to compare copies. Content access applies to every selected provider, including Rovo when using plain `serve --include-content`.
 
 **Latest snapshot** displays up to 120 non-private parts from the most recent accepted revision. Replacements commit the boundary and contents together, reset window metrics, and clear old entries even when the new history is empty. **Snapshot changed** lasts two minutes after an accepted replacement; it is also included in the recent-changes filter, but never labelled **New activity**. Startup/discovery history is not newly executed work. Pruning does not undo past tool executions. Repeated identical bytes, including a new inode or deletion/reappearance, do not replay the projection. Source failures leave the last accepted view visible with an unavailable/unreadable warning.
 

@@ -110,13 +110,15 @@ func (s *Store) menu(now time.Time, roots int) menuFrame {
 	f := menuFrame{Version: 1, Status: "ready"}
 	indexing := len(s.roots) < roots
 	partial := s.diagnostics["dashboard.session_limit"] > 0
-	unavailable := 0
+	unavailable, missing := 0, 0
 	for _, r := range s.roots {
 		switch r.Status {
 		case "indexing":
 			indexing = true
 		case "unavailable":
 			unavailable++
+		case "missing":
+			missing++
 		case "watching":
 		default:
 			partial = true
@@ -127,6 +129,14 @@ func (s *Store) menu(now time.Time, roots int) menuFrame {
 	cutoff := now.Add(-24 * time.Hour)
 	oldest := now.Add(-inboxWindow)
 	for _, v := range s.sessions {
+		if v.Agent == "rovo" {
+			// Saved snapshots belong in the dashboard inventory. They have
+			// no append-only update evidence for inbox items or alerts.
+			f.Sources++
+			indexing = indexing || v.Status == "indexing"
+			partial = partial || v.Status == "unavailable" || v.Status == "degraded"
+			continue
+		}
 		if v.Agent != "codex" && v.Agent != "claude" {
 			continue
 		}
@@ -162,7 +172,7 @@ func (s *Store) menu(now time.Time, roots int) menuFrame {
 	switch {
 	case indexing:
 		f.Status = "indexing"
-	case unavailable == roots:
+	case unavailable+missing == roots:
 		f.Status = "unavailable"
 	case unavailable > 0 || partial:
 		f.Status = "partial"

@@ -1,6 +1,6 @@
 # AgentView Desktop for macOS
 
-The menu bar companion follows saved Claude Code and Codex sessions on this Mac. Click a recent failure to open its source in the existing browser dashboard. Your agents stay independent.
+The menu bar companion discovers Claude Code, Codex and Rovo sessions on this Mac. Click a recent failure to open its source in the existing browser dashboard. Your agents stay independent.
 
 ## Build and open
 
@@ -16,7 +16,7 @@ This builds for the current Mac with a bundled observer. No separate server or C
 ## Use it during a coding session
 
 1. Look for the waveform icon in the menu bar. An hourglass appears during startup. A warning triangle indicates incomplete coverage or a connection problem. The app does not add a Dock window.
-2. Use Claude Code or Codex as usual. Open the menu to see the latest readings. **Open Dashboard** shows the full inventory, including sources outside the recent window.
+2. Use Claude Code or Codex as usual. Open the menu to see the latest readings. **Open Dashboard** shows the full inventory, including sources outside the recent window. Select **Rovo → All history** to find saved Rovo snapshots by session ID.
 3. Choose a failure to see **Counted failures** for the exact source, including a worker. For example, if a worker's test failed, inspect its history and check for a later successful result before deciding to rerun it. Switch to **All events** for the surrounding events.
 4. If a shortcut has expired, reopen the menu for the latest list. To reconnect after a provider directory becomes available, choose **Restart Observer**. This gives the dashboard a new address. Open it again from the menu.
 5. **Quit AgentView** stops the companion and its private observer. It leaves your coding agents, their files, and any separately started AgentView server alone.
@@ -62,14 +62,15 @@ Choose **Enable Failure Notifications…** in the menu and allow alerts in macOS
 
 ## Understand the count
 
-- Each source file contributes at most one item. The number counts sources whose last recorded tool, hook or API failure in source order is dated within the past 24 hours. A later success does not erase the failure. AgentView cannot infer whether an agent process is running.
+- The source total includes Rovo snapshots. Failure counts, inbox entries and alerts cover Claude Code and Codex only. A saved Rovo snapshot can contain replayed or pruned history.
+- Each eligible source file contributes at most one item. The number counts sources whose last recorded tool, hook or API failure in source order is dated within the past 24 hours. A later success does not erase the failure. AgentView cannot infer whether an agent process is running.
 - The menu shows up to five recent entries. The short reference distinguishes entries without printing a session name or path. Missing, invalid and future failure times are excluded from the count. Source timestamps depend on the writer's clock.
 - **Needs attention** groups conversations and has tab-local review state. The menu counts individual sources independently, so its number can differ. A zero count only describes observed evidence.
 - The menu receives a fresh reading about every three seconds. An open menu keeps its destinations stable. Reopen it to refresh. The browser checks the shortcut against its first inventory. Replacement, a newer failure or restarting the observer can invalidate the shortcut. History is read separately when opened, so the link does not freeze a transcript.
 
 ## Local access and privacy
 
-Default sources are `~/.codex/sessions` and `~/.claude/projects`. The observer respects `CODEX_HOME` and `CLAUDE_CONFIG_DIR` inherited by the app. Finder may not inherit your terminal environment. For custom roots or other providers use [the CLI dashboard](dashboard.md).
+Default sources are `~/.codex/sessions`, `~/.claude/projects`, `~/.rovo/sessions` and `~/.rovodev/sessions`. Missing Rovo folders are checked automatically and do not trigger a coverage warning on their own. The observer respects `CODEX_HOME` and `CLAUDE_CONFIG_DIR` inherited by the app. Finder may not inherit your terminal environment. For custom roots or other providers use [the CLI dashboard](dashboard.md).
 
 The app starts the bundled Go observer on a random loopback port. It reads transcripts locally in metadata-only mode. The menu receives aggregate counts, provider, failure category, time, opaque navigation references and the private dashboard address through a pipe. The browser dashboard can show local metadata such as project names, session IDs and paths. Keep the launch link private. The access token is in the URL fragment, which the dashboard removes on load.
 

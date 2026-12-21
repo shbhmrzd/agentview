@@ -37,6 +37,7 @@ a {
   width:222px;
   flex-shrink:0;
   background:var(--side);
+  overflow-y:auto;
   color:var(--side-ink);
   padding:32px 19px;
   display:flex;
@@ -128,6 +129,7 @@ a {
   background:var(--claude-bg);
 }
 .root-state {
+  overflow-wrap:anywhere;
   font-size:10px;
   color:var(--side-muted);
   margin:0 12px 12px 43px;

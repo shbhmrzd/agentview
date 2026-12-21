@@ -4,30 +4,38 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/shbhmrzd/agentview/internal/dashboard"
 )
 
-func TestRovoServeOptInRoots(t *testing.T) {
+func TestRovoServeRoots(t *testing.T) {
+	const home = "/test/home"
 	t.Setenv("CODEX_HOME", "/test/codex")
 	t.Setenv("CLAUDE_CONFIG_DIR", "/test/claude")
-	defaults := serveRoots("/test/home", "all", "", false, false)
-	if len(defaults) != 2 || defaults[0].Agent != "codex" || defaults[1].Agent != "claude" {
-		t.Fatalf("default discovery changed: %+v", defaults)
+	both := []dashboard.Root{
+		{Agent: "rovo", Path: filepath.Join(home, ".rovo", "sessions"), WaitForCreation: true},
+		{Agent: "rovo", Path: filepath.Join(home, ".rovodev", "sessions"), WaitForCreation: true},
 	}
-	roots := serveRoots("/test/home", "all", "", true, false)
-	if len(roots) != 3 || roots[2].Path != filepath.Join("/test/home", ".rovodev", "sessions") {
-		t.Fatalf("opt-in: %+v", roots)
+	for _, agent := range []string{"all", "rovo"} {
+		roots := serveRoots(home, agent, "", true, false)
+		if agent == "all" {
+			if len(roots) != 4 || roots[0].Agent != "codex" || roots[1].Agent != "claude" {
+				t.Fatalf("default providers: %+v", roots)
+			}
+			roots = roots[2:]
+		}
+		if !slices.Equal(roots, both) {
+			t.Fatalf("wrong Rovo roots for %s: %+v", agent, roots)
+		}
 	}
-	for _, custom := range []string{"", "/test/custom"} {
-		roots := serveRoots("/test/home", "rovo", custom, false, false)
-		want := filepath.Join("/test/home", ".rovodev", "sessions")
-		if custom != "" {
-			want = custom
-		}
-		if len(roots) != 1 || roots[0].Agent != "rovo" || roots[0].Path != want {
-			t.Fatalf("single Rovo root: %+v", roots)
-		}
+	if custom := serveRoots(home, "rovo", "/custom", true, false); !slices.Equal(custom, []dashboard.Root{{Agent: "rovo", Path: "/custom"}}) {
+		t.Fatalf("explicit directory must replace both defaults: %+v", custom)
+	}
+	if excluded := serveRoots(home, "all", "", false, false); len(excluded) != 2 || excluded[0].Agent != "codex" || excluded[1].Agent != "claude" {
+		t.Fatalf("provider exclusion changed: %+v", excluded)
 	}
 	for _, args := range [][]string{{"--agent", "rovo", "--include-rovo"}, {"--include-rovo", "--dir", "/test/custom"}} {
 		var output bytes.Buffer
@@ -64,12 +72,12 @@ func TestServeTracesOnly(t *testing.T) {
 
 func TestCopilotServeRequiresExplicitOptIn(t *testing.T) {
 	t.Setenv("COPILOT_HOME", "/test/copilot")
-	defaults := serveRoots("/test", "all", "", false, false)
-	if len(defaults) != 2 || defaults[0].Agent != "codex" || defaults[1].Agent != "claude" {
+	defaults := serveRoots("/test", "all", "", true, false)
+	if len(defaults) != 4 || defaults[0].Agent != "codex" || defaults[1].Agent != "claude" {
 		t.Fatal("default discovery changed")
 	}
 	all := serveRoots("/test", "all", "", true, true)
-	if len(all) != 4 || all[3].Agent != "copilot" || all[3].Path != "/test/copilot/session-state" {
+	if len(all) != 5 || all[4].Agent != "copilot" || all[4].Path != "/test/copilot/session-state" {
 		t.Fatalf("missing opt-in: %+v", all)
 	}
 	t.Setenv("COPILOT_HOME", "")

@@ -12,7 +12,7 @@ From the repository root, after installing Go 1.25+ and Make, run
 make build
 CODEX_HOME="$PWD/testdata/unified-demo/codex" \
 CLAUDE_CONFIG_DIR="$PWD/testdata/unified-demo/claude" \
-./bin/agentview serve --include-content --listen 127.0.0.1:0
+./bin/agentview serve --include-rovo=false --include-content --listen 127.0.0.1:0
 ```
 
 Open the printed URL and choose **Investigation** in the sidebar. Choose **Include trace content on next import**, click **Open OTLP file** and select [workflow.json](../testdata/unified-demo/workflow.json) from the example directory. All six recorded operations should link to two sessions even if the time filter hides them.
