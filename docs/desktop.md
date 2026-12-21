@@ -21,7 +21,17 @@ This builds for the current Mac with a bundled observer. No separate server or C
 4. If a shortcut has expired, reopen the menu for the latest list. To reconnect after a provider directory becomes available, choose **Restart Observer**. This gives the dashboard a new address. Open it again from the menu.
 5. **Quit AgentView** stops the companion and its private observer. It leaves your coding agents, their files, and any separately started AgentView server alone.
 
+### Read a failure in context
+
+**Counted failures** opens the source’s history in file order. The summary shows the number of failures indexed when you opened the search and the last one in source order. The first page may contain earlier failures. Use the page controls to continue. If the source changes, refresh history before drawing conclusions.
+
+For a failed tool, check the recorded time, exit code or error flag and whether AgentView matched a request. Expand the row to inspect the available evidence. Two calls can share a timestamp. A later success can belong to a different request. In metadata-only mode, check the original transcript before assuming a retry fixed the problem.
+
 ## Investigation Inbox
+
+![The investigation inbox showing a Codex worker’s tool failure, two Claude Code findings, and guidance for checking the request and retry](images/desktop-inbox.png)
+
+*Synthetic sessions in dark mode. The inbox follows the Mac’s appearance.*
 
 Open **Investigation Inbox** from the menu bar. Each Claude Code or Codex source contributes its most recent recorded failure in source order. A worker can have its own row. The inbox keeps up to 200 sources over a rolling seven days, including history found when you open the app. The menu's 24-hour count remains separate.
 

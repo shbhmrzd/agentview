@@ -2,7 +2,7 @@ import {appendFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test, expect, lines} from './verification-server.mjs';
 
-const old = '2020-01-01T00:00:00Z';
+const old = '2020-06-15T12:00:00Z'; // Localized timestamps stay in 2020 in every time zone.
 const session = (id, parent_thread_id) => ({type:'session_meta', timestamp:old, payload:{id, parent_thread_id, cwd:'/demo/project'}});
 const item = payload => ({type:'response_item', timestamp:old, payload});
 const failed = call_id => [
@@ -10,12 +10,12 @@ const failed = call_id => [
   item({type:'function_call_output', call_id, output:'{"exit_code":2,"output":"PRIVATE_OUTPUT"}'}),
 ];
 
-async function fixture(page, dashboard) {
+async function fixture(page, dashboard, calls = failed('late-child-call')) {
   const dir = await dashboard({
     'rollout-parent.jsonl':[session('parent')],
     'rollout-child.jsonl':[session('child', 'parent'),
       ...Array.from({length:220}, () => item({type:'message', role:'assistant', content:'Progress'})),
-      ...failed('late-child-call')],
+      ...calls],
     'rollout-other.jsonl':[session('other'), ...failed('other-call')],
   }, false);
   await expect(page.locator('#attention-count')).toHaveText('2');
@@ -38,6 +38,7 @@ async function fixture(page, dashboard) {
 }
 
 test('menu opens only the old child’s failure history, even after a transient disconnect', async ({page, dashboard}) => {
+  await page.setViewportSize({width:1280, height:720});
   const {link, target} = await fixture(page, dashboard);
   // The dashboard scopes activity by observed file modification, not record time.
   // Move the browser two days ahead so these files fall outside its default filter.
@@ -57,6 +58,16 @@ test('menu opens only the old child’s failure history, even after a transient 
   await expect(results).toHaveCount(1);
   expect(await results.first().evaluate(node => node.dataset.callID)).toBe('late-child-call');
   await expect(page.locator('#timeline')).not.toContainText(/private-command|PRIVATE_OUTPUT/);
+  const summary = results.locator(':scope > summary');
+  await expect(summary).toBeInViewport({ratio:1});
+  expect(await page.locator('#timeline').evaluate(node => node.scrollTop)).toBe(0);
+  await expect(summary).toContainText('Exit 2');
+  await expect(summary).toContainText('Request matched');
+  await expect(summary.locator('time')).toContainText('2020');
+  await expect(page.locator('.failure-overview')).toContainText('Retry unknown');
+  await summary.click();
+  await expect(results.getByRole('button', {name:'Find request record'})).toBeVisible();
+  await expect(results.locator('.paired-request > summary')).toHaveText('Matched request metadata');
   expect(reads).toEqual(['recorded-failures']);
   await expect(page.locator('#tour-dialog')).toBeHidden();
 
@@ -111,4 +122,52 @@ test('invalid, repeated and ambiguous failure targets never trigger a history re
     await page.goto('about:blank');
   }
   expect(reads).toEqual([]);
+});
+
+test('a frozen failure page stays distinct from the last indexed failure and later appends', async ({page, dashboard}) => {
+  const undated = failed('undated');
+  delete undated[1].timestamp;
+  const calls = Array.from({length:200}, (_, i) => failed('same-time-' + i)).flat();
+  const {dir, link, target} = await fixture(page, dashboard, [...calls, ...undated]);
+  await page.goto(link + target);
+  const index = page.locator('.failure-index');
+  const pageInfo = page.locator('.failure-page');
+  const cards = page.locator('#timeline .failure-card');
+  await expect(index).toContainText('201 indexed failures');
+  await expect(index).toContainText('Last in source order · Tool failure · Time unknown');
+  await expect(pageInfo).toContainText('Page 1 · 200 shown in source order · More pages available');
+  expect(await cards.first().evaluate(node => node.dataset.callID)).toBe('same-time-0');
+  await expect(cards.first().locator('time')).toContainText('2020');
+  await page.locator('#next-history').click();
+  await expect(pageInfo).toContainText('Page 2 · 1 shown in source order · End of read');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.locator('time')).toHaveText('Time unknown');
+
+  const later = failed('later');
+  later[1].payload.output = '{"exit_code":0,"output":"PRIVATE_OUTPUT"}';
+  await appendFile(join(dir, 'rollout-child.jsonl'), lines([...later, ...failed('new-failure')]));
+  await expect(page.locator('#failure-changed')).toBeVisible();
+  await expect(index).toContainText('201 indexed failures');
+  await expect(pageInfo).toContainText('Page 2');
+  await expect(page.locator('#timeline')).not.toContainText(/private-command|PRIVATE_OUTPUT|succeeded|resolved/i);
+  await page.locator('#refresh-history').click();
+  await expect(index).toContainText('202 indexed failures');
+  await expect(page.locator('#failure-changed')).toBeHidden();
+  await expect(pageInfo).toContainText('Page 1');
+});
+
+test('failure evidence fits a narrow dark view and keeps hook and API errors separate from tool results', async ({page, dashboard}) => {
+  const system = {type:'system', sessionId:'claude', timestamp:old};
+  await dashboard({'session.jsonl': [
+    {...system, subtype:'api_error', error:'HIDDEN_API'},
+    {...system, timestamp:'invalid', subtype:'stop_hook_summary', hookErrors:['HIDDEN_HOOK']},
+  ]}, false, 'claude');
+  await page.locator('#theme-select').selectOption('dark');
+  await page.setViewportSize({width:390, height:844});
+  await page.locator('#attention-open').click();
+  await page.locator('.attention-view').click();
+  const timeline = page.locator('#timeline');
+  await expect(timeline.locator('.failure-card h3')).toHaveText([/API error · .*2020/, 'Hook failure · Time unknown']);
+  await expect(timeline).not.toContainText(/HIDDEN_|Retry unknown|Request matched/);
+  expect(await timeline.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 });

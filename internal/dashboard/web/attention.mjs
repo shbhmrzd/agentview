@@ -6,10 +6,14 @@ const $ = id => document.getElementById(id);
 const pageSize = 30;
 const dates = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'medium'});
 
-function failureLabel(metrics) {
+export function failureTime(value) {
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? dates.format(at) : 'Time unknown';
+}
+
+export function failureLabel(metrics) {
   const kind = {'tool.result':'Tool failure', 'hook.summary':'Hook failure', 'api.error':'API error'}[metrics.last_failure_kind] || 'Failure';
-  const at = Date.parse(metrics.last_failure_at);
-  return kind + ' · ' + (Number.isFinite(at) ? dates.format(at) : 'Time unknown');
+  return kind + ' · ' + failureTime(metrics.last_failure_at);
 }
 
 function sourceStatus(source) {
