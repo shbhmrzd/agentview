@@ -150,7 +150,7 @@ func (s *Store) menu(now time.Time, roots int) menuFrame {
 		}
 		// During indexing this may still be an earlier failure in a long
 		// transcript. Don't replace a persisted row until caught up.
-		if v.Status != "watching" || v.inboxID == "" {
+		if !v.inboxReady || v.Status != "watching" || v.inboxID == "" {
 			f.Omitted++
 			continue
 		}

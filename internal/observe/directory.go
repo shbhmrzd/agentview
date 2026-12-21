@@ -25,6 +25,9 @@ type DirectoryOptions struct {
 	Inspect              bool
 	Normalizer           NormalizerOptions
 	MaxRecordBytes       int
+	// ReadyPerGeneration asks for source.ready after each JSONL replacement
+	// reaches its captured boundary. CLI observers retain one initial notice.
+	ReadyPerGeneration bool
 }
 
 type directorySource struct {
@@ -454,6 +457,9 @@ func (d *Directory) readRound(ctx context.Context, emit func(Event) error, batch
 		if s.reader.generation != s.generation {
 			s.generation = s.reader.generation
 			s.replacementBoundary = s.reader.identity.Size()
+			if d.options.ReadyPerGeneration {
+				s.ready = false
+			}
 		}
 		if err == nil && s.failed {
 			if emitErr := d.sourceNotice(s, "source.available", "Source can be read again.", emit); emitErr != nil {
@@ -498,7 +504,11 @@ func (d *Directory) readRound(ctx context.Context, emit func(Event) error, batch
 			continue
 		}
 		s.failed = false
-		if !s.ready && (batch.ReadThrough >= s.boundary || batch.Generation > 1) {
+		caughtUp := batch.ReadThrough >= s.boundary
+		if batch.Generation > 1 {
+			caughtUp = !d.options.ReadyPerGeneration || batch.ReadThrough >= s.replacementBoundary
+		}
+		if !s.ready && caughtUp {
 			s.ready = true
 			if err := d.sourceNotice(s, "source.ready", "Reader reached its initial boundary. Session identity is included when available; this is not agent readiness.", emit); err != nil {
 				return false, err

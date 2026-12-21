@@ -322,3 +322,49 @@ func TestDirectoryRunEmptyCancellationAndMetadata(t *testing.T) {
 		t.Fatalf("empty root/cancellation: %v %+v", err, events)
 	}
 }
+
+func TestDirectoryReadyPerGeneration(t *testing.T) {
+	for _, mode := range []string{"default", "per generation"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "session.jsonl")
+			line := dirFixture("claude", "session", "text")
+			dirWrite(t, path, line, false)
+			d := dirTest(t, root, "claude", "all", false)
+			d.options.ReadyPerGeneration = mode == "per generation"
+			var events []Event
+			scan := func(initial bool) {
+				t.Helper()
+				if err := d.scan(t.Context(), initial, dirCollect(&events)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			scan(true)
+			dirDrain(t, d, &events)
+			if events[len(events)-1].Kind != "source.ready" {
+				t.Fatal("missing initial ready")
+			}
+			// Use one record per batch. New writes during replay must not
+			// move the captured boundary or force a continuously busy reader to idle.
+			d.order[0].reader.batchBytes = len(line)
+			dirWrite(t, path+".new", bytes.Repeat(line, 3), false)
+			if err := os.Rename(path+".new", path); err != nil {
+				t.Fatal(err)
+			}
+			scan(false)
+			for round := 1; round <= 4; round++ {
+				events = nil
+				if _, err := d.readRound(t.Context(), dirCollect(&events)); err != nil {
+					t.Fatal(err)
+				}
+				wantReady := mode == "per generation" && round == 3
+				if len(events) == 0 || (events[len(events)-1].Kind == "source.ready") != wantReady {
+					t.Fatalf("unexpected readiness at batch %d: %+v", round, events)
+				}
+				if round == 1 {
+					dirWrite(t, path, line, true)
+				}
+			}
+		})
+	}
+}

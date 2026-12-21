@@ -62,6 +62,7 @@ func TestInboxIdentityAcrossReads(t *testing.T) {
 	restarted.RecordDigest = sha256.Sum256([]byte("different-output"))
 	restarted.ObservationPhase = "replacement_history"
 	s.Apply(restarted)
+	markInboxReady(s, restarted)
 	if f := s.menu(now, 1); len(f.Inbox) != 1 || f.Inbox[0].ID == initial.ID || f.Inbox[0].Live {
 		t.Fatal("replacement must reopen silently")
 	}
@@ -91,6 +92,51 @@ func TestInboxIdentityAcrossReads(t *testing.T) {
 	s.Apply(later)
 	if s.menu(now, 1).Inbox[0].ID == f.Inbox[0].ID {
 		t.Fatal("collapsed different blocks of one record")
+	}
+}
+
+func TestInboxWaitsForReplayBoundary(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	a, b := inboxFailure(now.Add(-time.Minute)), inboxFailure(now)
+	a.Source.Offset, a.Source.EndOffset = 0, 30
+	s := NewStore(false)
+	s.ApplyBatch([]observe.Event{a, b})
+	markInboxReady(s, b)
+	reviewed := s.menu(now, 1).Inbox[0].ID
+
+	for _, scenario := range []string{"rotation", "initial read recovery"} {
+		t.Run(scenario, func(t *testing.T) {
+			store, first, last := s, a, b
+			if scenario == "rotation" {
+				first.Source.Generation++
+				last.Source.Generation++
+				first.ObservationPhase, last.ObservationPhase = "replacement_history", "replacement_history"
+				store.Apply(observe.Event{Agent: first.Agent, Kind: "source.replaced", Source: first.Source})
+			} else {
+				store = NewStore(false)
+			}
+			store.Apply(first)
+			if scenario == "initial read recovery" {
+				for _, kind := range []string{"source.unavailable", "source.available"} {
+					store.Apply(observe.Event{Agent: first.Agent, Kind: kind, Source: first.Source})
+				}
+			}
+			checkWaiting := func() {
+				t.Helper()
+				f := store.menu(now, 1)
+				if len(f.Inbox) != 0 || f.Omitted != 1 || f.Count != 1 || len(f.Items) != 1 {
+					t.Fatal("partial replay must affect the menu only")
+				}
+			}
+			checkWaiting()
+			store.Apply(last)
+			checkWaiting()
+			markInboxReady(store, last)
+			f := store.menu(now, 1)
+			if f.Omitted != 0 || len(f.Inbox) != 1 || f.Inbox[0].ID != reviewed || f.Inbox[0].Live {
+				t.Fatal("complete replay must preserve the reviewed finding")
+			}
+		})
 	}
 }
 

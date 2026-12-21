@@ -118,6 +118,10 @@ func (s *Server) URL() string {
 
 // Watch owns observers only; cancellation neither signals nor writes to agents.
 func (s *Server) Watch(ctx context.Context) {
+	s.watch(ctx, false)
+}
+
+func (s *Server) watch(ctx context.Context, companion bool) {
 	var wg sync.WaitGroup
 	for _, root := range s.options.Roots {
 		root := root
@@ -130,7 +134,11 @@ func (s *Server) Watch(ctx context.Context) {
 			if root.Agent == "rovo" {
 				normalizer.SnapshotWindow = &observe.SnapshotWindow{Mode: "recent", Limit: maxSessionEvents}
 			}
-			directory, err := observe.NewDirectory(observe.DirectoryOptions{Agent: root.Agent, Root: root.Path, History: "all", Normalizer: normalizer, MaxRecordBytes: s.options.MaxRecordBytes})
+			directory, err := observe.NewDirectory(observe.DirectoryOptions{
+				Agent: root.Agent, Root: root.Path, History: "all",
+				Normalizer: normalizer, MaxRecordBytes: s.options.MaxRecordBytes,
+				ReadyPerGeneration: companion && (root.Agent == "codex" || root.Agent == "claude"),
+			})
 			if err == nil {
 				err = directory.RunBatches(ctx, s.options.Poll, func(events []observe.Event) error { s.Store.ApplyBatch(events); return ctx.Err() })
 			}
@@ -270,7 +278,7 @@ func serve(ctx context.Context, address string, options Options, out io.Writer, 
 	defer cancel()
 	var watchers sync.WaitGroup
 	if !options.TracesOnly {
-		watchers.Go(func() { view.Watch(ctx) })
+		watchers.Go(func() { view.watch(ctx, companion) })
 	}
 	httpServer := &http.Server{Handler: view.Handler(), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024, BaseContext: func(net.Listener) context.Context { return ctx }}
 	shutdownDone := make(chan struct{})
