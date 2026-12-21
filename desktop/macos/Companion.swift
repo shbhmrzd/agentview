@@ -4,6 +4,7 @@ import AppKit
 final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
+    private let notifications = FailureNotifications()
     private let inbox: InvestigationInbox
     private lazy var inboxWindow = InboxWindow(inbox: inbox) { [weak self] id in
         if self?.openFinding(id) != true { NSSound.beep() }
@@ -21,8 +22,32 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var tracking = false
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        notifications.onAction = { [weak self] id, review in
+            guard let self else { return }
+            self.checkFeed()
+            guard self.inbox.pending.contains(id), self.inbox.available.contains(id) else { return }
+            if review {
+                self.inbox.review(id, reviewed: true)
+                if self.inbox.warning != nil { self.inboxWindow.show() }
+            } else if !self.openFinding(id) {
+                self.inboxWindow.show()
+            }
+        }
+        notifications.changed = { [weak self] in self?.updateButton() }
+        notifications.register()
+    }
+
+    private func syncNotifications() {
+        let indexing = failure == nil && (feed.snapshot == nil || feed.snapshot?.status == .indexing)
+        notifications.reconcile(inbox.pending, available: inbox.available, indexing: indexing)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        inbox.onChange = { [weak self] in self?.updateButton() }
+        inbox.onChange = { [weak self] in
+            self?.syncNotifications()
+            self?.updateButton()
+        }
         menu.delegate = self
         menu.autoenablesItems = false
         item.menu = menu
@@ -44,6 +69,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         failure = nil
         inbox.disconnect("Starting observer…")
         feed = Feed(now: now)
+        syncNotifications()
         updateButton()
 
         guard let helper = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("agentview") else {
@@ -56,7 +82,9 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self, let next, self.observer === next else { return }
                 guard let snapshot else { return self.disconnect("Observer disconnected") }
                 self.feed.accept(snapshot, now: self.now)
-                _ = self.inbox.accept(snapshot)
+                let fresh = self.inbox.accept(snapshot)
+                self.syncNotifications()
+                self.notifications.deliver(fresh)
                 self.updateButton()
             }
         } catch {
@@ -74,6 +102,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         failure = message
         inbox.disconnect(message)
         feed = Feed(now: now)
+        syncNotifications()
         updateButton()
     }
 
@@ -150,6 +179,10 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if failure != nil {
             caption("Restart the observer to reconnect.")
         }
+        let alerts = action(notifications.label, #selector(changeNotifications(_:)), "",
+                            notifications.enabled ? "bell.slash" : "bell")
+        alerts.representedObject = !notifications.enabled
+        alerts.isEnabled = notifications.canChange
         action("Restart Observer", #selector(restart), "r", "arrow.clockwise")
         menu.addItem(.separator())
         action("Quit AgentView", #selector(quit), "q", "power")
@@ -171,6 +204,10 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let url else { return }
         let row = action(text, #selector(openLink(_:)), key, symbol)
         row.representedObject = url
+    }
+
+    @objc private func changeNotifications(_ row: NSMenuItem) {
+        if let desired = row.representedObject as? Bool { notifications.setEnabled(desired) }
     }
 
     @objc private func showInbox() {

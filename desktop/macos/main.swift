@@ -2,6 +2,7 @@ import AppKit
 
 #if AGENTVIEW_TESTS
 runCompanionTests()
+runNotificationTests()
 MainActor.assumeIsolated { try! runInboxTests() }
 #else
 MainActor.assumeIsolated {
