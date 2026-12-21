@@ -1,0 +1,170 @@
+import AppKit
+
+@MainActor
+final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let menu = NSMenu()
+    private var observer: Observer?
+    private var feed = Feed(now: 0)
+    private var failure: String?
+    private var timer: Timer?
+    private var tracking = false
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        menu.delegate = self
+        menu.autoenablesItems = false
+        item.menu = menu
+        let timer = Timer(timeInterval: 3, target: self, selector: #selector(checkFeed), userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        restart()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        timer?.invalidate()
+        observer?.stop()
+        observer = nil
+    }
+
+    @objc private func restart() {
+        observer?.stop()
+        observer = nil
+        failure = nil
+        feed = Feed(now: now)
+        updateButton()
+
+        guard let helper = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("agentview") else {
+            return disconnect("Observer missing")
+        }
+        let next = Observer(helper: helper)
+        observer = next
+        do {
+            try next.start { [weak self, weak next] snapshot in
+                guard let self, let next, self.observer === next else { return }
+                guard let snapshot else { return self.disconnect("Observer disconnected") }
+                self.feed.accept(snapshot, now: self.now)
+                self.updateButton()
+            }
+        } catch {
+            disconnect("Could not start observer")
+        }
+    }
+
+    @objc private func checkFeed() {
+        if observer != nil && feed.expired(now: now) { disconnect("Observer stopped responding") }
+    }
+
+    private func disconnect(_ message: String) {
+        observer?.stop()
+        observer = nil
+        failure = message
+        feed = Feed(now: now)
+        updateButton()
+    }
+
+    private var health: String {
+        failure ?? feed.snapshot?.status.label ?? "Starting observer…"
+    }
+
+    private func updateButton() {
+        // Keep a populated menu even before the first tracking event. Leave
+        // the current menu untouched while a user is choosing a destination.
+        if !tracking { rebuildMenu() }
+        guard let button = item.button else { return }
+        let snapshot = feed.snapshot
+        let count = snapshot?.count ?? 0
+        let symbol: String
+        if failure != nil || snapshot?.status == .unavailable || snapshot?.status == .partial {
+            symbol = "exclamationmark.triangle"
+        } else if snapshot == nil || snapshot?.status == .indexing {
+            symbol = "hourglass"
+        } else {
+            symbol = "waveform.path.ecg"
+        }
+        let detail = count == 0 ? "" : " · \(count) with failures in 24h"
+        let label = "AgentView · \(health)" + detail
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        button.image?.isTemplate = true
+        button.imagePosition = .imageLeading
+        button.title = count == 0 ? "" : " \(count)"
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+    }
+
+    // Freeze each menu entry (including its target) for this opening. Incoming
+    // updates refresh the status button, never a destination under the pointer.
+    func menuWillOpen(_ menu: NSMenu) { tracking = true }
+    func menuDidClose(_ menu: NSMenu) { tracking = false }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard !tracking else { return }
+        checkFeed()
+        rebuildMenu()
+    }
+
+    private func rebuildMenu() {
+        menu.removeAllItems()
+        caption("AgentView  ·  \(health)")
+        if let snapshot = feed.snapshot {
+            let unit = snapshot.sources == 1 ? "source" : "sources"
+            caption("\(snapshot.sources) \(unit)  ·  Metadata only")
+            menu.addItem(.separator())
+            caption("Last 24 hours  ·  \(snapshot.count) with a recorded failure")
+            if snapshot.count > 0 {
+                caption("Latest per source  ·  Some may have recovered")
+            }
+            let relative = RelativeDateTimeFormatter()
+            relative.unitsStyle = .short
+            let date = Date()
+            for row in snapshot.items {
+                let time = relative.localizedString(for: Date(timeIntervalSince1970: Double(row.at)), relativeTo: date)
+                let label = "\(row.agent.label)  ·  \(row.kind.label)  ·  \(row.target.prefix(6))  ·  \(time)"
+                link(label, url: snapshot.destination(for: row.target), symbol: "arrow.up.right")
+            }
+            if snapshot.count > snapshot.items.count {
+                caption("Showing the latest \(snapshot.items.count)")
+            }
+            if snapshot.undated > 0 {
+                caption("\(snapshot.undated) excluded · Missing or invalid failure time")
+            }
+            menu.addItem(.separator())
+            link("Open Dashboard", url: snapshot.dashboard, symbol: "safari", key: "o")
+        } else if failure != nil {
+            caption("Restart the observer to reconnect.")
+        }
+        action("Restart Observer", #selector(restart), "r", "arrow.clockwise")
+        menu.addItem(.separator())
+        action("Quit AgentView", #selector(quit), "q", "power")
+    }
+
+    private func caption(_ text: String) {
+        menu.addItem(withTitle: text, action: nil, keyEquivalent: "").isEnabled = false
+    }
+
+    @discardableResult
+    private func action(_ text: String, _ selector: Selector, _ key: String, _ symbol: String) -> NSMenuItem {
+        let row = menu.addItem(withTitle: text, action: selector, keyEquivalent: key)
+        row.target = self
+        row.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        return row
+    }
+
+    private func link(_ text: String, url: URL?, symbol: String, key: String = "") {
+        guard let url else { return }
+        let row = action(text, #selector(openLink(_:)), key, symbol)
+        row.representedObject = url
+    }
+
+    @objc private func openLink(_ row: NSMenuItem) {
+        checkFeed()
+        guard observer != nil, let snapshot = feed.snapshot, let url = row.representedObject as? URL,
+              snapshot.permits(url) else {
+            NSSound.beep()
+            return
+        }
+        if !NSWorkspace.shared.open(url) { NSSound.beep() }
+    }
+
+    @objc private func quit() { NSApplication.shared.terminate(nil) }
+}

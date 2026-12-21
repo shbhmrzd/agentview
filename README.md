@@ -10,6 +10,17 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 *Bundled synthetic demo: inspect the failed command and its input without running an agent or making a model call.*
 
+## macOS menu bar preview
+
+Keep an eye on recorded Claude Code and Codex failures while you work. Click an entry to open that source's failure history in your browser. The count covers the past 24 hours and can include failures that later recovered.
+
+```sh
+make desktop
+open bin/AgentView.app
+```
+
+Requires macOS 13+, Go and Xcode command line tools. The app bundles its own metadata-only observer. [Build, use and troubleshoot the companion](docs/desktop.md).
+
 ## Investigate across sessions
 
 [Follow one failure across Codex and Claude Code](docs/unified-investigations.md) with two synthetic transcripts and a linked trace. Use **Investigation** to inspect a native request and result, see where the evidence conflicts and open the original conversation. You can also [compare two pinned sessions](docs/session-comparison.md) when you have no trace.
