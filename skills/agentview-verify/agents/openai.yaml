@@ -1,0 +1,4 @@
+interface:
+  display_name: "AgentView Verify"
+  short_description: "Check tests and agent handoffs before a PR"
+  default_prompt: "Use $agentview-verify to inspect this local session and tell me what still needs checking before I open a PR."
