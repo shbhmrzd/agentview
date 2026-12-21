@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -47,7 +48,14 @@ func (s verifySelection) current(ctx context.Context, flags *flag.FlagSet, out, 
 	}
 	// Ordinary discovery errors may include paths. Emit only fixed diagnostics
 	// when the response is intended for a coding agent.
-	code := s.discover(ctx, out, io.Discard)
+	code, err := s.runDiscovery(ctx, out)
+	// Only print the matching constant, never the underlying error or its context.
+	for _, limit := range []error{errSourceSize, errSourceEvents, errGroupSize, errGroupEvents, errGroupCount} {
+		if errors.Is(err, limit) {
+			fmt.Fprintf(errOut, "%s. No verification report was produced. Review the checks manually.\n", limit)
+			return code
+		}
+	}
 	switch code {
 	case 1:
 		fmt.Fprintln(errOut, "could not read or report the current session. Check local access and snapshot limits.")

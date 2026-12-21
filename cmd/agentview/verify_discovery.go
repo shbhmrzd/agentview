@@ -30,23 +30,27 @@ type verifyChoice struct {
 }
 
 func (s verifySelection) discover(ctx context.Context, out, errOut io.Writer) int {
+	code, err := s.runDiscovery(ctx, out)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+	}
+	return code
+}
+
+func (s verifySelection) runDiscovery(ctx context.Context, out io.Writer) (int, error) {
 	if s.dir != "" && s.agent == "" {
-		fmt.Fprintln(errOut, "--dir requires --agent claude or codex")
-		return 2
+		return 2, errors.New("--dir requires --agent claude or codex")
 	}
 	if !s.content && (len(s.related) > 0 || s.id != "") {
-		fmt.Fprintln(errOut, verifyNeedsContent)
-		return 2
+		return 2, errors.New(verifyNeedsContent)
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintln(errOut, "cannot locate current workspace")
-		return 1
+		return 1, errors.New("cannot locate current workspace")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil && s.dir == "" {
-		fmt.Fprintln(errOut, "cannot locate session roots, use --agent and --dir")
-		return 1
+		return 1, errors.New("cannot locate session roots, use --agent and --dir")
 	}
 	agent := s.agent
 	if agent == "" {
@@ -58,8 +62,7 @@ func (s verifySelection) discover(ctx context.Context, out, errOut io.Writer) in
 			continue
 		}
 		if err := inventory.AddRoot(ctx, root.Agent, root.Path); err != nil {
-			fmt.Fprintf(errOut, "cannot scan %s sessions: %q\n", root.Agent, err.Error())
-			return 1
+			return 1, fmt.Errorf("cannot scan %s sessions: %q", root.Agent, err.Error())
 		}
 	}
 	var choices []verify.Candidate
@@ -87,9 +90,9 @@ func (s verifySelection) discover(ctx context.Context, out, errOut io.Writer) in
 				Forks    int            `json:"excluded_forks"`
 				Helpers  int            `json:"excluded_helpers"`
 			}{1, "verification_candidates", list, inventory.Skipped, inventory.Forks, inventory.Helpers}); err != nil {
-				return 1
+				return 1, errors.New("cannot write output")
 			}
-			return 0
+			return 0, nil
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "Current workspace · %d candidate sessions\n", len(list))
@@ -104,23 +107,20 @@ func (s verifySelection) discover(ctx context.Context, out, errOut io.Writer) in
 			b.WriteString("Check the directory or choose an explicit --agent and --file.\n")
 		}
 		if _, err = io.WriteString(out, b.String()); err != nil {
-			return 1
+			return 1, errors.New("cannot write output")
 		}
-		return 0
+		return 0, nil
 	}
 	if len(choices) == 0 {
-		fmt.Fprintln(errOut, "no matching session found, run agentview verify to list workspace sessions or use --agent and --file")
-		return 2
+		return 2, errors.New("no matching session found, run agentview verify to list workspace sessions or use --agent and --file")
 	}
 	if len(choices) != 1 {
-		fmt.Fprintf(errOut, "%d matching sessions. Run agentview verify to list candidates, then select --agent and --session or use --file.\n", len(choices))
-		return 2
+		return 2, fmt.Errorf("%d matching sessions. Run agentview verify to list candidates, then select --agent and --session or use --file.", len(choices))
 	}
 	parent := choices[0]
 	for _, c := range inventory.Sources {
 		if c.Agent == parent.Agent && !c.IsChild() && c.ID == parent.ID && c.Path != parent.Path {
-			fmt.Fprintln(errOut, "duplicate session identity across roots, select an explicit --file")
-			return 2
+			return 2, errors.New("duplicate session identity across roots, select an explicit --file")
 		}
 	}
 	selected := []verify.Candidate{parent}
@@ -131,12 +131,10 @@ func (s verifySelection) discover(ctx context.Context, out, errOut io.Writer) in
 	}
 	extra, err := relatedFiles(parent.Agent, s.related)
 	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 2
+		return 2, err
 	}
 	if len(selected)-1+len(extra) > maxVerifyRelated {
-		fmt.Fprintln(errOut, "too many related sessions, use --file with selected --related paths")
-		return 2
+		return 2, fmt.Errorf("%w, use --file with selected --related paths", errGroupCount)
 	}
 	files := make([]verifyFile, 0, len(selected)+len(extra))
 	for _, c := range selected {
@@ -145,13 +143,11 @@ func (s verifySelection) discover(ctx context.Context, out, errOut io.Writer) in
 	files = append(files, extra...)
 	sources, err := readVerifyGroup(ctx, files, s.maxRecord, s.scope)
 	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
+		return 1, err
 	}
 	for i, c := range selected {
 		if !c.Unchanged() || !matchesVerifyIdentity(c, sources[i]) {
-			fmt.Fprintln(errOut, "session changed or identity is ambiguous, retry or inspect an explicit --file")
-			return 1
+			return 1, errors.New("session changed or identity is ambiguous, retry or inspect an explicit --file")
 		}
 	}
 	report := summarizeVerification(files, sources)
@@ -162,10 +158,9 @@ func (s verifySelection) discover(ctx context.Context, out, errOut io.Writer) in
 		report.Limits = append(report.Limits, fmt.Sprintf("%d sources across the scanned roots lacked usable discovery metadata. Coverage may be incomplete.", report.Skipped))
 	}
 	if err := writeVerifySummary(out, report, s.asJSON); err != nil {
-		fmt.Fprintln(errOut, "cannot write output")
-		return 1
+		return 1, errors.New("cannot write output")
 	}
-	return 0
+	return 0, nil
 }
 func matchesVerifyIdentity(c verify.Candidate, events []observe.Event) bool {
 	found := false
