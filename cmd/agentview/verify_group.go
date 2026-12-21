@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -11,6 +12,17 @@ import (
 )
 
 const maxVerifyRelated = 32
+const maxVerifyGroupBytes = 64 << 20
+const maxVerifyGroupEvents = 100000
+
+// Fixed diagnostics only. These may be surfaced inside an agent session.
+var (
+	errSourceSize   = fmt.Errorf("one verification source exceeds %d MiB", verify.MaxSourceBytes>>20)
+	errSourceEvents = fmt.Errorf("one verification source exceeds %d normalized events", verify.MaxSourceEvents)
+	errGroupSize    = fmt.Errorf("combined verification exceeds %d MiB", maxVerifyGroupBytes>>20)
+	errGroupEvents  = fmt.Errorf("combined verification exceeds %d events", maxVerifyGroupEvents)
+	errGroupCount   = fmt.Errorf("too many related sessions (maximum %d)", maxVerifyRelated)
+)
 
 type verifyFile struct {
 	agent, path string
@@ -52,17 +64,26 @@ func readVerifyGroup(ctx context.Context, files []verifyFile, maxRecord int, sco
 			}
 		}
 		seen = append(seen, info)
-		if info.Size() > verify.MaxSourceBytes || info.Size() > 64<<20-nBytes {
-			return nil, fmt.Errorf("verification input exceeds 32 MiB per source or 64 MiB total")
+		if info.Size() > verify.MaxSourceBytes {
+			return nil, errSourceSize
+		}
+		if info.Size() > maxVerifyGroupBytes-nBytes {
+			return nil, errGroupSize
 		}
 		events, err := verify.ReadSource(ctx, f.agent, f.path, maxRecord, scope)
+		if errors.Is(err, verify.ErrSourceEvents) {
+			return nil, errSourceEvents
+		}
+		if errors.Is(err, verify.ErrSourceBytes) {
+			return nil, errSourceSize
+		}
 		if err != nil {
 			return nil, fmt.Errorf("cannot read source %d (check provider, limits and file access)", i+1)
 		}
 		nBytes += info.Size()
 		nEvents += len(events)
-		if nEvents > 100000 {
-			return nil, fmt.Errorf("combined verification exceeds 100000 events")
+		if nEvents > maxVerifyGroupEvents {
+			return nil, errGroupEvents
 		}
 		sources = append(sources, events)
 	}

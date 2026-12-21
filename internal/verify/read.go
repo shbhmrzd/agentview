@@ -2,6 +2,7 @@ package verify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,6 +11,13 @@ import (
 
 // Analyze needs both earlier checks and later edits. Refuse over-limit snapshots
 // instead of reporting on a prefix that might omit a superseding result.
+// ErrSourceEvents and ErrSourceBytes distinguish snapshot budgets from
+// read failures without requiring callers to inspect diagnostic text.
+var (
+	ErrSourceEvents = errors.New("verification source exceeds event limit")
+	ErrSourceBytes  = errors.New("verification source exceeds byte limit")
+)
+
 const (
 	MaxSourceBytes  = 32 << 20
 	MaxSourceEvents = 50_000
@@ -44,7 +52,7 @@ func readEvents(ctx context.Context, reader observe.SourceReader, norm *observe.
 		}
 		normalized := norm.Normalize(r, time.Now())
 		if len(normalized) > maxEvents-len(events) {
-			return fmt.Errorf("verification source exceeds %d normalized events", maxEvents)
+			return fmt.Errorf("%w (%d normalized events)", ErrSourceEvents, maxEvents)
 		}
 		events = append(events, normalized...)
 		return nil
@@ -58,7 +66,7 @@ func readEvents(ctx context.Context, reader observe.SourceReader, norm *observe.
 			return nil, err
 		}
 		if batch.ReadThrough > maxBytes || batch.ReadThrough == maxBytes && batch.HasMore {
-			return nil, fmt.Errorf("verification source exceeds %d bytes", maxBytes)
+			return nil, fmt.Errorf("%w (%d bytes)", ErrSourceBytes, maxBytes)
 		}
 		for _, r := range batch.Records {
 			if err := add(r); err != nil {
