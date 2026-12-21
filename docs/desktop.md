@@ -38,6 +38,15 @@ The app stores `~/Library/Application Support/AgentView/inbox.json` with user-on
 
 If saving fails, the inbox warns you. Fix the access or disk problem and choose **Retry Save**. An unreadable or incompatible inbox is left untouched. Restore it or move it aside before retrying. To reset reviews, quit the app and move this file elsewhere. Starting the app again can rediscover recent failures from existing transcripts.
 
+## Optional failure notifications
+
+Choose **Enable Failure Notifications…** in the menu and allow alerts in macOS. Notifications start off. If access is denied, allow AgentView under **System Settings → Notifications** and choose **Retry** in the menu. The inbox works even when alerts are off.
+
+- An alert says **New failure recorded**. It omits project, provider, command, result and session details. macOS receives an opaque finding reference. Focus and system settings can silence banners.
+- Click the alert or choose **Inspect Failure** to open the source’s failure history. **Mark Reviewed** moves that finding to **Reviewed**. If the app has to start, it waits up to three minutes for a matching finding. An expired, replaced or unavailable finding cannot redirect the action to a newer one.
+- Only newly observed failures appended to watched files in the last five minutes qualify, after the inbox saves them. History scans, newly discovered file contents and rereads stay silent. During a burst, the app sends at most one alert every 30 seconds, starting with the newest eligible finding in an update. Check the inbox for the rest.
+- Choose **Turn Off Failure Notifications** to stop alerts and clear AgentView notifications from Notification Center. The app remembers your choice on this Mac.
+
 ## Understand the count
 
 - Each source file contributes at most one item. The number counts sources whose last recorded tool, hook or API failure in source order is dated within the past 24 hours. A later success does not erase the failure. AgentView cannot infer whether an agent process is running.
@@ -51,8 +60,8 @@ Default sources are `~/.codex/sessions` and `~/.claude/projects`. The observer r
 
 The app starts the bundled Go observer on a random loopback port. It reads transcripts locally in metadata-only mode. The menu receives aggregate counts, provider, failure category, time, opaque navigation references and the private dashboard address through a pipe. The browser dashboard can show local metadata such as project names, session IDs and paths. Keep the launch link private. The access token is in the URL fragment, which the dashboard removes on load.
 
-For message text, payloads or verification, use a separate, explicit `agentview serve --include-content` session. The companion does not enable content capture, configure login items, send notifications or upload session data.
+For message text, payloads or verification, use a separate, explicit `agentview serve --include-content` session. The companion does not enable content capture, configure login items or upload session data.
 
 ## Test the bundle
 
-`make test-desktop` builds and checks the app signature, exercises the Swift feed and runs the bundled observer against temporary synthetic sessions. It does not open a window or call a model. This check also runs in the macOS CI job. The regular Go integration suite covers the private stream, and the browser suite checks navigation and stale links.
+`make test-desktop` builds and checks the app signature, exercises the Swift feed, inbox storage and simulated notification actions and runs the bundled observer against temporary synthetic sessions. It does not open a window or call a model. This check also runs in the macOS CI job. The regular Go integration suite covers the private stream, and the browser suite checks navigation and stale links.
