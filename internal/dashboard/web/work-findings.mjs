@@ -11,7 +11,7 @@ export class HistoryOwnerError extends Error {
 // Use a fresh unfiltered cursor. Its JSONL generation is local to this read,
 // independent of the live observer. Saved snapshots have revision-scoped
 // pairing within a single window, so never join adjacent snapshot pages.
-export async function loadWorkHistory(api, session, signal, onProgress = () => {}) {
+export async function loadWorkHistory(api, session, signal, onProgress = () => {}, {consequences = false} = {}) {
   const snapshot = session.capture_mode === 'snapshot_observation';
   const events = [];
   let cursor, readAt, scope, diagnostics = 0, remaining = 16 * 1024 * 1024;
@@ -20,6 +20,7 @@ export async function loadWorkHistory(api, session, signal, onProgress = () => {
     signal.throwIfAborted();
     const params = new URLSearchParams({id:session.id});
     if (cursor) params.set('cursor', cursor);
+    else if (consequences) params.set('consequences', '1');
     const page = await api('/api/history?' + params, signal);
     signal.throwIfAborted();
     if (page.owner_conflict) throw new HistoryOwnerError();

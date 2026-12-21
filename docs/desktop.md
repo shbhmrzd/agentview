@@ -25,7 +25,9 @@ This builds for the current Mac with a bundled observer. No separate server or C
 
 **Counted failures** opens the source’s history in file order. The summary shows the number of failures indexed when you opened the search and the last one in source order. The first page may contain earlier failures. Use the page controls to continue. If the source changes, refresh history before drawing conclusions.
 
-For a failed tool, check the recorded time, exit code or error flag and whether AgentView matched a request. Expand the row to inspect the available evidence. Two calls can share a timestamp. A later success can belong to a different request. In metadata-only mode, check the original transcript before assuming a retry fixed the problem.
+For a failed tool, check the recorded time, exit code or error flag and whether AgentView matched a request. Expand the row to inspect the available evidence. Two calls can share a timestamp. A later success can belong to a different request. Choose **What happened next** to compare attempts and inspect later handoffs. The companion can show that exact recorded inputs matched without sending those inputs to the browser. Comparison tags apply only to that read. A later successful tool call alone cannot verify the task.
+
+To check completion statements, read payloads or open confirmed child links, use a separate content-enabled dashboard. See [Follow a failure](debugging.md#follow-a-failure) for examples and limits.
 
 ## Investigation Inbox
 
