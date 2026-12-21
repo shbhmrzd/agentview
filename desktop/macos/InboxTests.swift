@@ -75,6 +75,24 @@ func runInboxTests() throws {
     let full = InvestigationInbox(file: root.appendingPathComponent("full.json"), now: now)
     let many = try frame((1...200).map { row($0, source: $0, target: $0, age: Int64($0 + 60)) })
     precondition(full.accept(many, now: now).isEmpty && full.entries.count == 200)
+    var filter = InboxFilter()
+    let first = full.entries[0]
+    precondition(filter.rows(full.entries).count == 200 && !filter.active)
+    filter.provider = .codex
+    precondition(filter.active && filter.rows(full.entries).isEmpty)
+    filter.provider = .claude
+    filter.kind = .api
+    precondition(filter.rows(full.entries).isEmpty)
+    filter.kind = .tool
+    full.review(first.id, reviewed: true)
+    precondition(filter.rows(full.entries).count == 199)
+    filter.reviewed = true
+    precondition(filter.rows(full.entries).map(\.id) == [first.id])
+    precondition(filter.replacement(for: first, in: full.entries) == nil)
+    let updated = try frame([row(301, source: 1, age: 61)])
+    _ = full.accept(updated, now: now)
+    precondition(filter.rows(full.entries).isEmpty)
+    precondition(filter.replacement(for: first, in: full.entries)?.id == key(301))
     let newest = try frame([row(201, source: 201, target: 201)])
     precondition(full.accept(newest, now: now).isEmpty)
     precondition(full.entries.count == 200 && full.entries.first?.id == key(201))

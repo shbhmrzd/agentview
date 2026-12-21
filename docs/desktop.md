@@ -25,8 +25,9 @@ This builds for the current Mac with a bundled observer. No separate server or C
 
 Open **Investigation Inbox** from the menu bar. Each Claude Code or Codex source contributes its most recent recorded failure in source order. A worker can have its own row. The inbox keeps up to 200 sources over a rolling seven days, including history found when you open the app. The menu's 24-hour count remains separate.
 
-- Select a row and choose **Open Failure** (⌘O) to inspect the source’s counted failures in your browser. The short reference identifies the recorded failure. Look for a later successful retry before deciding what to run.
-- Choose **Mark Reviewed** (⌘Return) to move a finding to **Reviewed**. **Reopen** moves it back. Another failure in the same source replaces the entry and returns it to **To review**, even if its timestamp is identical.
+- Filter by provider or failure category and use ↑ and ↓ to move between findings. **Worker** indicates a recorded parent relationship. The absence of this label does not establish that the agent was a parent.
+- Use **What to check** for guidance specific to the kind of failure. Choose **Open Failure History** (⌘O) to inspect the source’s counted failures in your browser. The short reference identifies the recorded failure. Look for a later successful retry before deciding what to run.
+- Choose **Mark Reviewed** (⌘Return) to move a finding to **Reviewed**. **Reopen** moves it back. Another failure in the same source replaces the entry and returns it to **To review**, even if its timestamp is identical. If the selected finding changes while you’re reading, choose **Show Latest Failure** to inspect its replacement.
 - The observer samples the latest failure per source. Several failures between updates can produce one row. Missing, invalid and future timestamps are excluded. The footer reports gaps such as sources still indexing or over the limit.
 - Closing the window leaves the observer running. If the app restarts, it reconnects saved findings to fresh links. A missing or changed source can leave an older entry without a usable link. You can still review it.
 
