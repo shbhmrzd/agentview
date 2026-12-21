@@ -5,7 +5,7 @@ import {createInvestigation} from './investigation.mjs';
 import {createWorkFindings} from './work-findings.mjs';
 import {createReplay} from './replay-panel.mjs';
 import {createVerification, supportsVerification} from './verification-panel.mjs';
-import {createAttention} from './attention.mjs';
+import {createAttention, failureLabel, failureTime} from './attention.mjs';
 import {createOutline} from './outline.mjs';
 
 const $ = id => document.getElementById(id);
@@ -178,14 +178,14 @@ function provenance(e) {
   return details;
 }
 
-function appendEvidence(pane, e, parent = session(), {spawn = false} = {}) {
+function appendEvidence(pane, e, parent = session(), {spawn = false, review = false} = {}) {
   if (e.kind === 'message.assistant' && parent?.context?.parent_thread_id) appendParentFollowup(pane, parent, e);
   const pair = spawn ? element('div', 'spawn-pair') : pane;
   if (e.request) {
     const request = element('details','paired-request');
     request.dataset.key = spawn ? `paired:${pane.dataset.key}` : `paired:${parent?.id}:${e.id || e.sequence}`;
     request.open = spawn;
-    request.append(element('summary','','Matched input payload'),element('pre','',e.request.captured ? prettyContent(e.request.content) : 'Content hidden'),provenance(e.request));
+    request.append(element('summary','',review && !e.request.captured ? 'Matched request metadata' : 'Matched input payload'),element('pre','',e.request.captured ? prettyContent(e.request.content) : 'Content hidden'),provenance(e.request));
     if(e.request.clipped) request.append(element('p','muted',parent?.agent === 'rovo' ? 'Paired request excerpt is bounded. Inspect the tool call in this window, or use the CLI for larger supported payloads.' : 'Request excerpt capped at 1 KiB. See the history page for the full supported payload.'));
     pair.append(request);
   }
@@ -204,7 +204,7 @@ function appendEvidence(pane, e, parent = session(), {spawn = false} = {}) {
   if (navigable && e.call_id && parent && parent.agent !== 'rovo') {
     if (e.kind === 'tool.requested') pane.append(evidenceButton('Find result', parent, {...lane, call:e.call_id, kind:'tool.result'}));
     if (e.kind === 'tool.result') {
-      const requestLabel = e.request ? 'Open full request' : 'Find requests with this ID';
+      const requestLabel = !e.request ? 'Find requests with this ID' : review && !e.request.captured ? 'Find request record' : 'Open full request';
       pane.append(evidenceButton(requestLabel, parent, {...lane, call:e.call_id, kind:'tool.requested'}));
       pane.append(evidenceButton('Find following reply', parent, {...lane, after_call:e.call_id}));
     }
@@ -331,6 +331,8 @@ function renderHeading() {
   $('detail-provider').textContent = providerName(s.agent).toUpperCase();
   $('detail-project').textContent = s.project;
   $('detail-id').textContent = s.session_id || 'Session identity pending';
+  const changed = $('failure-changed');
+  if (changed && currentHistory?.failureIndex?.target !== snapshot.sessions.find(row => row.id === selected)?.menu_target) changed.hidden = false;
   const activity = sessionActivity(s, connected);
   $('detail-status').textContent = activity.label;
   $('detail-status').className = `badge activity-${activity.kind}`;
@@ -361,6 +363,50 @@ function renderHeading() {
   renderFamily();
 }
 
+// Inventory and paged history are independent reads. Keep the original
+// summary through paging and never identify a particular row by time alone.
+function failureIndex() {
+  const source = snapshot.sessions.find(s => s.id === selected);
+  if (!supportsVerification(source) || source.status !== 'watching') return;
+  const m = source.metrics;
+  if (!Number.isSafeInteger(m?.failure_evidence)) return;
+  return {target:source.menu_target, count:m.failure_evidence, last:failureLabel(m)};
+}
+
+function failureOverview(page, entries) {
+  const header = element('section', 'failure-overview');
+  const index = page.failureIndex;
+  const title = element('div', 'failure-index');
+  title.append(element('strong', '', countLabel(index.count, 'indexed failure') + ' at search start'));
+  if (index.count) title.append(element('span', '', 'Last in source order · ' + index.last));
+  const changed = element('div', 'failure-changed', 'The source changed. Refresh to read it again.');
+  changed.id = 'failure-changed';
+  changed.setAttribute('role', 'status');
+  changed.hidden = !page.owner_conflict && index.target === snapshot.sessions.find(s => s.id === selected)?.menu_target;
+  header.append(title, changed);
+  const more = page.next_cursor ? 'More pages available' : 'End of read';
+  header.append(element('div', 'failure-page', 'Page ' + page.page + ' · ' + entries.length + ' shown in source order · ' + more));
+  if (entries.some(e => e.kind === 'tool.result')) {
+    header.append(element('div', '', snapshot.include_content
+      ? 'Use Verification to check for matching retries across the transcript.'
+      : 'Retry unknown. Inputs are hidden, so later calls cannot be compared.'));
+  }
+  return header;
+}
+
+function failedToolSummary(e) {
+  const row = element('summary', 'failure-summary');
+  const outcome = e.outcome;
+  const reason = outcome?.exit_code != null ? 'Exit ' + outcome.exit_code :
+    outcome?.basis === 'native_is_error' ? 'Native error flag' : 'Recorded error';
+  const paired = e.correlation_status === 'paired' && e.request;
+  row.append(element('strong', '', e.tool || 'Tool result'), element('span', 'failure-reason', reason),
+    element('span', '', paired ? 'Request matched' : 'Request unconfirmed'),
+    element('time', '', failureTime(e.time_status === 'source' ? e.time : '')));
+  if (e.duration_ms != null) row.append(element('span', '', e.duration_ms + ' ms recorded gap'));
+  return row;
+}
+
 function renderTimeline(force = false) {
   renderHeading();
   const text = $('trace-search').value;
@@ -388,11 +434,13 @@ function renderTimeline(force = false) {
     return;
   }
   if (mode === 'metrics') { renderMetrics(pane); pane.scrollTop = force ? 0 : scroll; return; }
+  const failures = mode === 'history' && currentHistory?.failureIndex;
   if (mode === 'history') {
     const omitted = Object.values(currentHistory?.diagnostic_counts || {}).reduce((a,b) => a+b, 0);
     const historyTitle = currentHistory?.query?.anchor ? 'History from outline selection' : `History page ${currentHistory?.page}`;
     $('view-note').textContent = !currentHistory ? (historyError ? 'History could not be read. Use Refresh history to retry.' : 'Reading history…') : currentHistory.error || `${historyTitle} · ${entries.length} displayed events · ${omitted} diagnostics in this page scan. ${currentHistory.next_cursor ? 'More history available below.' : 'Reached the initial file boundary.'} ${currentHistory.searching ? `Session search: ${currentHistory.scanned} records scanned; matching events in source order. A following reply is chronology, not acknowledgement.` : 'Filters apply to this page. Press Enter in the search field or choose Search session to search the whole trace.'}`;
     if (currentHistory?.query?.kind === 'recorded-failures') {
+      if (failures) $('view-note').textContent = 'Scanned ' + number(currentHistory.scanned) + ' records · ' + omitted + ' diagnostics on this page.';
       $('view-note').textContent += ' Counted failures only. Inherited and replayed records are excluded.';
       if (!currentHistory.events.length && !historyLoading) {
         $('view-note').textContent += ' No matching records. The source may have changed since indexing.';
@@ -409,6 +457,7 @@ function renderTimeline(force = false) {
     if (mode === 'history' && currentHistory.source.revision !== session()?.snapshot_revision) $('view-note').textContent += ' A newer snapshot is available; Refresh to update this page.';
   }
   if (mode === 'history' && historyError) { const error=element('p','tree-caution',historyError);error.setAttribute('role','alert');pane.append(error); }
+  if (failures) pane.append(failureOverview(currentHistory, entries));
   const followupQuery = mode === 'history' && (currentHistory?.query?.child ? currentHistory.query : historyQuery.child ? historyQuery : null);
   if (followupQuery) {
     const info = element('div', 'parent-followup');
@@ -452,7 +501,13 @@ function renderTimeline(force = false) {
         details.tabIndex = -1;
       }
       details.open = treeExpansion.get(details.dataset.key) || false;
-      details.append(element('summary', '', `${e.kind === 'tool.requested' ? '↗ Tool call' : e.kind === 'tool.started' ? 'Tool execution started' : '↙ Tool result'} · ${e.tool || e.call_id || 'tool'}${e.error ? ' · error' : ''}${e.duration_ms != null ? ` · ${e.duration_ms} ms recorded gap` : ''}`), element('div', 'payload-label', e.kind === 'tool.requested' ? 'Input payload' : e.kind === 'tool.started' ? 'Execution arguments' : 'Recorded result'), element('pre', '', e.captured ? prettyContent(e.content) : 'Payload hidden. Restart with --include-content to inspect it.'));
+      if (failures) details.classList.add('failure-card');
+      const summary = failures ? failedToolSummary(e) : element('summary', '', `${e.kind === 'tool.requested' ? '↗ Tool call' : e.kind === 'tool.started' ? 'Tool execution started' : '↙ Tool result'} · ${e.tool || e.call_id || 'tool'}${e.error ? ' · error' : ''}${e.duration_ms != null ? ` · ${e.duration_ms} ms recorded gap` : ''}`);
+      const hidden = failures ? 'Payload hidden. Run agentview serve --include-content separately to inspect it.' :
+        'Payload hidden. Restart with --include-content to inspect it.';
+      details.append(summary,
+        element('div', 'payload-label', e.kind === 'tool.requested' ? 'Input payload' : e.kind === 'tool.started' ? 'Execution arguments' : 'Recorded result'),
+        element('pre', '', e.captured ? prettyContent(e.content) : hidden));
       if (e.coordination) {
         const target = resolveTarget(snapshot.sessions, session(), e.coordination.target);
         const row = element('div', 'coordination', `Coordination request · ${e.coordination.operation}${e.coordination.target ? ` → ${e.coordination.target}` : ''}. Delivery is not established by this call.`);
@@ -460,12 +515,21 @@ function renderTimeline(force = false) {
         else if (e.coordination.target) row.append(element('span', 'muted', ' Recipient not uniquely identified in observed sources.'));
         details.append(row);
       }
-      appendEvidence(details, e);
+      appendEvidence(details, e, session(), {review:!!failures});
       details.append(provenance(e));
       if (e.clipped) details.append(element('p', 'clipped', 'Display limited to 8 KiB.'));
       pane.append(details); continue;
     }
-    if (!e.kind.startsWith('message.')) { const card = element('article', 'event'); card.append(element('h3', '', e.kind), element('p', '', e.detail || e.communication?.evidence || ''), element('pre', '', e.captured ? prettyContent(e.content) : 'Content not captured')); appendEvidence(card, e); card.append(provenance(e)); pane.append(card); continue; }
+    if (!e.kind.startsWith('message.')) {
+      const card = element('article', failures ? 'event failure-card' : 'event');
+      const title = failures ? failureLabel({last_failure_kind:e.kind, last_failure_at:e.time_status === 'source' ? e.time : ''}) : e.kind;
+      card.append(element('h3', '', title), element('p', '', e.detail || e.communication?.evidence || ''),
+        element('pre', '', e.captured ? prettyContent(e.content) : 'Content not captured'));
+      appendEvidence(card, e);
+      card.append(provenance(e));
+      pane.append(card);
+      continue;
+    }
     const isUser = e.kind === 'message.user';
     const article = element('article', `event ${isUser ? 'user' : 'assistant'}`), meta = element('div', 'event-meta');
     meta.append(element('span', 'event-icon', isUser ? 'U' : 'A'), element('strong', '', isUser ? (e.native_agent_id && e.participant ? 'User message' : 'You') : session()?.agent === 'claude' ? 'Claude' : providerName(session()?.agent)), element('time', '', eventTime(e)));
@@ -510,6 +574,7 @@ async function loadHistory(cursor = '', outlineAnchor = '') {
   if (typeof cursor !== 'string') cursor = '';
   const old = currentHistory;
   const query = outlineAnchor ? {anchor: outlineAnchor} : historyQuery;
+  const index = cursor ? old?.failureIndex : query.kind === 'recorded-failures' ? failureIndex() : undefined;
   const previousRecovery = historyRecovery;
   let advanced = false;
   const pageFocus = ['next-history','previous-history'].includes(document.activeElement.id) ? document.activeElement.id : '';
@@ -538,7 +603,7 @@ async function loadHistory(cursor = '', outlineAnchor = '') {
       $('event-type').value = 'all';
       $('trace-search').value = '';
     }
-    currentHistory = {...value, submittedText: query.query};
+    currentHistory = {...value, failureIndex:index, submittedText: query.query};
   } catch (error) {
     if (version !== historyVersion || id !== selected) return;
     if (error.name === 'AbortError') error = new Error('Read canceled.');
