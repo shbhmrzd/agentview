@@ -11,7 +11,7 @@ final class InboxWindow {
         window.title = "AgentView · Investigation Inbox"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 810, height: 500))
+        window.setContentSize(NSSize(width: 870, height: 560))
         window.center()
     }
 
@@ -34,37 +34,42 @@ private final class InboxPanel: NSWindow {
     }
 }
 
+struct InboxFilter: Equatable {
+    typealias Provider = Snapshot.Finding.Provider
+    typealias Kind = Snapshot.Finding.Kind
+
+    var reviewed = false
+    var provider: Provider?
+    var kind: Kind?
+
+    var active: Bool { provider != nil || kind != nil }
+    func rows(_ entries: [InboxEntry]) -> [InboxEntry] {
+        entries.filter {
+            reviewed == $0.reviewed && (provider == nil || provider == $0.agent)
+                && (kind == nil || kind == $0.kind)
+        }
+    }
+
+    // During a refresh keep the selection pinned to the exact evidence.
+    // A changed source can be inspected only through an explicit new choice.
+    func replacement(for entry: InboxEntry, in entries: [InboxEntry]) -> InboxEntry? {
+        entries.first { $0.source == entry.source && $0.id != entry.id }
+    }
+}
+
 @MainActor
 private struct InboxView: View {
     @ObservedObject var inbox: InvestigationInbox
     let open: (String) -> Void
-    @State private var reviewed = false
-    @State private var selection: String?
+    @State private var filter = InboxFilter()
+    @State private var selected: InboxEntry?
     @FocusState private var listFocused: Bool
 
-    private var visible: [InboxEntry] { inbox.entries.filter { $0.reviewed == reviewed } }
+    private var visible: [InboxEntry] { filter.rows(inbox.entries) }
 
     var body: some View {
-        let pending = inbox.entries.filter { !$0.reviewed }.count
-        let rows = visible
         VStack(spacing: 0) {
-            HStack(spacing: 16) {
-                Picker("Review status", selection: $reviewed) {
-                    Text("To review · \(pending)").tag(false)
-                    Text("Reviewed · \(inbox.entries.count - pending)").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 304)
-                .onChange(of: reviewed) { _ in
-                    selection = visible.first?.id
-                    listFocused = true
-                }
-                Spacer()
-                Text("Last 7 days · Latest failure per source")
-                    .foregroundStyle(.secondary)
-            }
-            .padding(16)
+            toolbar
             if let warning = inbox.warning {
                 HStack {
                     Label(warning, systemImage: "exclamationmark.triangle")
@@ -76,112 +81,237 @@ private struct InboxView: View {
                 .background(.orange.opacity(0.12))
             }
             Divider()
-            if rows.isEmpty {
-                emptyState
-            } else {
-                HStack(spacing: 0) {
-                    List(rows, selection: $selection) { entry in
-                        InboxRow(entry: entry, available: inbox.available.contains(entry.id))
-                            .tag(entry.id)
-                    }
-                    .listStyle(.sidebar)
-                    .focused($listFocused)
-                    .frame(minWidth: 305, idealWidth: 335, maxWidth: 380)
-                    .onAppear {
-                        if selection == nil { selection = rows.first?.id }
-                        listFocused = true
-                    }
-                    Divider()
-                    if let entry = rows.first(where: { $0.id == selection }) {
-                        detail(entry)
-                    } else {
-                        Text("Select a finding to inspect its details.")
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
-            }
+            content
             Divider()
             HStack {
                 Label(inbox.status, systemImage: "waveform.path.ecg")
-                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Text("Review is local to this Mac. It doesn’t confirm a fix.")
+                Text("Local to this Mac  ·  Review doesn’t confirm a fix")
             }
             .font(.callout).foregroundStyle(.secondary)
-            .padding(.horizontal, 16).padding(.vertical, 12)
+            .padding(.horizontal, 18).padding(.vertical, 11)
         }
-        .frame(minWidth: 740, minHeight: 440)
+        .frame(minWidth: 780, minHeight: 480)
+        .onAppear { if selected == nil { selectFirst() } }
+        .onChange(of: filter) { _ in
+            if !visible.contains(where: { $0.id == selected?.id }) { selectFirst() }
+        }
+        .onChange(of: inbox.entries) { _ in
+            if selected == nil { selectFirst() }
+        }
+    }
+
+    private func selectFirst() {
+        selected = visible.first
+        listFocused = true
+    }
+
+    private var toolbar: some View {
+        let pending = inbox.pending.count
+        return HStack(spacing: 10) {
+            Picker("Review status", selection: $filter.reviewed) {
+                Text("To review · \(pending)").tag(false)
+                Text("Reviewed · \(inbox.entries.count - pending)").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .frame(width: 278)
+            Spacer()
+            Image(systemName: "line.3.horizontal.decrease").foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Picker("Provider", selection: $filter.provider) {
+                Text("All providers").tag(InboxFilter.Provider?.none)
+                ForEach([InboxFilter.Provider.claude, .codex], id: \.self) { provider in
+                    Text(provider.label).tag(Optional(provider))
+                }
+            }
+            .labelsHidden().frame(width: 136)
+            Picker("Failure category", selection: $filter.kind) {
+                Text("All failures").tag(InboxFilter.Kind?.none)
+                ForEach([InboxFilter.Kind.tool, .hook, .api, .other], id: \.self) { kind in
+                    Text(kind == .other ? "Other failures" : kind.label).tag(Optional(kind))
+                }
+            }
+            .labelsHidden().frame(width: 132)
+            Button("Clear") { clearFilters() }
+                .buttonStyle(.link).disabled(!filter.active)
+        }
+        .padding(.vertical, 14).padding(.horizontal, 18)
+    }
+
+    private func clearFilters() {
+        filter = InboxFilter(reviewed: filter.reviewed)
+    }
+
+    private var content: some View {
+        let rows = visible
+        let selection = Binding<String?>(get: { selected?.id }, set: { id in
+            if let entry = rows.first(where: { $0.id == id }) { selected = entry }
+        })
+        return HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("\(rows.count) \(rows.count == 1 ? "source" : "sources")")
+                    Spacer()
+                    Text("Last 7 days  ·  Newest first")
+                }
+                .font(.callout).foregroundStyle(.secondary)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                List(rows, selection: selection) { entry in
+                    InboxRow(entry: entry, available: inbox.available.contains(entry.id))
+                        .tag(entry.id)
+                }
+                .listStyle(.sidebar).focused($listFocused)
+            }
+            .frame(minWidth: 304, idealWidth: 324, maxWidth: 370)
+            .background(Color(nsColor: .controlBackgroundColor))
+            Divider()
+            Group {
+                if let selected, let entry = rows.first(where: { $0.id == selected.id }) {
+                    ScrollView { detail(entry) }
+                } else if let selected {
+                    changedSelection(selected)
+                } else {
+                    emptyState
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: reviewed ? "checkmark.circle" : "tray")
+        let reviewed = filter.reviewed
+        return VStack(spacing: 12) {
+            Image(systemName: filter.active ? "line.3.horizontal.decrease.circle" : (reviewed ? "checkmark.circle" : "tray"))
                 .font(.system(size: 32)).foregroundStyle(.secondary).accessibilityHidden(true)
-            Text(reviewed ? "No reviewed findings" : "Nothing waiting for review")
-                .font(.title3.weight(.semibold))
-            Text(reviewed
-                ? "Choose Mark Reviewed on a finding to move it here."
-                : "Recent recorded failures from Claude Code and Codex appear here. Check observer coverage below.")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
+            if filter.active {
+                Text("No matching findings").font(.title3.bold())
+                Button("Clear Filters") { clearFilters() }
+            } else {
+                Text(reviewed ? "No reviewed findings" : "Nothing waiting for review").font(.title3.bold())
+                Text(reviewed ? "Choose Mark Reviewed on a finding to move it here."
+                    : "Recent failures from Claude Code and Codex appear here. Check observer coverage below.")
+                    .foregroundStyle(.secondary)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .multilineTextAlignment(.center).frame(maxWidth: 320).padding()
+    }
+
+    private func changedSelection(_ prior: InboxEntry) -> some View {
+        let replacement = filter.replacement(for: prior, in: inbox.entries)
+        return VStack(spacing: 12) {
+            Image(systemName: "arrow.triangle.2.circlepath").font(.title).foregroundStyle(.secondary)
+            Text("Finding changed").font(.title3.bold())
+            if let replacement {
+                Text("This source now has a different failure. Your previous selection is no longer active.")
+                Button("Show Latest Failure") {
+                    filter = InboxFilter(reviewed: replacement.reviewed)
+                    selected = replacement
+                    listFocused = true
+                }
+            } else {
+                Text("This finding left the current list. Select another finding to continue.")
+                Button("Back to List") { selectFirst() }
+            }
+        }
+        .multilineTextAlignment(.center).frame(maxWidth: 320).padding()
     }
 
     private func detail(_ entry: InboxEntry) -> some View {
         let available = inbox.available.contains(entry.id)
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(entry.kind.label).font(.title.weight(.semibold))
-            Text(entry.agent.label + (entry.worker ? " · Worker" : ""))
-                .font(.headline)
-            Divider()
-            LabeledContent("Recorded") {
-                Text(entry.date.formatted(date: .abbreviated, time: .complete))
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 9) {
+                Label(entry.context, systemImage: entry.symbol)
+                    .font(.headline)
+                Spacer()
+                Label(entry.reviewed ? "Reviewed" : "To review",
+                      systemImage: entry.reviewed ? "checkmark.circle" : "circle.dotted")
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background((entry.reviewed ? Color.green : .orange).opacity(0.16), in: Capsule())
             }
-            LabeledContent("Reference") {
-                Text(entry.reference).monospaced().textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(entry.kind.label).font(.system(size: 26, weight: .semibold))
+                HStack {
+                    Text(entry.date.formatted(date: .abbreviated, time: .standard))
+                    Text("·")
+                    Text(entry.reference).monospaced().textSelection(.enabled)
+                        .accessibilityLabel("Reference \(entry.reference)")
+                }.foregroundStyle(.secondary)
             }
-            if available {
-                Text("Open the failure history to check the result and any later retries.")
-                    .foregroundStyle(.secondary)
-            } else {
-                Label("Source unavailable. The observer may still be indexing, or the source may have changed.",
-                      systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            HStack {
-                Button("Open Failure") { open(entry.id) }
-                    .keyboardShortcut("o")
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!available)
-                    .help("View recorded failures in your browser")
-                Button(entry.reviewed ? "Reopen" : "Mark Reviewed") {
-                    move(entry)
+            HStack(spacing: 12) {
+                Button { open(entry.id) } label: {
+                    Label("Open Failure History", systemImage: "arrow.up.right")
                 }
-                .keyboardShortcut(.return, modifiers: .command)
+                .keyboardShortcut("o").buttonStyle(.borderedProminent)
+                .disabled(!available)
+                .help("Open recorded failures in your browser (⌘O)")
+                Button(entry.reviewed ? "Reopen" : "Mark Reviewed") { move(entry) }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .help(entry.reviewed ? "Return to the review queue (⌘Return)" : "Move to Reviewed (⌘Return)")
             }
             .controlSize(.large)
+            if !available {
+                Label("History unavailable. This source may still be indexing, or it may have changed.",
+                      systemImage: "exclamationmark.triangle")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 14) {
+                Text("What to check").font(.headline)
+                hint("1", entry.kind.evidence)
+                hint("2", entry.kind.followUp)
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.accentColor.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
+            Text("Latest failure per source  ·  Metadata only")
+                .font(.callout).foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(22)
+    }
+
+    private func hint(_ step: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(step).font(.callout.bold()).frame(width: 20, height: 20)
+                .background(Color.accentColor.opacity(0.15), in: Circle())
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func move(_ entry: InboxEntry) {
-        let rows = visible
-        guard let index = rows.firstIndex(where: { $0.id == entry.id }) else { return }
+        guard let index = visible.firstIndex(where: { $0.id == entry.id }) else { return }
         inbox.review(entry.id, reviewed: !entry.reviewed)
         let remaining = visible
-        selection = remaining.isEmpty ? nil : remaining[min(index, remaining.count - 1)].id
+        selected = remaining.isEmpty ? nil : remaining[min(index, remaining.count - 1)]
         listFocused = true
+    }
+}
+
+private extension Snapshot.Finding.Kind {
+    var evidence: String {
+        switch self {
+        case .tool: return "Match the tool result to its request. Check any recorded exit code or error flag."
+        case .hook: return "Find the failing hook and check which action triggered it."
+        case .api: return "Look for a recorded status or error code around this API call."
+        case .other: return "Find the failure near this time in the source history."
+        }
+    }
+
+    var followUp: String {
+        switch self {
+        case .tool: return "Check later calls for a retry of the same request. Another successful tool call may be unrelated."
+        case .hook: return "Check whether the action continued or stopped after the hook ran."
+        case .api: return "Check later attempts before deciding whether to retry the request."
+        case .other: return "Look for a later result that addresses the same task."
+        }
     }
 }
 
 private extension InboxEntry {
     var date: Date { Date(timeIntervalSince1970: TimeInterval(at)) }
     var reference: String { String(id.prefix(8)) }
+    var context: String { agent.label + (worker ? " · Worker" : "") }
+    var symbol: String { agent == .claude ? "asterisk" : "terminal" }
 }
 
 private struct InboxRow: View {
@@ -189,25 +319,32 @@ private struct InboxRow: View {
     let available: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(entry.kind.label).font(.headline)
-                Spacer()
-                Text(entry.date, style: .relative).font(.caption)
-            }
-            HStack(spacing: 6) {
-                Text(entry.agent.label)
-                if entry.worker { Text("· Worker") }
-                Spacer()
-                if !available {
-                    Image(systemName: "exclamationmark.triangle")
-                        .accessibilityLabel("Source unavailable")
+        HStack(spacing: 11) {
+            Image(systemName: entry.symbol)
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 32, height: 32)
+                .background((entry.agent == .claude ? Color.orange : .teal).opacity(0.21),
+                            in: RoundedRectangle(cornerRadius: 9)).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(entry.context).font(.headline)
+                    Spacer()
+                    TimelineView(.periodic(from: entry.date, by: 60)) { _ in
+                        Text(entry.date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
+                            .font(.caption)
+                    }
                 }
-                Text(entry.reference).monospaced()
+                HStack {
+                    Text(entry.kind.label)
+                    if !available {
+                        Image(systemName: "exclamationmark.triangle").accessibilityLabel("Source unavailable")
+                    }
+                    Spacer()
+                    Text(entry.reference).monospaced().font(.caption)
+                }.font(.callout)
             }
-            .font(.callout)
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, 9)
         .accessibilityElement(children: .combine)
     }
 }
