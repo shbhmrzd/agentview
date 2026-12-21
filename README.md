@@ -74,7 +74,7 @@ Choose **Needs attention** above the conversation list. The count includes each 
 
 Each source shows its last failure in record order. A tool, hook or API failure can predate recent activity or a successful retry. Missing timestamps stay unknown. Choose **View failures** beside an agent to search its transcript across pages, excluding inherited context and checkpoint replays. Rovo filters the current saved window. Unreadable sources and partial coverage can hide evidence.
 
-Use **Mark reviewed** to hide a source from **To review**. Choose **Reviewed → Undo review** to restore it. A new failure or source replacement brings the source back. Each conversation can have both reviewed and unreviewed agents. Reviews live only in this open page and clear on reload. They leave the transcript untouched and say nothing about whether a failure was fixed.
+Use **Mark reviewed** to hide a source from **To review**. Choose **Reviewed → Undo review** to restore a tab-local mark. In a dashboard opened from the Mac companion, use **Reopen** for a finding labeled **Mac inbox**. A new failure or source replacement brings the source back. Each conversation can have both reviewed and unreviewed agents. Mac inbox reviews sync with the native app and survive restarts. Other reviews clear on reload, including all marks in standalone `agentview serve`. They leave the transcript untouched and say nothing about whether a failure was fixed.
 
 This works in metadata-only mode. Start the dashboard with `--include-content` to inspect recorded payloads and results.
 

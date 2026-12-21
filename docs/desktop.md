@@ -49,7 +49,15 @@ Open **Investigation Inbox** from the menu bar. Each Claude Code or Codex source
 - The observer samples the latest failure per source. Several failures between updates can produce one row. Missing, invalid and future timestamps are excluded. The footer reports gaps such as sources still indexing or over the limit.
 - Closing the window leaves the observer running. If the app restarts, it reconnects saved findings to fresh links. A missing or changed source can leave an older entry without a usable link. You can still review it.
 
-Desktop review decisions survive restarts. **Needs attention** in the browser has its own per-tab reviews and conversation grouping. Reviewing a finding does not confirm a fix or modify a transcript.
+### Review once across the Mac app and browser
+
+1. Choose a finding in **Investigation Inbox** and press ⌘O. In **Counted failures**, look for **Mac inbox · Latest failure**. The action applies to the latest recorded failure for this source, even when the page shows older events.
+2. Choose **Mark reviewed**. The finding moves to **Reviewed** in the inbox. Open **Needs attention** in the same dashboard or choose **Open Dashboard in Browser** from the menu. The saved decision appears there on the next refresh.
+3. Choose **Reopen** from either view to return the finding to **To review**. Review decisions survive restarts. The next failure from the same source starts unreviewed, even if it has the same timestamp.
+
+Only findings currently available in the Mac inbox are shared. **This tab only** means the mark clears on reload. Standalone `agentview serve` dashboards keep all reviews local to the page. If the app cannot confirm a change, check the inbox before retrying. An old tab cannot review a replacement failure.
+
+Reviewing a finding acknowledges it. The transcript and the recorded outcome stay unchanged.
 
 ### Local storage
 
@@ -71,7 +79,7 @@ Choose **Enable Failure Notifications…** in the menu and allow alerts in macOS
 - The source total includes Rovo snapshots. Failure counts, inbox entries and alerts cover Claude Code and Codex only. A saved Rovo snapshot can contain replayed or pruned history.
 - Each eligible source file contributes at most one item. The number counts sources whose last recorded tool, hook or API failure in source order is dated within the past 24 hours. A later success does not erase the failure. AgentView cannot infer whether an agent process is running.
 - The menu shows up to five recent entries. The short reference distinguishes entries without printing a session name or path. Missing, invalid and future failure times are excluded from the count. Source timestamps depend on the writer's clock.
-- **Needs attention** groups conversations and has tab-local review state. The menu counts individual sources independently, so its number can differ. A zero count only describes observed evidence.
+- **Needs attention** groups conversations and tracks each source separately. The menu counts individual sources independently, so its number can differ. A zero count only describes observed evidence.
 - The menu receives a fresh reading about every three seconds. An open menu keeps its destinations stable. Reopen it to refresh. The dashboard checks the shortcut against its first inventory. Replacement, a newer failure or restarting the observer can invalidate the shortcut. History is read separately when opened, so the link does not freeze a transcript.
 
 ## Local access and privacy
@@ -84,4 +92,4 @@ For message text, payloads or verification, use a separate, explicit `agentview 
 
 ## Test the bundle
 
-`make test-desktop` builds and checks the app signature, exercises the Swift feed, inbox storage and simulated notification actions and runs the bundled observer against temporary synthetic sessions. It does not open a window or call a model. This check also runs in the macOS CI job. The regular Go integration suite covers the private stream, and the browser suite checks navigation and stale links.
+`make test-desktop` builds and checks the app signature, exercises the Swift feed, inbox storage and simulated notification actions and runs the bundled observer against temporary synthetic sessions. It does not open a window or call a model. This check also runs in the macOS CI job. On a Mac with an active graphical session, run `AGENTVIEW_WEBKIT_TESTS=1 sh scripts/build-macos.sh --test` to exercise the real window, failure shortcut and review controls against a temporary profile. The regular Go integration suite covers the private stream, and the browser suite checks navigation and stale links.
