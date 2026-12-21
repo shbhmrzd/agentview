@@ -17,6 +17,7 @@ import (
 )
 
 type historyRead struct {
+	failures      *failureRead
 	mu            sync.Mutex
 	retired       atomic.Bool
 	id            string
@@ -76,6 +77,9 @@ func (c *codexContext) advance(e observe.Event) {
 // records which can invalidate a follow-up. A jump keeps the decoder and tool
 // correlations accumulated on its way to the selected occurrence.
 func (h *historyRead) entry(e observe.Event) (Entry, bool) {
+	if h.failures != nil {
+		h.failures.records.add(&e)
+	}
 	if e.Agent == "codex" {
 		h.codexContext.advance(e)
 	}
@@ -109,6 +113,12 @@ func (h *historyRead) entry(e observe.Event) (Entry, bool) {
 	}
 	entry.PromptAnchor, entry.FailureAnchor, entry.FollowupRole = prompt, failure, role
 	entry.Content, entry.Clipped = e.Content, e.ContentClipped
+	if h.failures != nil {
+		entry.FailureRef = h.failures.reference(e)
+		if e.Kind == "tool.requested" && !e.Inherited && !e.PartialRecord {
+			entry.InputGroup = e.InputGroup
+		}
+	}
 	if e.ContentCaptured && !e.PartialRecord && !e.Inherited && (e.Kind == "tool.requested" || e.Kind == "tool.result") {
 		switch e.Agent {
 		case "codex":
@@ -247,6 +257,10 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if session.CaptureMode == "snapshot_observation" {
+		if r.URL.Query().Has("consequences") {
+			writeAPIError(w, 400, "invalid_query", "Failure tracing requires a supported transcript.", "refresh")
+			return
+		}
 		s.snapshotHistory(ctx, w, r, session)
 		return
 	}
@@ -261,6 +275,13 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		page = n
 	}
 	query := historyQuery{Participant: r.URL.Query().Get("participant"), Anchor: r.URL.Query().Get("anchor"), Child: r.URL.Query().Get("child"), Answer: r.URL.Query().Get("answer"), Text: strings.ToLower(strings.TrimSpace(r.URL.Query().Get("query"))), Kind: r.URL.Query().Get("kind"), Call: r.URL.Query().Get("call"), AfterCall: r.URL.Query().Get("after_call")}
+	trace := r.URL.Query().Has("consequences")
+	supported := session.Agent == "codex" || session.Agent == "claude"
+	if trace && (!supported || len(r.URL.Query()["consequences"]) != 1 || r.URL.Query().Get("consequences") != "1" ||
+		r.URL.Query().Has("cursor") || query != (historyQuery{})) {
+		writeAPIError(w, 400, "invalid_query", "Start a failure trace on an unfiltered Claude Code or Codex transcript.", "refresh")
+		return
+	}
 	if len(r.URL.Query()["participant"]) > 1 || !validParticipantQuery(session.Agent, query) {
 		writeAPIError(w, 400, "invalid_participant", "Select one recorded Copilot participant for call or reply navigation.", "refresh")
 		return
@@ -343,6 +364,9 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 			}
 		}
 		options := observe.NormalizerOptions{IncludeContent: s.options.IncludeContent, EvidenceBudget: s.evidenceBudget}
+		if trace {
+			options.GroupToolInput = privateInputGroups()
+		}
 		if query.outline() || query.Anchor != "" {
 			options.OutlineAnchorScope = fmt.Sprintf("%s/%d", session.ReaderID, session.Generation)
 		}
@@ -354,6 +378,9 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		}
 		key = rand.Text()
 		h = &historyRead{id: session.ID, pager: pager, query: query, followup: followup, owner: expectedOwner(session, query)}
+		if supported && (trace || query.Kind == "recorded-failures") {
+			h.failures = &failureRead{key: s.failureKey, source: session.ID, reader: session.ReaderID, generation: session.Generation}
+		}
 		s.histories[key] = h
 	}
 	if h == nil || h.id != session.ID {

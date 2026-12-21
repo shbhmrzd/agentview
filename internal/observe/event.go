@@ -12,6 +12,7 @@ import (
 )
 
 type Event struct {
+	InputGroup string `json:"-"` // Opaque and scoped to one history reader.
 	// First block of each JSONL data record only. Retain no raw bytes or public fingerprint.
 	RecordDigest     [sha256.Size]byte `json:"-"`
 	Metadata         *SourceMetadata   `json:"source_metadata,omitempty"`
@@ -135,6 +136,9 @@ type Normalizer struct {
 }
 
 type NormalizerOptions struct {
+	// GroupToolInput is set only for a dedicated dashboard investigation.
+	// The callback receives the complete native input, before display clipping.
+	GroupToolInput     func(tool string, input []byte) string
 	SnapshotWindow     *SnapshotWindow
 	OutlineAnchorScope string // Live source generation shared by outline and jump readers.
 	IncludeContent     bool

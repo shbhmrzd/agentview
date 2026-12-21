@@ -33,6 +33,7 @@ type Options struct {
 }
 
 type Server struct {
+	failureKey     string
 	evidenceBudget *observe.EvidenceBudget
 	Store          *Store
 	options        Options
@@ -79,7 +80,7 @@ func NewServer(options Options, authority string) (*Server, error) {
 	if _, err := rand.Read(secret); err != nil {
 		return nil, err
 	}
-	return &Server{evidenceBudget: observe.NewEvidenceBudget(64 * 1024 * 1024), Store: NewStore(options.IncludeContent), options: options, token: hex.EncodeToString(secret), authority: authority, hosts: acceptedHosts(authority), historySlots: make(chan struct{}, 2)}, nil
+	return &Server{failureKey: rand.Text(), evidenceBudget: observe.NewEvidenceBudget(64 * 1024 * 1024), Store: NewStore(options.IncludeContent), options: options, token: hex.EncodeToString(secret), authority: authority, hosts: acceptedHosts(authority), historySlots: make(chan struct{}, 2)}, nil
 }
 
 // acceptedHosts is the exact listener authority plus localhost on the same
