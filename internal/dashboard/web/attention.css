@@ -111,6 +111,20 @@
   .attention-switch span { flex-basis: 100%; }
 }
 
+.inbox-scope { color: var(--accent); font-size: 12px; font-weight: 600; }
+.inbox-review:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.inbox-review button {
+  padding: 4px 9px;
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--accent-surface);
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
+}
+.inbox-review button:hover:not(:disabled) { background: var(--hover); }
+.inbox-review button:disabled { opacity: .65; }
+#attention-error { color: var(--warning); font-weight: 600; }
+
 /* Counted failure history. Keep the source summary distinct from each result. */
 .failure-overview { margin-bottom: 16px; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .failure-index, .failure-card > .failure-summary {

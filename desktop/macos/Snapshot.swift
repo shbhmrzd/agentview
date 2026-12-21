@@ -53,6 +53,13 @@ struct Snapshot: Decodable {
         let target: String
     }
 
+    struct Review: Decodable {
+        let id: String
+        let reviewed: Bool
+        let nonce: String
+    }
+
+    let review: Review?
     static let inboxLimit = 200
     let inbox: [Signal]
     let omitted: Int
@@ -108,6 +115,11 @@ struct Snapshot: Decodable {
 
     static func parse(_ data: Data) throws -> Snapshot {
         let snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
+        if let command = snapshot.review {
+            guard hex(command.id, length: 32), hex(command.nonce, length: 32) else {
+                throw StreamError.invalid
+            }
+        }
         guard snapshot.version == 1, snapshot.dashboard != nil, snapshot.validInbox,
               snapshot.count >= 0, snapshot.undated >= 0,
               snapshot.sources >= snapshot.count, snapshot.undated <= snapshot.sources - snapshot.count,

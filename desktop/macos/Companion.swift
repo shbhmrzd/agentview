@@ -46,6 +46,10 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         inbox.onChange = { [weak self] in
+            if let self, let observer = self.observer, !observer.publish(self.inbox.reviewState()) {
+                self.disconnect("Observer disconnected")
+                return
+            }
             self?.syncNotifications()
             self?.updateButton()
         }
@@ -86,6 +90,9 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let snapshot else { return self.disconnect("Observer disconnected") }
                 self.feed.accept(snapshot, now: self.now)
                 let fresh = self.inbox.accept(snapshot)
+                guard next.publish(self.inbox.reviewState(snapshot.review)) else {
+                    return self.disconnect("Observer disconnected")
+                }
                 self.syncNotifications()
                 self.notifications.deliver(fresh)
                 self.updateButton()

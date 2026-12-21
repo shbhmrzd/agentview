@@ -33,6 +33,7 @@ type Options struct {
 }
 
 type Server struct {
+	reviews        *reviewBridge
 	failureKey     string
 	evidenceBudget *observe.EvidenceBudget
 	Store          *Store
@@ -179,7 +180,8 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "invalid origin", http.StatusForbidden)
 			return
 		}
-		if r.Method != http.MethodGet {
+		reviewWrite := s.reviews != nil && r.URL.Path == "/api/desktop-review" && r.Method == http.MethodPost
+		if r.Method != http.MethodGet && !reviewWrite {
 			w.Header().Set("Allow", "GET")
 			http.Error(w, "read-only API", http.StatusMethodNotAllowed)
 			return
@@ -201,6 +203,10 @@ func (s *Server) Handler() http.Handler {
 			provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if subtle.ConstantTimeCompare([]byte(provided), []byte(s.token)) != 1 {
 				http.Error(w, "Open the complete URL printed by AgentView to connect.", http.StatusUnauthorized)
+				return
+			}
+			if reviewWrite {
+				s.reviewFailure(w, r)
 				return
 			}
 			s.api(w, r)
@@ -226,7 +232,15 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/sessions" {
-		writeJSON(w, s.Store.Snapshot())
+		snapshot := s.Store.Snapshot()
+		if s.reviews != nil {
+			writeJSON(w, struct {
+				Snapshot
+				DesktopReviews map[string]bool `json:"desktop_reviews"`
+			}{snapshot, s.reviews.project(snapshot.Sessions)})
+			return
+		}
+		writeJSON(w, snapshot)
 		return
 	}
 	if r.URL.Path == "/api/agents" {
@@ -263,10 +277,10 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 
 // Serve binds only to an explicit loopback IP. Port zero is useful in tests.
 func Serve(ctx context.Context, address string, options Options, out io.Writer) error {
-	return serve(ctx, address, options, out, false)
+	return serve(ctx, address, options, out, nil)
 }
 
-func serve(ctx context.Context, address string, options Options, out io.Writer, companion bool) error {
+func serve(ctx context.Context, address string, options Options, out io.Writer, parent io.Reader) error {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return err
@@ -286,11 +300,19 @@ func serve(ctx context.Context, address string, options Options, out io.Writer, 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	companion := parent != nil
+	if companion {
+		view.reviews = newReviewBridge()
+		go func() {
+			view.reviews.read(parent)
+			cancel()
+		}()
+	}
 	var watchers sync.WaitGroup
 	if !options.TracesOnly {
 		watchers.Go(func() { view.watch(ctx, companion) })
 	}
-	httpServer := &http.Server{Handler: view.Handler(), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024, BaseContext: func(net.Listener) context.Context { return ctx }}
+	httpServer := &http.Server{Handler: view.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024, BaseContext: func(net.Listener) context.Context { return ctx }}
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)

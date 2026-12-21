@@ -98,12 +98,13 @@
     <div class="attention-switch" role="group" aria-label="Review status">
       <button id="attention-pending" aria-pressed="true">To review</button>
       <button id="attention-reviewed" aria-pressed="false">Reviewed</button>
-      <span>New failures reopen a review. Reloading clears reviews.</span>
+      <span id="attention-policy">New failures reopen a review. Reloading clears reviews.</span>
     </div>
   </div>
   <div id="attention-list" tabindex="0" aria-label="Conversations with failure evidence" role="region"></div>
   <div class="attention-foot">
     <span id="attention-status" role="status"></span>
+    <span id="attention-error" role="alert" hidden></span>
     <button id="attention-more" hidden>Show more</button>
   </div>
 </dialog>

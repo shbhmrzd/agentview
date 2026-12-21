@@ -68,6 +68,14 @@ private struct InboxFile: Codable {
     }
 }
 
+// Only opaque finding IDs and review flags cross the private return pipe.
+// ack and ok are present together, only in response to an explicit action.
+struct ReviewState: Encodable {
+    let states: [String: Bool]
+    let ack: String?
+    let ok: Bool?
+}
+
 @MainActor
 final class InvestigationInbox: ObservableObject {
     static var defaultFile: URL {
@@ -148,6 +156,37 @@ final class InvestigationInbox: ObservableObject {
         if needsReload { edits[id] = reviewed }
         save()
         onChange?()
+    }
+
+    // Accept the frame first. A replacement, an expired row or a disconnected
+    // source must invalidate a pending dashboard command, even on the same path.
+    func reviewState(_ command: Snapshot.Review? = nil) -> ReviewState {
+        let ok = command.map(commitReview)
+        var states: [String: Bool] = [:]
+        if warning == nil {
+            for entry in entries where available.contains(entry.id) {
+                states[entry.id] = entry.reviewed
+            }
+        }
+        return ReviewState(states: states, ack: command?.nonce, ok: ok)
+    }
+
+    private func commitReview(_ command: Snapshot.Review) -> Bool {
+        guard warning == nil, available.contains(command.id),
+              let index = entries.firstIndex(where: { $0.id == command.id }) else { return false }
+        if entries[index].reviewed == command.reviewed { return true }
+        // A browser caller needs a durable answer. Unlike a native edit, a
+        // failed remote write must not silently take effect on a future retry.
+        var next = entries
+        next[index].reviewed = command.reviewed
+        do {
+            try InboxFile(version: 1, entries: next).save(file)
+            entries = next
+            return true
+        } catch {
+            warning = "Dashboard review wasn’t saved. Check available space and folder permissions, then retry."
+            return false
+        }
     }
 
     // The caller may alert only on these newly committed live observations.

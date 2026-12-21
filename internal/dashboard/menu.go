@@ -15,15 +15,16 @@ import (
 // This is a private pipe between a bundled observer and its parent process.
 // Never serialize Session or Snapshot here: both contain private metadata.
 type menuFrame struct {
-	Version int         `json:"version"`
-	URL     string      `json:"url"`
-	Status  string      `json:"status"`
-	Sources int         `json:"sources"`
-	Count   int         `json:"count"`
-	Undated int         `json:"undated"`
-	Items   []menuItem  `json:"items"`
-	Inbox   []inboxItem `json:"inbox"`
-	Omitted int         `json:"omitted"`
+	Review  *reviewCommand `json:"review,omitempty"`
+	Version int            `json:"version"`
+	URL     string         `json:"url"`
+	Status  string         `json:"status"`
+	Sources int            `json:"sources"`
+	Count   int            `json:"count"`
+	Undated int            `json:"undated"`
+	Items   []menuItem     `json:"items"`
+	Inbox   []inboxItem    `json:"inbox"`
+	Omitted int            `json:"omitted"`
 }
 
 type menuItem struct {
@@ -196,23 +197,29 @@ func (s *Server) publishMenu(ctx context.Context, out io.Writer) error {
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	encoder := json.NewEncoder(out)
+	var request *reviewRequest
 	for {
 		f := s.Store.menu(time.Now(), len(s.options.Roots))
 		f.URL = s.URL()
+		if request != nil {
+			f.Review = s.reviews.command(request, f.Inbox)
+			request = nil
+		}
 		if err := encoder.Encode(f); err != nil {
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return nil
+		case request = <-s.reviews.requests:
 		case <-ticker.C:
 		}
 	}
 }
 
 // ServeCompanion always uses a fresh loopback port and metadata-only capture.
-// The parent owns the private output pipe and cancels ctx on disconnect.
-func ServeCompanion(ctx context.Context, roots []Root, out io.Writer) error {
+// Closing the private input pipe cancels the observer, even on parent death.
+func ServeCompanion(ctx context.Context, roots []Root, parent io.Reader, out io.Writer) error {
 	options := Options{Roots: roots, Poll: 2 * time.Second, MaxRecordBytes: observe.DefaultMaxRecordBytes}
-	return serve(ctx, "127.0.0.1:0", options, out, true)
+	return serve(ctx, "127.0.0.1:0", options, out, parent)
 }

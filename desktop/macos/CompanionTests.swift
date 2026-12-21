@@ -15,6 +15,15 @@ func runCompanionTests() {
     }
 
     func tryParse(_ line: String) -> Snapshot { try! Snapshot.parse(Data(line.utf8)) }
+    let command = #"{"id":"\#(stable)","reviewed":true,"nonce":"\#(source)"}"#
+    let requested = valid.dropLast() + #","review":\#(command)}"#
+    let review = tryParse(String(requested)).review!
+    precondition(review.id == stable && review.reviewed && review.nonce == source)
+    for invalid in [command.replacingOccurrences(of: stable, with: "bad"),
+                    command.replacingOccurrences(of: source, with: "invalid"),
+                    command.replacingOccurrences(of: "true", with: "1")] {
+        precondition(!accepts(requested.replacingOccurrences(of: command, with: invalid)))
+    }
     let snapshot = tryParse(valid)
     precondition(snapshot.inbox.count == 1 && snapshot.inbox[0].id == stable && snapshot.inbox[0].live)
     precondition(!accepts(valid.replacingOccurrences(of: stable, with: "private-session")))
@@ -75,11 +84,14 @@ func runCompanionTests() {
     precondition(!feed.expired(now: 34) && feed.expired(now: 35))
     print("Companion frame, URL, stream and watchdog tests passed")
     precondition(CommandLine.arguments.count == 3)
-    try! checkLiveObserver(URL(fileURLWithPath: CommandLine.arguments[1]), profile: CommandLine.arguments[2])
+    MainActor.assumeIsolated {
+        try! checkLiveObserver(URL(fileURLWithPath: CommandLine.arguments[1]), profile: CommandLine.arguments[2])
+    }
 }
 
 // Use the same launch path as the app. The build script supplies a temporary
 // profile to this process so that the test also covers environment inheritance.
+@MainActor
 private func checkLiveObserver(_ helper: URL, profile: String) throws {
     let environment = ProcessInfo.processInfo.environment
     for key in ["HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR"] {
@@ -96,19 +108,37 @@ private func checkLiveObserver(_ helper: URL, profile: String) throws {
     try Data((request + "\n" + line + "\n").utf8).write(to: projects.appendingPathComponent("synthetic.jsonl"))
 
     let observer = Observer(helper: helper)
+    let file = root.appendingPathComponent("reviews.json")
+    let inbox = InvestigationInbox(file: file)
     var received = false
+    var checking = false
+    var stopping = false
+    var ready: Snapshot?
     var closed = false
     var samples = 0
-    var ready: Snapshot?
     try observer.start { frame in
         guard let frame else { closed = true; return }
+        if stopping { return }
         samples += 1
+        _ = inbox.accept(frame)
+        precondition(observer.publish(inbox.reviewState(frame.review)))
+        if checking { return }
         if frame.status == .ready, frame.sources == 1, frame.count == 1,
            frame.items.first?.agent == .claude, frame.items.first?.kind == .tool,
            frame.inbox.count == 1, !frame.inbox[0].live, !frame.inbox[0].worker,
            frame.inbox[0].target == frame.items[0].target, frame.omitted == 0 {
-            received = true
-            ready = frame
+            checking = true
+            Task { @MainActor in
+
+                do {
+                    try await checkSharedReview(frame)
+                    ready = frame
+                    received = inbox.pending.isEmpty &&
+                        InvestigationInbox(file: file).entries.first?.reviewed == true
+                } catch {
+                    // Keep request details and private launch URL out of failure output.
+                }
+            }
         }
     }
     let deadline = Date().addingTimeInterval(20)
@@ -116,14 +146,56 @@ private func checkLiveObserver(_ helper: URL, profile: String) throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
     if let ready, environment["AGENTVIEW_WEBKIT_TESTS"] == "1" {
-        MainActor.assumeIsolated { checkWebKit(ready) }
+        checkWebKit(ready)
+        precondition(inbox.pending.count == 1 && InvestigationInbox(file: file).entries.first?.reviewed == false)
     }
+    stopping = true
     observer.stop()
     let stopDeadline = Date().addingTimeInterval(10)
     while !closed && Date() < stopDeadline {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
     precondition(received && closed, "Expected a synthetic failure and observer shutdown on EOF (samples=\(samples),received=\(received),closed=\(closed))")
-    print("Swift observer received the synthetic failure and disconnected on EOF")
+    print("Swift observer shared a durable synthetic review and disconnected on EOF")
+}
+
+// Cross both private pipes through the authenticated loopback dashboard.
+// Bootstrap can race the observer consuming its first set of review flags.
+@MainActor
+private func checkSharedReview(_ frame: Snapshot) async throws {
+    let dashboard = frame.dashboard!
+    let origin = "http://127.0.0.1:\(dashboard.port!)"
+    let token = dashboard.fragment!.dropFirst("token=".count)
+    let target = frame.inbox[0].target
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+
+    func request(_ path: String, body: Data? = nil) async throws -> [String: Any] {
+        var request = URLRequest(url: URL(string: origin + path)!, timeoutInterval: 5)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue(origin, forHTTPHeaderField: "Origin")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { throw StreamError.invalid }
+        return json
+    }
+    for _ in 0..<30 {
+        let snapshot = try await request("/api/sessions")
+        if let states = snapshot["desktop_reviews"] as? [String: Bool], states[target] == false {
+            let body = try JSONSerialization.data(withJSONObject: ["target": target, "reviewed": true])
+            let result = try await request("/api/desktop-review", body: body)
+            guard result["target"] as? String == target,
+                  result["reviewed"] as? Bool == true else { throw StreamError.invalid }
+            return
+        }
+        try await Task.sleep(nanoseconds: 100_000_000)
+    }
+    throw StreamError.invalid
 }
 #endif

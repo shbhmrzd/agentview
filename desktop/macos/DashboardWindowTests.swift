@@ -55,6 +55,11 @@ func checkWebKit(_ snapshot: Snapshot) {
     let detail = dashboard.testView!
     precondition(detail !== view && detail.window === window)
     verify(detail, "location.hash === '' && document.querySelector('#event-type')?.value === 'recorded-failures' && !!document.querySelector('#timeline details.tool-result')")
+    // The URLSession round trip already marked this finding reviewed.
+    // Exercise a real WebKit write with its own Origin and wait for the refresh.
+    verify(detail, "document.querySelector('#failure-review button')?.textContent === 'Reopen'")
+    detail.evaluateJavaScript("document.querySelector('#failure-review button').click()")
+    verify(detail, "document.querySelector('#failure-review button')?.textContent === 'Mark reviewed'")
     dashboard.disconnect()
     precondition(dashboard.testView == nil && !window.isVisible)
     print("WebKit loaded the authenticated dashboard, reused the window and opened the exact failure")

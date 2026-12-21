@@ -128,8 +128,7 @@ func serveRoots(home, agent, dir string, includeRovo, includeCopilot bool) []das
 	return roots
 }
 
-// runCompanion is private to the macOS bundle. The parent never sends
-// commands. Closing the pipe, even on a crash, ends only our observer.
+// runCompanion is private to the macOS bundle. The parent returns inbox decisions. Closing the pipe, even on a crash, ends only our observer.
 func runCompanion(ctx context.Context, parent *os.File, out, errOut io.Writer) int {
 	info, err := parent.Stat()
 	if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
@@ -141,15 +140,8 @@ func runCompanion(ctx context.Context, parent *os.File, out, errOut io.Writer) i
 		fmt.Fprintln(errOut, "desktop observer needs a home directory")
 		return 1
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		var b [1]byte
-		_, _ = parent.Read(b[:])
-		cancel()
-	}()
 	roots := serveRoots(home, "all", "", true, false)
-	if err := dashboard.ServeCompanion(ctx, roots, out); err != nil {
+	if err := dashboard.ServeCompanion(ctx, roots, parent, out); err != nil {
 		fmt.Fprintln(errOut, "desktop observer stopped")
 		return 1
 	}
