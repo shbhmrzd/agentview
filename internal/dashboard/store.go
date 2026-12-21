@@ -114,11 +114,12 @@ type Session struct {
 }
 
 type Root struct {
-	Coverage string `json:"coverage,omitempty"`
-	Agent    string `json:"agent"`
-	Path     string `json:"path"`
-	Status   string `json:"status"`
-	Detail   string `json:"detail,omitempty"`
+	WaitForCreation bool   `json:"-"` // Implicit locations can be created after launch.
+	Coverage        string `json:"coverage,omitempty"`
+	Agent           string `json:"agent"`
+	Path            string `json:"path"`
+	Status          string `json:"status"`
+	Detail          string `json:"detail,omitempty"`
 }
 
 type Snapshot struct {
@@ -510,7 +511,13 @@ func (s *Store) Snapshot() Snapshot {
 		}
 		return a.After(b)
 	})
-	sort.Slice(result.Roots, func(i, j int) bool { return result.Roots[i].Agent < result.Roots[j].Agent })
+	sort.Slice(result.Roots, func(i, j int) bool {
+		a, b := result.Roots[i], result.Roots[j]
+		if a.Agent == b.Agent {
+			return a.Path < b.Path
+		}
+		return a.Agent < b.Agent
+	})
 	return result
 }
 

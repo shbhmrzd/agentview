@@ -62,20 +62,26 @@ func NewServer(options Options, authority string) (*Server, error) {
 	if len(options.Roots) == 0 {
 		return nil, fmt.Errorf("at least one session directory is required")
 	}
-	for i := range options.Roots {
-		root := &options.Roots[i]
+	roots := make([]Root, 0, len(options.Roots))
+	seen := make(map[string]bool)
+	for _, root := range options.Roots {
 		if root.Agent != "claude" && root.Agent != "codex" && root.Agent != "rovo" && root.Agent != "copilot" {
 			return nil, fmt.Errorf("dashboard supports claude, codex, copilot and rovo")
 		}
-		canonical, err := filepath.EvalSymlinks(root.Path)
-		if err == nil {
-			root.Path = canonical
-		}
-		root.Path, err = filepath.Abs(root.Path)
+		path, err := filepath.Abs(resolveRoot(root.Path, root.WaitForCreation))
 		if err != nil {
 			return nil, err
 		}
+		root.Path = path
+		// Two Rovo installations can share a directory through a symlink.
+		// Run one reader per canonical provider path, never per session ID.
+		key := sourceID(root.Agent, root.Path)
+		if !seen[key] {
+			seen[key] = true
+			roots = append(roots, root)
+		}
 	}
+	options.Roots = roots
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
 		return nil, err
@@ -129,6 +135,9 @@ func (s *Server) watch(ctx context.Context, companion bool) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			if root.WaitForCreation && !s.awaitRoot(ctx, root) {
+				return
+			}
 			root.Status = "indexing"
 			s.Store.SetRoot(root)
 			normalizer := observe.NormalizerOptions{IncludeContent: s.options.IncludeContent, EvidenceBudget: s.evidenceBudget}

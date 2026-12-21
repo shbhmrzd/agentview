@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/shbhmrzd/agentview/internal/observe"
@@ -16,14 +17,20 @@ func (s *Server) snapshotPage(ctx context.Context, session Session, cursor strin
 	if cursor != "" {
 		window = &observe.SnapshotWindow{Cursor: cursor}
 	}
-	root := ""
-	for _, candidate := range s.options.Roots {
-		if candidate.Agent == session.Agent {
-			root = candidate.Path
-			break
+	// A provider can have multiple roots, even with the same session ID.
+	// Match by path component and let ReadSnapshotWindow recheck symlinks.
+	for _, root := range s.options.Roots {
+		if root.Agent != session.Agent {
+			continue
+		}
+		rel, err := filepath.Rel(root.Path, session.Path)
+		if err == nil && rel != "." && filepath.IsLocal(rel) {
+			return observe.ReadSnapshotWindow(ctx, root.Path, session.Path, session.Agent, observe.NormalizerOptions{
+				IncludeContent: content, EvidenceBudget: s.evidenceBudget, SnapshotWindow: window,
+			}, s.options.MaxRecordBytes)
 		}
 	}
-	return observe.ReadSnapshotWindow(ctx, root, session.Path, session.Agent, observe.NormalizerOptions{IncludeContent: content, EvidenceBudget: s.evidenceBudget, SnapshotWindow: window}, s.options.MaxRecordBytes)
+	return nil, errors.New("snapshot outside configured roots")
 }
 
 func validSnapshotPage(w http.ResponseWriter, events []observe.Event, err error) bool {

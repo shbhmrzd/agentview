@@ -22,10 +22,10 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	tracesOnly := flags.Bool("traces-only", false, "open the local OTLP viewer without reading session directories (only --listen may also be set)")
-	agent := flags.String("agent", "all", "agents: all (claude/codex), claude, codex, copilot, or rovo")
+	agent := flags.String("agent", "all", "agents: all (claude/codex/rovo), claude, codex, copilot, or rovo")
 	dir := flags.String("dir", "", "custom session root (requires a single --agent)")
 	includeCopilot := flags.Bool("include-copilot", false, "opt into Copilot CLI session-state alongside --agent all")
-	includeRovo := flags.Bool("include-rovo", false, "opt into Rovo's default root alongside --agent all")
+	includeRovo := flags.Bool("include-rovo", true, "include both Rovo session directories with --agent all (use --include-rovo=false to skip)")
 	listen := flags.String("listen", "127.0.0.1:7433", "loopback IP and port for the dashboard")
 	content := flags.Bool("include-content", false, "show message text and expandable tool payloads; reasoning is omitted")
 	poll := flags.Duration("poll", time.Second, "directory polling interval, minimum 100ms")
@@ -65,7 +65,13 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 			fmt.Fprintln(errOut, "--include-copilot requires --agent all. Use --agent copilot for Copilot alone.")
 			return 2
 		}
-		if *includeRovo && *agent != "all" {
+		rovoFlag := false
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "include-rovo" {
+				rovoFlag = true
+			}
+		})
+		if rovoFlag && *includeRovo && *agent != "all" {
 			fmt.Fprintln(errOut, "--include-rovo requires --agent all; use --agent rovo for Rovo alone")
 			return 2
 		}
@@ -90,11 +96,17 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 	return 0
 }
 
-// all intentionally keeps the established default providers; Rovo and Copilot are opt-in.
+// The dashboard and companion enable Rovo by default. Verification uses only JSONL providers.
 func serveRoots(home, agent, dir string, includeRovo, includeCopilot bool) []dashboard.Root {
 	var roots []dashboard.Root
 	for _, provider := range []string{"codex", "claude", "rovo", "copilot"} {
 		if agent != "all" && agent != provider || agent == "all" && (provider == "rovo" && !includeRovo || provider == "copilot" && !includeCopilot) {
+			continue
+		}
+		if provider == "rovo" && dir == "" {
+			for _, folder := range []string{".rovo", ".rovodev"} {
+				roots = append(roots, dashboard.Root{Agent: provider, Path: filepath.Join(home, folder, "sessions"), WaitForCreation: true})
+			}
 			continue
 		}
 		path := dir
@@ -105,9 +117,6 @@ func serveRoots(home, agent, dir string, includeRovo, includeCopilot bool) []das
 			}
 			if provider == "copilot" {
 				base, child = os.Getenv("COPILOT_HOME"), "session-state"
-			}
-			if provider == "rovo" {
-				base, child = filepath.Join(home, ".rovodev"), "sessions"
 			}
 			if base == "" {
 				base = filepath.Join(home, "."+provider)
@@ -139,7 +148,7 @@ func runCompanion(ctx context.Context, parent *os.File, out, errOut io.Writer) i
 		_, _ = parent.Read(b[:])
 		cancel()
 	}()
-	roots := serveRoots(home, "all", "", false, false)
+	roots := serveRoots(home, "all", "", true, false)
 	if err := dashboard.ServeCompanion(ctx, roots, out); err != nil {
 		fmt.Fprintln(errOut, "desktop observer stopped")
 		return 1

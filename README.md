@@ -2,7 +2,7 @@
 
 A local browser for investigating coding-agent sessions: inspect tool failures, follow delegated work, and trace each observation back to its source. Attach to existing Claude Code and Codex transcripts, including sessions that started before AgentView. No agent-side SDK or instrumentation is required for the supported file formats.
 
-**Status: local browser preview.** Browse Claude Code and Codex sessions, navigate recorded agent relationships, inspect history or live activity, and examine available token and tool metrics. Opt-in Rovo discovery adds saved snapshots. [Copilot CLI sessions](docs/dashboard.md) are available with `--include-copilot`, including participant filters for interleaved events. [Grok Build](docs/grok.md) supports explicit CLI files. The optional CLI index saves searchable JSONL metadata locally. AgentView leaves agent processes independent.
+**Status: local browser preview.** Browse Claude Code and Codex sessions, navigate recorded agent relationships, inspect history or live activity, and examine available token and tool metrics. Saved Rovo snapshots appear automatically from both the current and legacy session folders. [Copilot CLI sessions](docs/dashboard.md) are available with `--include-copilot`, including participant filters for interleaved events. [Grok Build](docs/grok.md) supports explicit CLI files. The optional CLI index saves searchable JSONL metadata locally. AgentView leaves agent processes independent.
 
 AgentView is useful when a long transcript makes it hard to connect a command to its result, a child agent's work, or the parent's next reply. It suits developers debugging their own agent-assisted work and maintainers investigating supported transcript formats. Everything runs locally; AgentView reads files and leaves the agent processes independent.
 
@@ -19,7 +19,7 @@ make desktop
 open bin/AgentView.app
 ```
 
-Requires macOS 13+, Go and Xcode command line tools. The app bundles its own metadata-only observer. [Build, use and troubleshoot the companion](docs/desktop.md).
+Requires macOS 13+, Go and Xcode command line tools. The app bundles its own metadata-only observer. Choose **Open Dashboard → Rovo** to browse saved Rovo sessions. [Build, use and troubleshoot the companion](docs/desktop.md).
 
 ## What happened after a failure?
 
@@ -176,7 +176,7 @@ make build
 ./bin/agentview serve --include-content
 ```
 
-Open the complete local URL printed in the terminal. It contains a per-launch access token. The dashboard discovers `${CODEX_HOME:-$HOME/.codex}/sessions` and `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects`. New sessions appear automatically.
+Open the complete local URL printed in the terminal. It contains a per-launch access token. The dashboard discovers `${CODEX_HOME:-$HOME/.codex}/sessions`, `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects`, `~/.rovo/sessions` and `~/.rovodev/sessions`. New sessions appear automatically. Use `--include-rovo=false` to skip both Rovo folders.
 
 `--include-content` lets you read messages and tool payloads locally; it is not redaction. Omit it for metadata only. AgentView does not upload your transcripts or run commands found in them.
 
@@ -203,17 +203,19 @@ Without `--include-content`, the dashboard shows metadata only. Ctrl-C stops the
 ## Observe Rovo sessions (experimental)
 
 ```sh
-# Rovo only, using ~/.rovodev/sessions/:
+# Browse Claude Code, Codex and both Rovo stores with metadata only
+./bin/agentview serve
+
+# Show saved messages and tool payloads from both Rovo stores only
 ./bin/agentview serve --agent rovo --include-content
 
-# Add Rovo to the default Claude/Codex dashboard:
-./bin/agentview serve --include-rovo --include-content
-
-# Use your configured Rovo store instead:
+# Read one Rovo directory instead of the defaults
 ./bin/agentview serve --agent rovo --dir /absolute/path/to/sessions --include-content
 ```
 
-Rovo discovery is explicitly opt-in. It finds existing and new `session_context.json` files under the selected root. **Latest snapshot** shows the most recent accepted saved window; **Snapshot changed** means the saved document changed, including pruning or replayed history. It does not establish new execution or process liveness. Invalid/incomplete saves keep the last accepted view and show a source warning.
+The dashboard and Mac companion watch both `~/.rovo/sessions/` and `~/.rovodev/sessions/` under one **Rovo** entry. Either folder can appear after startup. If the same session ID exists in both stores, choose the source folder or use **All sources**. To find an older session, choose **All history** and search by ID.
+
+AgentView looks for `session_context.json` files under the selected folders. **Latest snapshot** shows the most recent accepted saved window; **Snapshot changed** means the saved document changed, including pruning or replayed history. It does not establish new execution or process liveness. Invalid/incomplete saves keep the last accepted view and show a source warning.
 
 Use **History → Earlier page / Later page** for older records. Changed snapshots invalidate old page cursors; **Refresh** starts a fresh read. Expand a tool result and **Matched input payload** to inspect the paired request, returned content and native outcome. Pairing and filters cover the displayed window only. Agent trees, whole-session search, and the conversation outline are unavailable for Rovo until supported evidence exists; fork metadata never implies spawned children.
 

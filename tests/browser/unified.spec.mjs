@@ -15,7 +15,7 @@ const test = base.extend({
     if (includeContent) args.push('--include-content');
     const server = spawn(resolve('bin/agentview'),args,{
       stdio:['ignore','pipe','pipe'],
-      env:{...process.env, CODEX_HOME:join(dir,'codex'), CLAUDE_CONFIG_DIR:join(dir,'claude')}
+      env:{...process.env, HOME:dir, CODEX_HOME:join(dir,'codex'), CLAUDE_CONFIG_DIR:join(dir,'claude')}
     });
     server.stderr.resume();
     try {

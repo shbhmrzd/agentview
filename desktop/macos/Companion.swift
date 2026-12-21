@@ -125,7 +125,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             symbol = "waveform.path.ecg"
         }
-        let detail = count == 0 ? "" : " · \(count) with failures in 24h"
+        let detail = count == 0 ? "" : " · Claude Code and Codex · \(count) with failures in 24h"
         let label = "AgentView · \(health)" + detail
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         button.image?.isTemplate = true
@@ -156,7 +156,8 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let unit = snapshot.sources == 1 ? "source" : "sources"
             caption("\(snapshot.sources) \(unit)  ·  Metadata only")
             menu.addItem(.separator())
-            caption("Last 24 hours  ·  \(snapshot.count) with a recorded failure")
+            caption("Claude Code and Codex  ·  Last 24 hours")
+            caption("\(snapshot.count) \(snapshot.count == 1 ? "source" : "sources") with a recorded failure")
             if snapshot.count > 0 {
                 caption("Latest per source  ·  Some may have recovered")
             }

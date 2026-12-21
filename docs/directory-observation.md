@@ -87,7 +87,7 @@ The shell example resolves the root. AgentView never searches for Copilot files 
 
 ## Rovo directory discovery
 
-Use `follow --agent rovo --dir /path/to/sessions --include-content` to discover exact `session_context.json` files recursively. No Rovo directory is read without explicit opt-in. The dashboard also offers `serve --agent rovo` and `serve --include-rovo`; its default root is `~/.rovodev/sessions/`.
+Use `follow --agent rovo --dir /path/to/sessions --include-content` to discover exact `session_context.json` files recursively. The `follow` and `inspect` commands still require a specific source. The dashboard and Mac companion discover `~/.rovo/sessions/` and `~/.rovodev/sessions/` automatically. Use `serve --agent rovo` for only those two folders, or `serve --include-rovo=false` to exclude both.
 
 Directory mode uses a recent window of up to 254 non-private parts by default; `--snapshot-window first|recent --snapshot-limit N` changes that choice. Unlike the single-file CLI's legacy prefix, private parts do not consume this window. `--history none` suppresses the initial accepted snapshot but initializes native identity; changed snapshots replace the selected projection in full. Newly discovered sources emit their selected saved window as `discovered_history`. Later revisions use `snapshot_update`, never append-style `update`. Inspect requires history all and processes the discovered sources once; snapshot cursors require individual `inspect --file` reads.
 
