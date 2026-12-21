@@ -35,6 +35,8 @@ type historyRead struct {
 	parentAnchor  string // Most recent visible prompt before any uninterpreted record.
 	parentSession string
 	anchorFound   bool
+	trace         bool
+	finishedTrace bool      // guarded by Server.historyMu
 	touched       time.Time // guarded by Server.historyMu
 }
 type historyQuery struct {
@@ -343,15 +345,17 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 	h := s.histories[key]
 	if key == "" {
 		if len(s.histories) >= 8 {
-			oldest := ""
-			var at time.Time
+			// A tree can read more sources than there are cursor slots.
+			// Prefer completed traces, retaining last-page retries until
+			// there is pressure. Keep LRU ordering within each class.
+			var oldest string
+			var old *historyRead
 			for k, v := range s.histories {
-				if oldest == "" || v.touched.Before(at) {
-					oldest = k
-					at = v.touched
+				if old == nil || (v.finishedTrace && !old.finishedTrace) ||
+					(v.finishedTrace == old.finishedTrace && v.touched.Before(old.touched)) {
+					oldest, old = k, v
 				}
 			}
-			old := s.histories[oldest]
 			delete(s.histories, oldest)
 			old.retired.Store(true)
 			retired = append(retired, old)
@@ -377,7 +381,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 			return
 		}
 		key = rand.Text()
-		h = &historyRead{id: session.ID, pager: pager, query: query, followup: followup, owner: expectedOwner(session, query)}
+		h = &historyRead{id: session.ID, trace: trace, pager: pager, query: query, followup: followup, owner: expectedOwner(session, query)}
 		// Give ordinary history and both failure searches a direct link to
 		// the same investigation. Only the explicit trace groups tool inputs.
 		if supported && ((!query.active() && query.Anchor == "") || query.Kind == "recorded-failures" || query.Kind == "failures") {
@@ -469,5 +473,10 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		}
 	}
 	h.page, h.last = page, result
+	if h.trace && result.Next == "" {
+		s.historyMu.Lock()
+		h.finishedTrace = true
+		s.historyMu.Unlock()
+	}
 	result.write(w)
 }
