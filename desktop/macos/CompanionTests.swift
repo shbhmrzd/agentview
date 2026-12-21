@@ -6,13 +6,21 @@ func runCompanionTests() {
     let dashboard = "http://127.0.0.1:51483/#token=\(token)"
     let target = String(repeating: "a", count: 32)
     let item = #"{"agent":"codex","target":"\#(target)","kind":"tool","at":1777000000}"#
-    let valid = #"{"version":1,"url":"\#(dashboard)","status":"ready","sources":2,"count":1,"undated":1,"items":[\#(item)]}"#
+    let stable = String(repeating: "d", count: 32)
+    let source = String(repeating: "e", count: 32)
+    let signal = #"{"agent":"codex","target":"\#(target)","kind":"tool","at":1777000000,"id":"\#(stable)","source":"\#(source)","worker":false,"live":true}"#
+    let valid = #"{"version":1,"url":"\#(dashboard)","status":"ready","sources":2,"count":1,"undated":1,"items":[\#(item)],"omitted":0,"inbox":[\#(signal)]}"#
     func accepts(_ line: String) -> Bool {
         (try? Snapshot.parse(Data(line.utf8))) != nil
     }
 
     func tryParse(_ line: String) -> Snapshot { try! Snapshot.parse(Data(line.utf8)) }
     let snapshot = tryParse(valid)
+    precondition(snapshot.inbox.count == 1 && snapshot.inbox[0].id == stable && snapshot.inbox[0].live)
+    precondition(!accepts(valid.replacingOccurrences(of: stable, with: "private-session")))
+    precondition(!accepts(valid.replacingOccurrences(of: source, with: "/private/path")))
+    precondition(!accepts(valid.replacingOccurrences(of: signal, with: signal + "," + signal)))
+    precondition(!accepts(valid.replacingOccurrences(of: #""omitted":0"#, with: #""omitted":-1"#)))
     precondition(snapshot.dashboard?.absoluteString == dashboard)
     precondition(snapshot.destination(for: target)?.absoluteString == dashboard + "&failure=" + target)
     precondition(snapshot.destination(for: target + "&next=invalid") == nil)
@@ -39,7 +47,7 @@ func runCompanionTests() {
         precondition(!accepts(valid.replacingOccurrences(of: old, with: new)))
     }
     for state in ["ready", "partial", "unavailable", "indexing"] {
-        let empty = #"{"version":1,"url":"\#(dashboard)","status":"\#(state)","sources":0,"count":0,"undated":0,"items":[]}"#
+        let empty = #"{"version":1,"url":"\#(dashboard)","status":"\#(state)","sources":0,"count":0,"undated":0,"items":[],"omitted":0,"inbox":[]}"#
         precondition(accepts(empty))
     }
 
@@ -93,7 +101,9 @@ private func checkLiveObserver(_ helper: URL, profile: String) throws {
         guard let frame else { closed = true; return }
         samples += 1
         if frame.status == .ready, frame.sources == 1, frame.count == 1,
-           frame.items.first?.agent == .claude, frame.items.first?.kind == .tool {
+           frame.items.first?.agent == .claude, frame.items.first?.kind == .tool,
+           frame.inbox.count == 1, !frame.inbox[0].live, !frame.inbox[0].worker,
+           frame.inbox[0].target == frame.items[0].target, frame.omitted == 0 {
             received = true
             observer.stop()
         }

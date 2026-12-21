@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/shbhmrzd/agentview/internal/observe"
@@ -14,13 +15,15 @@ import (
 // This is a private pipe between a bundled observer and its parent process.
 // Never serialize Session or Snapshot here: both contain private metadata.
 type menuFrame struct {
-	Version int        `json:"version"`
-	URL     string     `json:"url"`
-	Status  string     `json:"status"`
-	Sources int        `json:"sources"`
-	Count   int        `json:"count"`
-	Undated int        `json:"undated"`
-	Items   []menuItem `json:"items"`
+	Version int         `json:"version"`
+	URL     string      `json:"url"`
+	Status  string      `json:"status"`
+	Sources int         `json:"sources"`
+	Count   int         `json:"count"`
+	Undated int         `json:"undated"`
+	Items   []menuItem  `json:"items"`
+	Inbox   []inboxItem `json:"inbox"`
+	Omitted int         `json:"omitted"`
 }
 
 type menuItem struct {
@@ -30,7 +33,67 @@ type menuItem struct {
 	At     int64  `json:"at"`
 }
 
-const maxMenuItems = 5
+type inboxItem struct {
+	menuItem
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	Live   bool   `json:"live"`
+	Worker bool   `json:"worker"`
+}
+
+const (
+	maxMenuItems  = 5
+	maxInboxItems = 200
+	inboxWindow   = 7 * 24 * time.Hour
+	alertWindow   = 5 * time.Minute
+)
+
+// Freeze the ordered record fingerprint at the failure. Reader IDs and local
+// generations change on restart. The prefix, position and block distinguish a
+// rewrite or retry, even if the source reports the same failure time. Never
+// send the raw fingerprint, path, session ID or tool result to the desktop.
+func (s *Session) rememberFailure(e observe.Event) {
+	s.inboxID, s.inboxUpdate = "", false
+	if (e.Agent != "codex" && e.Agent != "claude") || e.Source.Kind != "jsonl" || e.PartialRecord || s.records == (recordFingerprint{}) {
+		return
+	}
+	s.inboxID = sourceID(s.ID, fmt.Sprintf("failure-v1:%x:%d:%d:%s", s.records, e.Source.Offset, e.Source.BlockIndex, e.Kind))
+	// Never promote replayed or newly discovered history to a live alert.
+	s.inboxUpdate = e.ObservationPhase == "update"
+}
+
+type menuCandidate struct {
+	source *Session
+	at     time.Time
+}
+
+// Keep both projections bounded even when scanning the store's full inventory.
+func newest(rows []menuCandidate, next menuCandidate, limit int) []menuCandidate {
+	pos, _ := slices.BinarySearchFunc(rows, next, func(a, b menuCandidate) int {
+		if order := b.at.Compare(a.at); order != 0 {
+			return order
+		}
+		return strings.Compare(a.source.ID, b.source.ID)
+	})
+	if pos >= limit {
+		return rows
+	}
+	rows = slices.Insert(rows, pos, next)
+	return rows[:min(len(rows), limit)]
+}
+
+func (r menuCandidate) item() menuItem {
+	kind := "other"
+	switch r.source.Metrics.LastFailureKind {
+	case "api.error":
+		kind = "api"
+	case "hook.summary":
+		kind = "hook"
+	case "tool.result":
+		kind = "tool"
+	}
+	return menuItem{Agent: r.source.Agent, Kind: kind, Target: r.source.menuTarget(), At: r.at.Unix()}
+}
 
 // Bind the shortcut to the observed file incarnation and last failure. This
 // is only a navigation hint. API authorization still requires the bearer.
@@ -44,7 +107,7 @@ func (s *Session) menuTarget() string {
 func (s *Store) menu(now time.Time, roots int) menuFrame {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	f := menuFrame{Version: 1, Status: "ready", Items: make([]menuItem, 0, maxMenuItems)}
+	f := menuFrame{Version: 1, Status: "ready"}
 	indexing := len(s.roots) < roots
 	partial := s.diagnostics["dashboard.session_limit"] > 0
 	unavailable := 0
@@ -59,13 +122,10 @@ func (s *Store) menu(now time.Time, roots int) menuFrame {
 			partial = true
 		}
 	}
-	// Hold at most the five most recent sources, with stable tie breaking.
-	type candidate struct {
-		source *Session
-		at     time.Time
-	}
-	recent := make([]candidate, 0, maxMenuItems+1)
+	recent := make([]menuCandidate, 0, maxMenuItems+1)
+	inbox := make([]menuCandidate, 0, maxInboxItems+1)
 	cutoff := now.Add(-24 * time.Hour)
+	oldest := now.Add(-inboxWindow)
 	for _, v := range s.sessions {
 		if v.Agent != "codex" && v.Agent != "claude" {
 			continue
@@ -81,24 +141,23 @@ func (s *Store) menu(now time.Time, roots int) menuFrame {
 			f.Undated++
 			continue
 		}
-		if at.Before(cutoff) {
+		if !at.Before(cutoff) {
+			f.Count++
+			recent = newest(recent, menuCandidate{v, at}, maxMenuItems)
+		}
+		if at.Before(oldest) {
 			continue
 		}
-		f.Count++
-		pos := 0
-		for pos < len(recent) {
-			prev := recent[pos]
-			if at.After(prev.at) || (at.Equal(prev.at) && v.ID < prev.source.ID) {
-				break
-			}
-			pos++
+		// During indexing this may still be an earlier failure in a long
+		// transcript. Don't replace a persisted row until caught up.
+		if v.Status != "watching" || v.inboxID == "" {
+			f.Omitted++
+			continue
 		}
-		if pos < maxMenuItems {
-			recent = slices.Insert(recent, pos, candidate{v, at})
-			if len(recent) > maxMenuItems {
-				recent = recent[:maxMenuItems]
-			}
+		if len(inbox) == maxInboxItems {
+			f.Omitted++
 		}
+		inbox = newest(inbox, menuCandidate{v, at}, maxInboxItems)
 	}
 	switch {
 	case indexing:
@@ -108,17 +167,17 @@ func (s *Store) menu(now time.Time, roots int) menuFrame {
 	case unavailable > 0 || partial:
 		f.Status = "partial"
 	}
-	for _, r := range recent {
-		kind := "other"
-		switch r.source.Metrics.LastFailureKind {
-		case "api.error":
-			kind = "api"
-		case "hook.summary":
-			kind = "hook"
-		case "tool.result":
-			kind = "tool"
+	f.Items = make([]menuItem, len(recent))
+	for i, r := range recent {
+		f.Items[i] = r.item()
+	}
+	f.Inbox = make([]inboxItem, len(inbox))
+	for i, r := range inbox {
+		f.Inbox[i] = inboxItem{
+			menuItem: r.item(), ID: r.source.inboxID, Source: r.source.ID,
+			Live:   r.source.inboxUpdate && now.Sub(r.at) <= alertWindow,
+			Worker: r.source.Context.ParentThreadID != "",
 		}
-		f.Items = append(f.Items, menuItem{Agent: r.source.Agent, Kind: kind, Target: r.source.menuTarget(), At: r.at.Unix()})
 	}
 	return f
 }

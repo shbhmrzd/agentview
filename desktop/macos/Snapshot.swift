@@ -20,11 +20,11 @@ struct Snapshot: Decodable {
     }
 
     struct Finding: Decodable {
-        enum Provider: String, Decodable {
+        enum Provider: String, Codable {
             case codex, claude
             var label: String { self == .claude ? "Claude Code" : "Codex" }
         }
-        enum Kind: String, Decodable {
+        enum Kind: String, Codable {
             case tool, hook, api, other
             var label: String {
                 switch self {
@@ -41,6 +41,21 @@ struct Snapshot: Decodable {
         let at: Int64
     }
 
+    // Only id and source survive observer launches. The target is temporary.
+    struct Signal: Decodable {
+        let id: String
+        let source: String
+        let agent: Finding.Provider
+        let kind: Finding.Kind
+        let worker: Bool
+        let at: Int64
+        let live: Bool
+        let target: String
+    }
+
+    static let inboxLimit = 200
+    let inbox: [Signal]
+    let omitted: Int
     let version: Int
     private let url: String
     let status: Health
@@ -75,13 +90,25 @@ struct Snapshot: Decodable {
         return destination(for: String(link.absoluteString.dropFirst(prefix.count))) == link
     }
 
-    private static func hex(_ value: String, length: Int) -> Bool {
+    static func hex(_ value: String, length: Int) -> Bool {
         value.utf8.count == length && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    private var validInbox: Bool {
+        guard omitted >= 0, omitted <= sources, inbox.count <= Self.inboxLimit,
+              inbox.count <= sources - omitted,
+              Set(inbox.map(\.id)).count == inbox.count,
+              Set(inbox.map(\.source)).count == inbox.count,
+              Set(inbox.map(\.target)).count == inbox.count else { return false }
+        return inbox.allSatisfy { signal in
+            signal.at > 0 && signal.at <= 253402300799 &&
+                [signal.id, signal.source, signal.target].allSatisfy { Self.hex($0, length: 32) }
+        }
     }
 
     static func parse(_ data: Data) throws -> Snapshot {
         let snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
-        guard snapshot.version == 1, snapshot.dashboard != nil,
+        guard snapshot.version == 1, snapshot.dashboard != nil, snapshot.validInbox,
               snapshot.count >= 0, snapshot.undated >= 0,
               snapshot.sources >= snapshot.count, snapshot.undated <= snapshot.sources - snapshot.count,
               snapshot.items.count == min(snapshot.count, 5),
@@ -95,7 +122,7 @@ struct Snapshot: Decodable {
 
 // A single reader per launch. Bound partial lines and never change origins mid-stream.
 struct FrameReader {
-    static let limit = 16 * 1024
+    static let limit = 64 * 1024
     private var pending = Data()
     private var origin: URL?
 
