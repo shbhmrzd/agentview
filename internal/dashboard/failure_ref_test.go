@@ -120,3 +120,32 @@ func TestFailureHistorySeparateBlocksAndBounds(t *testing.T) {
 		t.Fatal("invalid input groups")
 	}
 }
+
+// One tree can finish more reads than the registry holds. The source
+// history behind the dialog must still be able to advance afterwards.
+func TestFailureTreePreservesActiveHistory(t *testing.T) {
+	rows := strings.Repeat(`{"type":"response_item","payload":{"type":"message","role":"assistant","content":"progress"}}`+"\n", 225)
+	s, _, _ := lookupFixture(t, "codex", lookupCodex+rows, true)
+	history := outlineRequest(t, s, "", 200)
+	if history.Next == "" {
+		t.Fatal("expected more history")
+	}
+	for i := 0; i < 12; i++ {
+		page := outlineRequest(t, s, "consequences=1", 200)
+		var cursor string
+		for page.Next != "" {
+			cursor = page.Next
+			page = outlineRequest(t, s, "cursor="+cursor, 200)
+		}
+		if retry := outlineRequest(t, s, "cursor="+cursor, 200); retry.ReadAt != page.ReadAt || retry.Page != page.Page {
+			t.Fatal("last trace page could not be retried")
+		}
+	}
+	if len(s.histories) > 8 {
+		t.Fatal("history registry exceeded its limit")
+	}
+	next := outlineRequest(t, s, "cursor="+history.Next, 200)
+	if next.Page != 2 || history.ReadAt != next.ReadAt || len(next.Events) == 0 {
+		t.Fatal("tree reads displaced the original history")
+	}
+}
