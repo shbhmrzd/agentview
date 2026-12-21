@@ -29,7 +29,7 @@ function claudeAnswer(events, index, receipt) {
 
 // The collector checked the full inventory. Check the frozen launch again
 // against these particular lanes before using any event indices from it.
-function branch(lanes, sessions, lane) {
+export function timelineBranch(lanes, sessions, lane) {
   const {history,parent,link} = lanes[lane];
   if (!Number.isInteger(parent) || !lanes[parent] || parent === lane || !link?.refs ||
       !Array.isArray(link.refs.related_agent_ids) || !Array.isArray(link.refs.related_agent_paths) ||
@@ -99,7 +99,7 @@ export function timelineOrder(snapshot, {includeContent = false} = {}) {
 
   const children = lanes.map(() => new Map());
   for (let i = 1; i < lanes.length; i++) {
-    const edge = branch(lanes,sessions,i);
+    const edge = timelineBranch(lanes,sessions,i);
     if (!edge || children[lanes[i].parent].has(edge.launch))
       return unavailable('A launch, receipt or child identity changed. Reload the timeline.');
     children[lanes[i].parent].set(edge.launch,edge);

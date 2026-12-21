@@ -5,6 +5,10 @@ import {checkState} from './verification.mjs';
 const done = /^(?:done|(?:the )?(?:implementation|task|work) (?:is )?completed?)[.!]?$/i;
 const testsPassed = /^(?:all )?(?:(go|pytest|npm|maven|gradle) )?tests (?:passed|pass|are passing|have passed)[.!]?$/i;
 
+export function namedClaimRunner(text) {
+  return testsPassed.exec(text.trim().split(/(?<=[.!])\s+/).at(-1))?.[1];
+}
+
 function explicitClaim(text) {
   const statements = text.trim().split(/(?<=[.!])\s+/);
   if (statements.length === 1) return done.test(statements[0]) || testsPassed.test(statements[0]);
@@ -81,7 +85,7 @@ export function completionFinding(history, report, {includeContent = false} = {}
     return finding('uncertain', 'Claim with overlapping checks',
       'Overlapping or unfinished checks prevent a reliable order between attempts.');
   }
-  const named = testsPassed.exec(events[claim].content.trim().split(/(?<=[.!])\s+/).at(-1))?.[1];
+  const named = namedClaimRunner(events[claim].content);
   if (named && named.toLowerCase() !== last.runner.toLowerCase()) {
     return finding('uncertain', 'Claim names a different test runner',
       'The last recorded check used ' + last.runner + '.');
