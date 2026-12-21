@@ -63,6 +63,9 @@ func (n *decoderState) message(base Event, raw json.RawMessage, role string) []E
 		case "tool_use":
 			e.Kind = "tool.requested"
 			e.ToolCallID, e.ToolName = block.ID, block.Name
+			if n.groupToolInput != nil {
+				e.InputGroup = n.groupToolInput(block.Name, block.Input)
+			}
 			e.Coordination = coordination(block.Name, rawText(block.Input))
 			n.content(&e, rawText(block.Input))
 		case "tool_result":

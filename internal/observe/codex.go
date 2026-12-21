@@ -125,6 +125,13 @@ func (n *codexDecoder) payload(base Event, typ string, raw json.RawMessage) []Ev
 			base.Kind = "tool.requested"
 			base.ToolCallID, base.ToolName = payload.CallID, payload.Name
 
+			if n.groupToolInput != nil {
+				input := payload.Arguments
+				if payload.Type == "custom_tool_call" {
+					input = payload.Input
+				}
+				base.InputGroup = n.groupToolInput(payload.Name, input)
+			}
 			if payload.Type == "function_call" {
 				base.Coordination = coordination(payload.Name, rawText(payload.Arguments))
 				n.content(&base, rawText(payload.Arguments))

@@ -34,6 +34,7 @@ type decoder interface {
 }
 
 type decoderState struct {
+	groupToolInput                func(string, []byte) string
 	includeContent, promptAnchors bool
 	sessionID, groupSessionID     string
 	workingDirectory              string
@@ -41,7 +42,7 @@ type decoderState struct {
 }
 
 func state(options NormalizerOptions) decoderState {
-	return decoderState{includeContent: options.IncludeContent, promptAnchors: options.OutlineAnchorScope != ""}
+	return decoderState{groupToolInput: options.GroupToolInput, includeContent: options.IncludeContent, promptAnchors: options.OutlineAnchorScope != ""}
 }
 func (s *decoderState) Reset() {
 	s.sessionID, s.groupSessionID, s.workingDirectory = "", "", ""

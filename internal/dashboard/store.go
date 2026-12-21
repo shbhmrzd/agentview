@@ -22,6 +22,8 @@ const (
 )
 
 type Entry struct {
+	FailureRef         string `json:"failure_ref,omitempty"`
+	InputGroup         string `json:"input_group,omitempty"`
 	Inherited          bool   `json:"inherited,omitempty"`
 	ReturnState        string `json:"return_state,omitempty"`
 	Participant        string `json:"participant,omitempty"`
