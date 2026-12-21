@@ -21,6 +21,23 @@ This builds for the current Mac with a bundled observer. No separate server or C
 4. If a shortcut has expired, reopen the menu for the latest list. To reconnect after a provider directory becomes available, choose **Restart Observer**. This gives the dashboard a new address. Open it again from the menu.
 5. **Quit AgentView** stops the companion and its private observer. It leaves your coding agents, their files, and any separately started AgentView server alone.
 
+## Investigation Inbox
+
+Open **Investigation Inbox** from the menu bar. Each Claude Code or Codex source contributes its most recent recorded failure in source order. A worker can have its own row. The inbox keeps up to 200 sources over a rolling seven days, including history found when you open the app. The menu's 24-hour count remains separate.
+
+- Select a row and choose **Open Failure** (⌘O) to inspect the source’s counted failures in your browser. The short reference identifies the recorded failure. Look for a later successful retry before deciding what to run.
+- Choose **Mark Reviewed** (⌘Return) to move a finding to **Reviewed**. **Reopen** moves it back. Another failure in the same source replaces the entry and returns it to **To review**, even if its timestamp is identical.
+- The observer samples the latest failure per source. Several failures between updates can produce one row. Missing, invalid and future timestamps are excluded. The footer reports gaps such as sources still indexing or over the limit.
+- Closing the window leaves the observer running. If the app restarts, it reconnects saved findings to fresh links. A missing or changed source can leave an older entry without a usable link. You can still review it.
+
+Desktop review decisions survive restarts. **Needs attention** in the browser has its own per-tab reviews and conversation grouping. Reviewing a finding does not confirm a fix or modify a transcript.
+
+### Local storage
+
+The app stores `~/Library/Application Support/AgentView/inbox.json` with user-only file permissions. It contains opaque source and finding references, provider, category, worker flag, time and review state. These can still reveal activity patterns. No session names, file paths, text, tool arguments, browser links or access tokens are saved in this file.
+
+If saving fails, the inbox warns you. Fix the access or disk problem and choose **Retry Save**. An unreadable or incompatible inbox is left untouched. Restore it or move it aside before retrying. To reset reviews, quit the app and move this file elsewhere. Starting the app again can rediscover recent failures from existing transcripts.
+
 ## Understand the count
 
 - Each source file contributes at most one item. The number counts sources whose last recorded tool, hook or API failure in source order is dated within the past 24 hours. A later success does not erase the failure. AgentView cannot infer whether an agent process is running.

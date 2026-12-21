@@ -4,6 +4,16 @@ import AppKit
 final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
+    private let inbox: InvestigationInbox
+    private lazy var inboxWindow = InboxWindow(inbox: inbox) { [weak self] id in
+        if self?.openFinding(id) != true { NSSound.beep() }
+    }
+
+    init(inbox: InvestigationInbox) {
+        self.inbox = inbox
+        super.init()
+    }
+
     private var observer: Observer?
     private var feed = Feed(now: 0)
     private var failure: String?
@@ -12,6 +22,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        inbox.onChange = { [weak self] in self?.updateButton() }
         menu.delegate = self
         menu.autoenablesItems = false
         item.menu = menu
@@ -31,6 +42,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         observer?.stop()
         observer = nil
         failure = nil
+        inbox.disconnect("Starting observer…")
         feed = Feed(now: now)
         updateButton()
 
@@ -44,6 +56,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self, let next, self.observer === next else { return }
                 guard let snapshot else { return self.disconnect("Observer disconnected") }
                 self.feed.accept(snapshot, now: self.now)
+                _ = self.inbox.accept(snapshot)
                 self.updateButton()
             }
         } catch {
@@ -59,6 +72,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         observer?.stop()
         observer = nil
         failure = message
+        inbox.disconnect(message)
         feed = Feed(now: now)
         updateButton()
     }
@@ -106,6 +120,9 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func rebuildMenu() {
         menu.removeAllItems()
         caption("AgentView  ·  \(health)")
+        let pending = inbox.pending.count
+        action("Investigation Inbox  ·  \(pending) to review", #selector(showInbox), "i", "tray")
+        if inbox.warning != nil { caption("Inbox changes not saved") }
         if let snapshot = feed.snapshot {
             let unit = snapshot.sources == 1 ? "source" : "sources"
             caption("\(snapshot.sources) \(unit)  ·  Metadata only")
@@ -154,6 +171,19 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let url else { return }
         let row = action(text, #selector(openLink(_:)), key, symbol)
         row.representedObject = url
+    }
+
+    @objc private func showInbox() {
+        checkFeed()
+        inboxWindow.show()
+    }
+
+    private func openFinding(_ id: String) -> Bool {
+        checkFeed()
+        guard observer != nil, let snapshot = feed.snapshot, inbox.available.contains(id),
+              let current = snapshot.inbox.first(where: { $0.id == id }),
+              let url = snapshot.destination(for: current.target) else { return false }
+        return NSWorkspace.shared.open(url)
     }
 
     @objc private func openLink(_ row: NSMenuItem) {

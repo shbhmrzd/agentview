@@ -75,6 +75,7 @@ type Session struct {
 	records            recordFingerprint
 	inboxID            string
 	inboxUpdate        bool
+	inboxReady         bool
 	CaptureMode        string                    `json:"capture_mode,omitempty"`
 	SnapshotRevision   string                    `json:"snapshot_revision,omitempty"`
 	SnapshotUpdatedAt  string                    `json:"snapshot_updated_at,omitempty"`
@@ -248,7 +249,11 @@ func (s *Store) apply(e observe.Event) {
 	}
 	if e.Source.ReaderID != item.ReaderID || e.Source.Generation != item.Generation {
 		item.records = recordFingerprint{}
-		item.inboxID, item.inboxUpdate = "", false
+		item.inboxID, item.inboxUpdate, item.inboxReady = "", false, false
+	}
+	// source.available restores access, not necessarily a complete replay.
+	if e.Kind == "source.ready" {
+		item.inboxReady = true
 	}
 	item.records.add(&e)
 	item.CaptureMode = e.CaptureMode
