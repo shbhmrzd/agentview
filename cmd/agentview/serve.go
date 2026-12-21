@@ -15,6 +15,10 @@ import (
 )
 
 func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
+	// The desktop helper has no public flags or content capture option.
+	if len(args) == 1 && args[0] == "--companion" {
+		return runCompanion(ctx, os.Stdin, out, errOut)
+	}
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	tracesOnly := flags.Bool("traces-only", false, "open the local OTLP viewer without reading session directories (only --listen may also be set)")
@@ -113,4 +117,32 @@ func serveRoots(home, agent, dir string, includeRovo, includeCopilot bool) []das
 		roots = append(roots, dashboard.Root{Agent: provider, Path: path})
 	}
 	return roots
+}
+
+// runCompanion is private to the macOS bundle. The parent never sends
+// commands. Closing the pipe, even on a crash, ends only our observer.
+func runCompanion(ctx context.Context, parent *os.File, out, errOut io.Writer) int {
+	info, err := parent.Stat()
+	if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+		fmt.Fprintln(errOut, "desktop observer requires a parent pipe")
+		return 2
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fmt.Fprintln(errOut, "desktop observer needs a home directory")
+		return 1
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		var b [1]byte
+		_, _ = parent.Read(b[:])
+		cancel()
+	}()
+	roots := serveRoots(home, "all", "", false, false)
+	if err := dashboard.ServeCompanion(ctx, roots, out); err != nil {
+		fmt.Fprintln(errOut, "desktop observer stopped")
+		return 1
+	}
+	return 0
 }
