@@ -40,4 +40,8 @@ if ! go test ./internal/observe -run '^$' -fuzz '^FuzzCompactionOwnership$' -fuz
 fi
 printf '%s\n' 'Building local binary'
 go build -trimpath -o bin/agentview ./cmd/agentview
+if [ "$(uname -s)" = Darwin ]; then
+  printf '%s\n' 'Building and testing the macOS menu bar companion'
+  sh scripts/build-macos.sh --test
+fi
 printf '%s\n' 'CI passed. Reports: test-results/{unit,integration}.jsonl, coverage.txt, fuzz.txt'

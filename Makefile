@@ -3,6 +3,13 @@
 build:
 	go build -o bin/agentview ./cmd/agentview
 
+.PHONY: desktop test-desktop
+desktop:
+	sh scripts/build-macos.sh
+
+test-desktop:
+	sh scripts/build-macos.sh --test
+
 test:
 	AGENTVIEW_QA_RACE=1 go test -race -count=1 ./...
 
