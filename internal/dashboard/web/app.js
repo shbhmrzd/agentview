@@ -12,7 +12,10 @@ const $ = id => document.getElementById(id);
 const fragment = new URLSearchParams(location.hash.slice(1));
 let token = fragment.get('token') || '';
 try { token ||= sessionStorage.getItem('agentview-token') || ''; if (fragment.has('token')) sessionStorage.setItem('agentview-token', token); } catch { /* The current URL token still works when storage is disabled. */ }
-if (fragment.has('token')) history.replaceState(null, '', location.pathname);
+const menuLink = fragment.has('failure');
+// Never substitute the most recent conversation for a missing menu target.
+let allowDefaultSelection = !menuLink;
+if (fragment.has('token') || menuLink) history.replaceState(null, '', location.pathname);
 let snapshot = {sessions: [], roots: [], diagnostics: {}}, provider = 'all', selected = '', mode = 'history';
 let historyController, historyVersion = 0, currentHistory = null, currentLive = [], lastTimeline = '', lastRows = '', connected = false;
 let previousPages = [], forwardPages = [], historyLoading = false, historyError = '', historyRecovery = '', historyQuery = {}, searchProgress = '';
@@ -301,7 +304,7 @@ function renderList() {
   $('session-list').scrollTop = scroll;
   // A filter must not leave an unrelated, hidden selection in the detail pane.
   if (!rows.some(ownsSelection)) {
-    if (rows.length) { if (grouped) selectConversation(rows[0]); else selectSession(rows[0].id); }
+    if (rows.length && allowDefaultSelection) { if (grouped) selectConversation(rows[0]); else selectSession(rows[0].id); }
     else { selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; }
   }
 }
@@ -571,7 +574,23 @@ async function loadHistory(cursor = '', outlineAnchor = '') {
   }
 }
 
+// Resolve only against the first successful inventory. Subsequent polls must
+// leave navigation to the user, including after an expired or ambiguous link.
+function openMenuFailure() {
+  provider = 'all'; $('window').value = 'all'; $('search').value = '';
+  const targets = fragment.getAll('failure');
+  const matches = targets.length === 1 && /^[a-f0-9]{32}$/.test(targets[0])
+    ? snapshot.sessions.filter(s => s.menu_target === targets[0]) : [];
+  if (matches.length !== 1 || !(matches[0].metrics?.failure_evidence > 0)) {
+    notice('This failure link is invalid or out of date. Open Needs attention or select a conversation.');
+    return;
+  }
+  selectSession(matches[0].id, 'history', true);
+  $('event-type').focus();
+}
+
 function selectSession(id, view, recordedFailures = false) {
+  allowDefaultSelection = true;
   participant = '';
   previousPages=[];forwardPages=[];historyLoading=false;historyError='';historyRecovery='';historyQuery={};searchProgress='';notice('');notice('','live');
   selected = id; mode = view || (mode === 'live' || $('window').value === 'updates' ? 'live' : 'history'); currentLive = []; lastTimeline = ''; currentHistory = null; detailedSession = null; currentTree = null;
@@ -791,12 +810,16 @@ $('close-diagnostics').addEventListener('click', () => $('diagnostics').close())
 
 async function poll() {
   try {
+    const firstConnection = !everConnected;
     snapshot = await api('/api/sessions'); inventory = groupConversations(snapshot.sessions); connected = true; everConnected = true;
     verification.refresh();
     $('connection').textContent = 'Connected · local observer'; $('connection').className = 'connected';
     notice('', 'connection');
     notice(snapshot.include_content ? '' : 'Metadata-only view. Start AgentView with --include-content to read messages and tool payloads.', 'metadata');
-    renderList(); renderHeading(); renderDiagnostics(); tour.maybeStart(); await loadLive(); if (mode === 'metrics') renderTimeline(); if (mode === 'agents') await loadAgentTree();
+    if (firstConnection && menuLink) openMenuFailure();
+    renderList(); renderHeading(); renderDiagnostics();
+    if (!menuLink) tour.maybeStart();
+    await loadLive(); if (mode === 'metrics') renderTimeline(); if (mode === 'agents') await loadAgentTree();
   } catch (error) {
     connected = false;
     verification.refresh();
