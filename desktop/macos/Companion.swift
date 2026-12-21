@@ -6,6 +6,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let menu = NSMenu()
     private let notifications = FailureNotifications()
     private let inbox: InvestigationInbox
+    private lazy var dashboard = DashboardWindow { [weak self] in self?.showInbox() }
     private lazy var inboxWindow = InboxWindow(inbox: inbox) { [weak self] id in
         if self?.openFinding(id) != true { NSSound.beep() }
     }
@@ -59,11 +60,13 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
+        dashboard.disconnect()
         observer?.stop()
         observer = nil
     }
 
     @objc private func restart() {
+        dashboard.disconnect()
         observer?.stop()
         observer = nil
         failure = nil
@@ -97,6 +100,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func disconnect(_ message: String) {
+        dashboard.disconnect()
         observer?.stop()
         observer = nil
         failure = message
@@ -176,7 +180,9 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 caption("\(snapshot.undated) excluded · Missing or invalid failure time")
             }
             menu.addItem(.separator())
-            link("Open Dashboard", url: snapshot.dashboard, symbol: "safari", key: "o")
+            link("Open Dashboard", url: snapshot.dashboard, symbol: "macwindow", key: "o")
+            let browser = action("Open Dashboard in Browser", #selector(openInBrowser(_:)), "", "safari")
+            browser.representedObject = snapshot.dashboard
         } else if failure != nil {
             caption("Restart the observer to reconnect.")
         }
@@ -221,7 +227,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard observer != nil, let snapshot = feed.snapshot, inbox.available.contains(id),
               let current = snapshot.inbox.first(where: { $0.id == id }),
               let url = snapshot.destination(for: current.target) else { return false }
-        return NSWorkspace.shared.open(url)
+        return dashboard.show(url, snapshot: snapshot)
     }
 
     @objc private func openLink(_ row: NSMenuItem) {
@@ -231,7 +237,13 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSSound.beep()
             return
         }
-        if !NSWorkspace.shared.open(url) { NSSound.beep() }
+        if !dashboard.show(url, snapshot: snapshot) { NSSound.beep() }
+    }
+
+    @objc private func openInBrowser(_ row: NSMenuItem) {
+        checkFeed()
+        guard observer != nil, let url = row.representedObject as? URL, feed.snapshot?.dashboard == url,
+              NSWorkspace.shared.open(url) else { return NSSound.beep() }
     }
 
     @objc private func quit() { NSApplication.shared.terminate(nil) }

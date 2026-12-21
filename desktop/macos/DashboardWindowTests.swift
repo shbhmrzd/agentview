@@ -1,0 +1,62 @@
+#if AGENTVIEW_TESTS
+import AppKit
+import WebKit
+
+func checkDashboardRoutes(_ snapshot: Snapshot, failure: URL, replacement: Snapshot) {
+    let start = DashboardRoute(snapshot.dashboard!, snapshot: snapshot)!
+    let detail = DashboardRoute(failure, snapshot: snapshot)!
+    precondition(start.canResume(detail))
+    precondition(!detail.canResume(start) && !detail.canResume(detail))
+    precondition(!start.canResume(nil))
+    precondition(!start.canResume(DashboardRoute(replacement.dashboard!, snapshot: replacement)))
+    precondition(DashboardRoute(failure, snapshot: replacement) == nil)
+    precondition(detail.permitsDocument(failure) && detail.permitsDocument(detail.root))
+    precondition(!detail.permitsDocument(replacement.dashboard!))
+    let root = detail.root.absoluteString
+    let trace = URL(string: root + "traces.html")!
+    let blob = URL(string: "blob:" + root + UUID().uuidString)!
+    precondition(detail.isTraceExplorer(trace) && !detail.permitsDocument(trace))
+    precondition(detail.isExport(blob) && !detail.permitsDocument(blob))
+    for text in [root + "api/sessions", root + "?outside", root + "traces.html#token=secret",
+                 "blob:https://example.org/" + UUID().uuidString, "blob:" + root + "bad",
+                 "http://127.0.0.1:80/", "file:///tmp/other", "javascript:alert(1)", "https://example.org/"] {
+        let url = URL(string: text)!
+        precondition(!detail.permitsDocument(url) && !detail.isTraceExplorer(url) && !detail.isExport(url))
+        precondition(DashboardRoute(url, snapshot: snapshot) == nil)
+    }
+    print("Dashboard launch, reuse, navigation and export rules passed")
+}
+
+// The optional real WebKit smoke test runs only on a logged-in Mac, with
+// the synthetic profile and live observer used by the existing Swift tests.
+@MainActor
+func checkWebKit(_ snapshot: Snapshot) {
+    _ = NSApplication.shared
+    let dashboard = DashboardWindow(openInbox: {})
+    let home = snapshot.dashboard!
+    let target = snapshot.destination(for: snapshot.items[0].target)!
+    func verify(_ view: WKWebView, _ condition: String) {
+        let deadline = Date().addingTimeInterval(15)
+        var ready = false
+        while !ready && Date() < deadline {
+            view.evaluateJavaScript(condition) { value, _ in ready = value as? Bool == true }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+        precondition(ready, "WebKit never reached the expected dashboard state")
+    }
+    precondition(dashboard.show(home, snapshot: snapshot))
+    let view = dashboard.testView!
+    precondition(!view.configuration.websiteDataStore.isPersistent)
+    verify(view, "location.hash === '' && !!document.querySelector('.session-row')")
+    let window = view.window!
+    window.performClose(nil)
+    precondition(dashboard.show(home, snapshot: snapshot) && dashboard.testView === view)
+    precondition(dashboard.show(target, snapshot: snapshot))
+    let detail = dashboard.testView!
+    precondition(detail !== view && detail.window === window)
+    verify(detail, "location.hash === '' && document.querySelector('#event-type')?.value === 'recorded-failures' && !!document.querySelector('#timeline details.tool-result')")
+    dashboard.disconnect()
+    precondition(dashboard.testView == nil && !window.isVisible)
+    print("WebKit loaded the authenticated dashboard, reused the window and opened the exact failure")
+}
+#endif

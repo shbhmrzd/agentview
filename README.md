@@ -12,7 +12,7 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 ## macOS menu bar preview
 
-Keep an eye on recorded Claude Code and Codex failures while you work. Click an entry to open that source's failure history in your browser. The count covers the past 24 hours and can include failures that later recovered. Use **Investigation Inbox** to review or reopen the latest finding per source across app restarts. The local inbox holds up to 200 sources over seven days. Choose **Enable Failure Notifications…** to inspect or mark fresh failures reviewed from a private macOS alert. Alerts are off by default.
+Keep an eye on recorded Claude Code and Codex failures while you work. Click an entry to open its failure history in a dedicated Mac window. Use **Open Dashboard in Browser** to compare sessions in tabs. The count covers the past 24 hours and can include failures that later recovered. Use **Investigation Inbox** to review or reopen the latest finding per source across app restarts. The local inbox holds up to 200 sources over seven days. Choose **Enable Failure Notifications…** to inspect or mark fresh failures reviewed from a private macOS alert. Alerts are off by default.
 
 ```sh
 make desktop
