@@ -7,6 +7,7 @@ import {createReplay} from './replay-panel.mjs';
 import {createVerification, supportsVerification} from './verification-panel.mjs';
 import {createAttention, failureLabel, failureTime} from './attention.mjs';
 import {createFailureTrail} from './failure-trail.mjs';
+import {createFailureTree} from './failure-tree-panel.mjs';
 import {createOutline} from './outline.mjs';
 
 const $ = id => document.getElementById(id);
@@ -31,8 +32,11 @@ const outline = createOutline({document, api, onJump: anchor => loadHistory('', 
 
 const verification = createVerification({api, inventory: () => connected ? snapshot : null,
   selected: () => selected, provenance, replay: source => replay.open(source)});
-const trail = createFailureTrail({api, inventory: () => connected ? snapshot : null,
-  selected: () => selected, provenance, navigate: id => { mode = 'history'; navigateAgent(id); }});
+const failureView = {api, inventory: () => connected ? snapshot : null,
+  selected: () => selected, provenance, navigate: id => { mode = 'history'; navigateAgent(id); }};
+const failureTree = createFailureTree(failureView);
+$('failure-tree-open').onclick = () => failureTree.open();
+const trail = createFailureTrail({...failureView, openTree:failureTree.open});
 const attention = createAttention({
   element, agentName, supportsVerification, onVerify: verification.open,
   onView(source) {
@@ -347,6 +351,7 @@ function renderHeading() {
   $('live-count').textContent = isSnapshot ? s.snapshot_count || 0 : s.live_count;
   $('live-label').textContent = isSnapshot ? 'Latest snapshot' : 'Live activity';
   $('agents-tab').hidden = s.agent === 'rovo' || s.agent === 'copilot';
+  $('failure-tree-open').hidden = mode !== 'agents' || !['codex','claude'].includes(s.agent);
   $('verification-open').hidden = !supportsVerification(s);
   $('work-open').hidden = s.agent === 'copilot';
   $('search-session').hidden = isSnapshot;
@@ -901,6 +906,7 @@ async function poll() {
   } finally {
     setTimeout(poll, 1000);
     trail.refresh();
+    failureTree.refresh();
     investigation.refresh();
     workFindings.refresh();
     replay.refresh();

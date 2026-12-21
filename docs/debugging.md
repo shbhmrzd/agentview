@@ -50,6 +50,38 @@ On demand, the local observer compares complete recorded inputs up to 256 KiB. T
 
 The read stops after 25 history pages or a 16 MiB serialized-event budget. Missing evidence, ambiguous pairings, partial reads and replayed context can make the result inconclusive. If the selected failure is beyond the read limit, inspect the paged history directly. The trail never runs commands, changes review state or controls an agent.
 
+## Trace a failure across agents
+
+A main agent says “All tests passed.” One worker retried successfully. Another still has a failing test. Use the **Failure tree** to see which answers reached each parent before it made a claim.
+
+![A failed delivery check, its path through checkout to the main agent, and a separate worker’s successful retry](images/failure-tree.png)
+
+### Try the four-agent example
+
+From the repository root, run the following commands. This uses only the synthetic Codex files in `testdata/failure-tree`.
+
+```sh
+make build
+./bin/agentview serve --agent codex --dir "$PWD/testdata/failure-tree" --include-content
+```
+
+1. Open the printed local URL. Select **All history**, choose **storefront**, then **Agent tree → Failure tree**. To start with a specific failure instead, expand it in **History** and choose **Trace across agents**.
+2. Select the **delivery** failure. Compare the output of `go test ./cart` with the main agent’s claim. The failing test charged a delivery fee at the free shipping threshold.
+3. Follow **delivery → checkout → Main agent**. At each step, compare the delegation, launch receipt, child answer and return. Select **Inspect claim** to read the original statement with its source details.
+4. Select **review**. Its last matching retry succeeded. Both workers ran the same command, but this pass only describes the review worker’s run. Check the workspace revisions and rerun the failing test on the intended revision before relying on the claim.
+
+Press Escape to return. Stop the example with Ctrl-C. To inspect local Claude Code and Codex histories, use `./bin/agentview serve --include-content`. This allows the local dashboard to read messages and tool payloads, which can contain secrets. The menu bar companion stays metadata-only.
+
+### What the path establishes
+
+- **Possible claim conflict** means a supported test failed with no matching success in its task, and a chain of matched answers and returns leads to an explicit completion statement in an ancestor’s launch task. The warning is a reason to review scope. The returning agent may have summarized or omitted the failure.
+- **Launch receipt only** identifies a worker. Without a matched return, a timestamp cannot establish that the failure preceded a parent’s statement. A missing link keeps the rest of that path uncertain.
+- **Matching retry succeeded** applies to the exact recorded input in the same worker and task. A sibling or parent can have a different workspace. Later tasks, ambiguous requests and interrupted comparisons can leave the outcome unknown.
+
+Codex can link multiple levels through native parent IDs, unique launch receipts and structured final answers. Claude Code supports direct children where the transcript layout and a unique launch identify the worker. A completed Claude return also needs a matching final answer to establish order. Shared session IDs and directory names alone cannot establish deeper Claude ancestry.
+
+The tree reads only on demand. It prioritizes the selected agent’s path, then follows other verified branches. One investigation allows 32 agents, 48 child read attempts, 10,000 events and 32 MiB of serialized events. Each source also has the single-source read limits above. The view shows up to 128 failure records, taking recent failures from each agent in turn. Open a specific older failure to include it. Branch counts include descendants, so adding parent and child counts double-counts failures. Review **coverage gaps** for skipped records, unsupported launches and missing or ambiguous sources. If the family changes, choose **Reload evidence** for a fresh read.
+
 ## Find why a tool or test failed
 
 **Question:** “The agent said it finished, but a test or command may have failed.”
