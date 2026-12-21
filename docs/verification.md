@@ -16,6 +16,21 @@ agentview verify --agent codex --session SESSION_ID --include-content --json
 
 A report describes the selected records. It cannot establish that the requested task is complete, that unrelated processes are idle or that the current checkout matches a historical result. No provider, Git, test runner or hosted CI service is invoked.
 
+## Verify from inside the current agent
+
+Run the matching command in the main agent's own shell, from the directory where its session started. It returns a redacted summary, including direct child candidates where available.
+
+```sh
+# In Codex
+agentview verify --current --agent codex --include-content --summary --json
+# In Claude Code
+agentview verify --current --agent claude --include-content --summary --json
+```
+
+AgentView uses the session ID provided by [Codex](https://github.com/openai/codex/blob/main/codex-rs/exec-server/README.md) in `CODEX_THREAD_ID` or [Claude Code](https://code.claude.com/docs/en/env-vars) in `CLAUDE_CODE_SESSION_ID`. This is a local selector, not a process identity guarantee. Avoid using it in nested shells that may inherit another session's environment. Do not combine `--current` with `--session`, `--dir`, `--file` or `--related`. A missing ID or ambiguous match stops the check. In a separate terminal use `agentview verify` to list candidates and select a session yourself.
+
+The command reads transcript content locally. The summary omits raw prompts, tool arguments, paths and session IDs. It can still contain work metadata such as test outcomes, counts and evidence locations. The running verification call may already appear in the history as pending work, which can leave the revision unknown.
+
 ## Inspect a single file
 
 `agentview verify` answers one question about one Claude Code or Codex session file:

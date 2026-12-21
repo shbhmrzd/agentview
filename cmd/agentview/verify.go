@@ -22,6 +22,7 @@ func runVerify(ctx context.Context, args []string, out, errOut io.Writer) int {
 	agent := flags.String("agent", "", "claude or codex (both by default in workspace mode)")
 	path := flags.String("file", "", "explicit source instead of workspace discovery")
 	dir := flags.String("dir", "", "session root for one provider")
+	current := flags.Bool("current", false, "summarize the current provider session (requires --agent and --include-content)")
 	session := flags.String("session", "", "exact session ID in the selected provider roots")
 	content := flags.Bool("include-content", false, "required: read commands, outputs and edited paths")
 	asJSON := flags.Bool("json", false, "print the versioned JSON report")
@@ -47,6 +48,9 @@ func runVerify(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if *maxRecord < 1 || *maxRecord > observe.MaxRecordBytes {
 		fmt.Fprintf(errOut, "max record bytes must be between 1 and %d\n", observe.MaxRecordBytes)
 		return 2
+	}
+	if *current {
+		return (verifySelection{agent: *agent, content: *content, asJSON: *asJSON, maxRecord: *maxRecord, scope: *scope}).current(ctx, flags, out, errOut)
 	}
 	if *path == "" {
 		return (verifySelection{agent: *agent, id: *session, dir: *dir, related: related, content: *content, asJSON: *asJSON, maxRecord: *maxRecord, scope: *scope}).discover(ctx, out, errOut)
