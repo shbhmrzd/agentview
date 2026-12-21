@@ -21,6 +21,12 @@ open bin/AgentView.app
 
 Requires macOS 13+, Go and Xcode command line tools. The app bundles its own metadata-only observer. [Build, use and troubleshoot the companion](docs/desktop.md).
 
+## What happened after a failure?
+
+Open **Needs attention → View failures** in a Claude Code or Codex session. Choose **What happened next** on a failed result. Compare the original attempt with later calls, follow a delegation and see whether the agent claimed completion. If a command failed, succeeded and then failed again, the latest matching failure stays visible.
+
+The Mac companion can compare exact recorded inputs without displaying them. Start the dashboard with `--include-content` to inspect payloads, follow confirmed child links and check possible completion claims. [Walk through a failure investigation](docs/debugging.md#follow-a-failure).
+
 ## Investigate across sessions
 
 [Follow one failure across Codex and Claude Code](docs/unified-investigations.md) with two synthetic transcripts and a linked trace. Use **Investigation** to inspect a native request and result, see where the evidence conflicts and open the original conversation. You can also [compare two pinned sessions](docs/session-comparison.md) when you have no trace.

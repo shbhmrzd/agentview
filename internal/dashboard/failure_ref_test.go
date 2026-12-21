@@ -45,8 +45,10 @@ func TestFailureHistoryReferences(t *testing.T) {
 				return tools
 			}
 			plain := check("")
-			if plain[0].InputGroup != "" || plain[1].FailureRef != "" {
-				t.Fatal("ordinary history acquired investigation tags")
+			search := outlineRequest(t, s, "kind=failures", 200)
+			if plain[0].InputGroup != "" || plain[1].FailureRef != filtered.Events[0].FailureRef ||
+				len(search.Events) != 2 || search.Events[0].FailureRef != plain[1].FailureRef {
+				t.Fatal("missing failure action or unexpected input grouping outside the trace")
 			}
 			trace := check("consequences=1")
 			if len(trace[0].InputGroup) != 32 || trace[0].InputGroup != trace[2].InputGroup || trace[1].InputGroup != "" ||

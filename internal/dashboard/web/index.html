@@ -59,6 +59,19 @@
     </section>
   </section>
 </main>
+<dialog id="failure-trail" aria-labelledby="trail-heading">
+  <header class="trail-head">
+    <div>
+      <div id="trail-source" class="eyebrow"></div>
+      <h2 id="trail-heading">What happened next</h2>
+    </div>
+    <button id="trail-reload">Reload evidence</button>
+    <button id="trail-close" aria-label="Close failure investigation" autofocus>✕</button>
+  </header>
+  <div id="trail-update" role="status" hidden>New activity observed. Reload evidence to include it.</div>
+  <div id="trail-body"></div>
+  <div id="trail-status" role="status"></div>
+</dialog>
 <dialog id="verification-dialog" aria-labelledby="verification-heading">
   <header class="verification-bar">
     <div>

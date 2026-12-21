@@ -6,6 +6,7 @@ import {createWorkFindings} from './work-findings.mjs';
 import {createReplay} from './replay-panel.mjs';
 import {createVerification, supportsVerification} from './verification-panel.mjs';
 import {createAttention, failureLabel, failureTime} from './attention.mjs';
+import {createFailureTrail} from './failure-trail.mjs';
 import {createOutline} from './outline.mjs';
 
 const $ = id => document.getElementById(id);
@@ -30,6 +31,8 @@ const outline = createOutline({document, api, onJump: anchor => loadHistory('', 
 
 const verification = createVerification({api, inventory: () => connected ? snapshot : null,
   selected: () => selected, provenance, replay: source => replay.open(source)});
+const trail = createFailureTrail({api, inventory: () => connected ? snapshot : null,
+  selected: () => selected, provenance, navigate: id => { mode = 'history'; navigateAgent(id); }});
 const attention = createAttention({
   element, agentName, supportsVerification, onVerify: verification.open,
   onView(source) {
@@ -388,8 +391,8 @@ function failureOverview(page, entries) {
   header.append(element('div', 'failure-page', 'Page ' + page.page + ' · ' + entries.length + ' shown in source order · ' + more));
   if (entries.some(e => e.kind === 'tool.result')) {
     header.append(element('div', '', snapshot.include_content
-      ? 'Use Verification to check for matching retries across the transcript.'
-      : 'Retry unknown. Inputs are hidden, so later calls cannot be compared.'));
+      ? 'Expand a failure and choose What happened next to inspect retries, delegation and later replies.'
+      : 'Retry unknown until you check What happened next. Tool inputs stay hidden.'));
   }
   return header;
 }
@@ -505,8 +508,9 @@ function renderTimeline(force = false) {
       const summary = failures ? failedToolSummary(e) : element('summary', '', `${e.kind === 'tool.requested' ? '↗ Tool call' : e.kind === 'tool.started' ? 'Tool execution started' : '↙ Tool result'} · ${e.tool || e.call_id || 'tool'}${e.error ? ' · error' : ''}${e.duration_ms != null ? ` · ${e.duration_ms} ms recorded gap` : ''}`);
       const hidden = failures ? 'Payload hidden. Run agentview serve --include-content separately to inspect it.' :
         'Payload hidden. Restart with --include-content to inspect it.';
-      details.append(summary,
-        element('div', 'payload-label', e.kind === 'tool.requested' ? 'Input payload' : e.kind === 'tool.started' ? 'Execution arguments' : 'Recorded result'),
+      details.append(summary);
+      if (mode === 'history') trail.addAction(details, e);
+      details.append(element('div', 'payload-label', e.kind === 'tool.requested' ? 'Input payload' : e.kind === 'tool.started' ? 'Execution arguments' : 'Recorded result'),
         element('pre', '', e.captured ? prettyContent(e.content) : hidden));
       if (e.coordination) {
         const target = resolveTarget(snapshot.sessions, session(), e.coordination.target);
@@ -523,7 +527,9 @@ function renderTimeline(force = false) {
     if (!e.kind.startsWith('message.')) {
       const card = element('article', failures ? 'event failure-card' : 'event');
       const title = failures ? failureLabel({last_failure_kind:e.kind, last_failure_at:e.time_status === 'source' ? e.time : ''}) : e.kind;
-      card.append(element('h3', '', title), element('p', '', e.detail || e.communication?.evidence || ''),
+      card.append(element('h3', '', title));
+      if (mode === 'history') trail.addAction(card, e);
+      card.append(element('p', '', e.detail || e.communication?.evidence || ''),
         element('pre', '', e.captured ? prettyContent(e.content) : 'Content not captured'));
       appendEvidence(card, e);
       card.append(provenance(e));
@@ -894,6 +900,7 @@ async function poll() {
     notice(error.message || 'Cannot reach the local observer. Keep agentview serve running.', 'connection');
   } finally {
     setTimeout(poll, 1000);
+    trail.refresh();
     investigation.refresh();
     workFindings.refresh();
     replay.refresh();

@@ -165,3 +165,145 @@
   main:has(.failure-overview) .timeline { padding-top: 12px; }
   .failure-overview { margin-bottom: 10px; }
 }
+
+/* One source read, ordered by recorded event position. */
+.trail-open {
+  margin: 12px 12px 2px;
+  border: 1px solid var(--accent-border);
+  border-radius: 7px;
+  padding: 8px 12px;
+  background: var(--accent-surface);
+  color: var(--accent);
+  font: 600 12px/1.4 system-ui, sans-serif;
+}
+.event > .trail-open { margin-left: 0; }
+.trail-open::after { content: ' →'; }
+.trail-open:hover { border-color: var(--accent); }
+#failure-trail {
+  padding: 0;
+  width: min(940px, 94vw);
+  max-height: 92dvh;
+  overflow-wrap: anywhere;
+  box-shadow: 0 20px 80px var(--shadow);
+}
+#failure-trail[open] { display: flex; flex-direction: column; }
+#failure-trail :is(h2, h3, h4, ol, p) { margin: 0; }
+#failure-trail h2 { font-size: 23px; letter-spacing: -.6px; }
+#failure-trail h3 { font-size: 16px; letter-spacing: -.25px; }
+#failure-trail p { line-height: 1.55; margin-top: 5px; font-size: 13px; }
+#failure-trail button {
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  padding: 9px 12px;
+}
+#failure-trail button:hover { background: var(--hover); border-color: var(--accent-border); }
+.trail-head { display: flex; align-items: center; gap: 10px; padding: 20px 24px; }
+.trail-head > div { flex: 1; min-width: 0; }
+#trail-source { color: var(--accent); text-transform: uppercase; margin-bottom: 5px; }
+#trail-update { background: var(--warning-bg); color: var(--warning); padding: 10px 24px; font-size: 13px; }
+#trail-body { overflow: auto; }
+#trail-status { padding: 14px 24px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
+.trail-recap { padding: 14px 18px; margin: 0 24px 18px; border-radius: 9px; background: var(--wash); }
+.trail-recap[data-status="succeeded"] { background: var(--success-bg); }
+.trail-recap[data-status="succeeded"] h3 { color: var(--success); }
+.trail-recap[data-status="failed_again"] { background: var(--warning-bg); }
+.trail-recap[data-status="failed_again"] h3 { color: var(--warning); }
+.trail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 41%) minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+}
+.trail-rail, #trail-evidence {
+  max-height: 55dvh;
+  overflow: auto;
+  padding: 18px 24px;
+  min-width: 0;
+}
+.trail-rail { border-right: 1px solid var(--line); }
+#failure-trail .trail-rail h3 {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+#failure-trail ol { list-style: none; padding: 12px 0 0; }
+.trail-rail li { position: relative; padding: 0 0 7px 25px; }
+.trail-rail li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 22px;
+  height: 100%;
+  width: 1px;
+  background: var(--line);
+}
+#failure-trail .trail-step {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  gap: 5px;
+  border-color: transparent;
+  line-height: 1.4;
+}
+.trail-step::before {
+  position: absolute;
+  top: 16px;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  content: "";
+  background: var(--user-ink);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+}
+.trail-step[data-tone="failure"]::before { background: var(--error-line); }
+.trail-step[data-tone="success"]::before { background: var(--success); }
+.trail-step[data-tone="unknown"]::before { background: var(--muted); }
+#failure-trail .trail-step[aria-pressed="true"] {
+  background: var(--accent-surface);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.trail-step span, .trail-meta, #trail-evidence h4 span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+#trail-evidence { background: var(--page); outline-offset: -3px; }
+#trail-evidence:focus-visible { outline: 2px solid var(--focus); }
+#trail-evidence article {
+  margin: 12px 0;
+  background: var(--surface);
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+#trail-evidence h4 { font-size: 14px; display: flex; justify-content: space-between; gap: 5px; }
+.trail-meta { margin: 6px 0; line-height: 1.5; }
+#trail-evidence pre {
+  max-height: 24dvh;
+  overflow: auto;
+  background: var(--wash);
+  font: 12px/1.55 var(--mono);
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 5px;
+  margin: 8px 0 0;
+}
+#trail-evidence .provenance { margin: 7px 0 0; font: 12px/1.5 system-ui, sans-serif; }
+@media (max-width: 680px) {
+  .trail-head { padding: 15px; flex-wrap: wrap; }
+  .trail-head > div { flex-basis: calc(100% - 60px); }
+  #failure-trail h2 { font-size: 20px; }
+  #trail-reload { order: 1; }
+  .trail-recap { margin: 0 14px 14px; }
+  #trail-status, #trail-update { padding: 10px 15px; }
+  .trail-layout { display: block; }
+  .trail-rail { max-height: 32dvh; border-right: none; border-bottom: 1px solid var(--line); padding: 14px; }
+  #trail-evidence { max-height: none; padding: 14px; }
+}

@@ -27,6 +27,29 @@ Open the complete URL printed in the terminal. This serves only the bundled synt
 
 The demo is historical. To try live observation, start AgentView against your normal agent directories and continue a session in the agent's own application. Stop the demo with Ctrl-C when finished.
 
+## Follow a failure
+
+![A failed command, delegation, launch receipt, matching success and possible completion claim in a synthetic Codex session](images/failure-trail.png)
+
+1. From **Needs attention**, choose **View failures** beside the Claude Code or Codex agent you’re investigating. You can also start in **History**, including the discount-test demo above.
+2. Choose **What happened next** on the failed result. This reads the selected source again and checks that the same failure is still there. If it changed, refresh history and select a current finding.
+3. Select a step to compare the request, result, time and available provenance. **Reload evidence** starts a fresh read after new activity. Press Escape to return to the same failure.
+
+| Question | Evidence to look for |
+| --- | --- |
+| Did the same action succeed later? | Compare attempts with the same tool and exact recorded input in the same task. Look at the last paired result. A narrower test run and a different command are separate actions. Even an identical call can run against a changed workspace. |
+| Did another agent take over? | A later delegation shows a request. A launch receipt can identify a child. **Open child history** follows a validated link. A completed Claude return shows an answer was recorded. Review the parent’s next actions to see what it used. |
+| Did the agent claim it was done? | With content enabled, AgentView checks explicit standalone replies such as “Done.” against supported test evidence in that task. A separate passing check can leave the original failure unexplained. |
+| What if the failure came from a hook or API? | Inspect later replies or delegation records. These failures lack an exact tool request for retry matching. |
+
+The trail shows source order. It cannot tell whether a later action was caused by the failure. A new user message, turn boundary, agent communication or compaction can end the comparison. A retry label describes a recorded tool outcome. Use **Verification** to check test coverage and workspace revisions.
+
+### Privacy and limits
+
+On demand, the local observer compares complete recorded inputs up to 256 KiB. The browser receives opaque comparison tags unique to that read. These reveal which requests match, even when their contents are hidden. The same request gets a different tag on the next read. Only content-enabled sessions show captured text, check completion statements or link to a confirmed child.
+
+The read stops after 25 history pages or a 16 MiB serialized-event budget. Missing evidence, ambiguous pairings, partial reads and replayed context can make the result inconclusive. If the selected failure is beyond the read limit, inspect the paged history directly. The trail never runs commands, changes review state or controls an agent.
+
 ## Find why a tool or test failed
 
 **Question:** “The agent said it finished, but a test or command may have failed.”

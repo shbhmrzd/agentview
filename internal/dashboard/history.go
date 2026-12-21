@@ -378,7 +378,9 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 		}
 		key = rand.Text()
 		h = &historyRead{id: session.ID, pager: pager, query: query, followup: followup, owner: expectedOwner(session, query)}
-		if supported && (trace || query.Kind == "recorded-failures") {
+		// Give ordinary history and both failure searches a direct link to
+		// the same investigation. Only the explicit trace groups tool inputs.
+		if supported && ((!query.active() && query.Anchor == "") || query.Kind == "recorded-failures" || query.Kind == "failures") {
 			h.failures = &failureRead{key: s.failureKey, source: session.ID, reader: session.ReaderID, generation: session.Generation}
 		}
 		s.histories[key] = h
