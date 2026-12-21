@@ -26,6 +26,8 @@ func runCompanionTests() {
     precondition(snapshot.destination(for: target + "&next=invalid") == nil)
     let frozen = snapshot.destination(for: target)!
     precondition(snapshot.permits(frozen) && !snapshot.permits(URL(string: frozen.absoluteString + "&more")!))
+    checkDashboardRoutes(snapshot, failure: frozen,
+        replacement: tryParse(valid.replacingOccurrences(of: "51483", with: "51484")))
     let different = valid.replacingOccurrences(of: target, with: String(repeating: "c", count: 32))
     precondition(tryParse(different).permits(frozen))
     precondition(!tryParse(different.replacingOccurrences(of: "51483", with: "51484")).permits(frozen))
@@ -97,6 +99,7 @@ private func checkLiveObserver(_ helper: URL, profile: String) throws {
     var received = false
     var closed = false
     var samples = 0
+    var ready: Snapshot?
     try observer.start { frame in
         guard let frame else { closed = true; return }
         samples += 1
@@ -105,14 +108,21 @@ private func checkLiveObserver(_ helper: URL, profile: String) throws {
            frame.inbox.count == 1, !frame.inbox[0].live, !frame.inbox[0].worker,
            frame.inbox[0].target == frame.items[0].target, frame.omitted == 0 {
             received = true
-            observer.stop()
+            ready = frame
         }
     }
     let deadline = Date().addingTimeInterval(20)
-    while !closed && Date() < deadline {
+    while !received && !closed && Date() < deadline {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
-    if !closed { observer.stop() }
+    if let ready, environment["AGENTVIEW_WEBKIT_TESTS"] == "1" {
+        MainActor.assumeIsolated { checkWebKit(ready) }
+    }
+    observer.stop()
+    let stopDeadline = Date().addingTimeInterval(10)
+    while !closed && Date() < stopDeadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
     precondition(received && closed, "Expected a synthetic failure and observer shutdown on EOF (samples=\(samples),received=\(received),closed=\(closed))")
     print("Swift observer received the synthetic failure and disconnected on EOF")
 }
