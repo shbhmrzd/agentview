@@ -71,6 +71,17 @@ agentview verify --agent codex --session SESSION_ID --include-content --json
 
 Look for an earlier pass followed by an edit, a child with a launch receipt but no recorded answer, or tests run against a different commit. The summary omits prompts, paths and command arguments. The command reads local records and never launches agents or runs tests. Check recognition in this CLI starts with Go test, build and vet. [See examples, evidence requirements and limits](docs/verification.md).
 
+### Ask your coding agent before a PR
+
+With a recent AgentView on your agent's PATH, install just the skill you want.
+
+```sh
+agentview skills install --agent codex
+agentview skills install --agent claude
+```
+
+In the main conversation, use `$agentview-verify` in Codex or `/agentview-verify` in Claude Code. Try asking “Which tests ran after the last edit, and did every worker report back?” The agent receives a redacted summary of local transcript evidence. You decide which checks to run. [Setup, examples, privacy and removal](docs/verification-skill.md).
+
 ### Try the command without a provider account
 
 Did a successful test predate the final edit? Try the [verification command](docs/verification.md) on two synthetic Codex sessions from the repository root.

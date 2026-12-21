@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 mkdir -p test-results bin
 
 printf '%s\n' 'Checking Go formatting'
-unformatted=$(find cmd internal tools tests -name '*.go' -type f -exec gofmt -l {} +)
+unformatted=$(find cmd internal skills tools tests -name '*.go' -type f -exec gofmt -l {} +)
 if [ -n "$unformatted" ]; then
   printf 'Unformatted Go files:\n%s\n' "$unformatted" >&2
   exit 1

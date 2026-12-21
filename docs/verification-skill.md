@@ -11,6 +11,22 @@ Use an AgentView build with `verify --current` on the agent's PATH. Work in the 
 | [Codex](https://developers.openai.com/codex/skills/) | `$agentview-verify What still needs checking before this PR?` | `~/.agents/skills/agentview-verify` |
 | [Claude Code](https://code.claude.com/docs/en/skills) | `/agentview-verify` | `~/.claude/skills/agentview-verify` |
 
+Run the install command for your host in a terminal. You can install both independently. If your version lacks `skills`, build from the repository with `make build` and put the resulting `bin/agentview` on your agent's PATH.
+
+```sh
+agentview skills install --agent codex
+agentview skills install --agent claude
+```
+
+Installation uses files bundled with the binary. There is no download. Running the same command again leaves an identical copy alone. To remove one, use the matching command.
+
+```sh
+agentview skills uninstall --agent codex
+agentview skills uninstall --agent claude
+```
+
+Only an exact match to the bundled version can be removed. To replace a skill, uninstall it with the old binary before updating. If you have local changes or a different version, inspect the existing folder and move it aside first. Use a real directory for the configuration, skills folder and skill. If a file operation fails, inspect the path in the diagnostic before retrying.
+
 For a manual install from this source checkout, copy [the skill folder](../skills/agentview-verify) to the Codex location above. For Claude Code, copy only its `SKILL.md` into the Claude location. Use your configured Claude directory when `CLAUDE_CONFIG_DIR` is set. Preserve any existing custom skill. Start a new session if the command does not appear.
 
 ## Read the result
