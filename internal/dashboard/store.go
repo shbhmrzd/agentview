@@ -73,6 +73,8 @@ type Session struct {
 	ParticipantsLimited bool          `json:"participants_limited,omitempty"`
 
 	records            recordFingerprint
+	inboxID            string
+	inboxUpdate        bool
 	CaptureMode        string                    `json:"capture_mode,omitempty"`
 	SnapshotRevision   string                    `json:"snapshot_revision,omitempty"`
 	SnapshotUpdatedAt  string                    `json:"snapshot_updated_at,omitempty"`
@@ -246,6 +248,7 @@ func (s *Store) apply(e observe.Event) {
 	}
 	if e.Source.ReaderID != item.ReaderID || e.Source.Generation != item.Generation {
 		item.records = recordFingerprint{}
+		item.inboxID, item.inboxUpdate = "", false
 	}
 	item.records.add(&e)
 	item.CaptureMode = e.CaptureMode
@@ -318,7 +321,11 @@ func (s *Store) apply(e observe.Event) {
 	}
 	var duration *int64
 	if !replay {
+		previousFailures := item.Metrics.FailureEvidence
 		duration = item.Metrics.apply(e)
+		if item.Metrics.FailureEvidence != previousFailures {
+			item.rememberFailure(e)
+		}
 	}
 	if item.SnapshotCoverage != nil && (item.SnapshotCoverage.OmittedBefore > 0 || item.SnapshotCoverage.OmittedAfter > 0) {
 		item.Metrics.Partial = true

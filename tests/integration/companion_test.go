@@ -23,10 +23,15 @@ import (
 // Decode the private wire format independently of the server. No transcript
 // fields belong here, even if an agent supplies them as metadata.
 type companionSample struct {
-	Version                 int
-	URL, Status             string
-	Sources, Count, Undated int
-	Items                   []struct {
+	Version                          int
+	URL, Status                      string
+	Sources, Count, Undated, Omitted int
+	Inbox                            []struct {
+		ID, Source, Agent, Target, Kind string
+		At                              int64
+		Live, Worker                    bool
+	}
+	Items []struct {
 		Agent, Target, Kind string
 		At                  int64
 	}
@@ -100,7 +105,7 @@ func TestCompanionProcess(t *testing.T) {
 	urlPattern := regexp.MustCompile(`^(http://127\.0\.0\.1:[1-9][0-9]{0,4})/#token=([0-9a-f]{64})$`)
 	targetPattern := regexp.MustCompile(`^[0-9a-f]{32}$`)
 	scanner := bufio.NewScanner(out)
-	scanner.Buffer(make([]byte, 4096), 4096)
+	scanner.Buffer(make([]byte, 4096), 64<<10)
 	var endpoint, token string
 	wait := func(count int) companionSample {
 		t.Helper()
@@ -126,6 +131,22 @@ func TestCompanionProcess(t *testing.T) {
 			if frame.Status == "ready" && frame.Sources == 9 && frame.Count == count {
 				if frame.Undated != 1 || len(frame.Items) != 5 {
 					t.Fatal("incorrect failure window")
+				}
+				if frame.Omitted != 0 || len(frame.Inbox) != count+1 {
+					t.Fatal("expected recent sources and the 25-hour-old failure")
+				}
+				sources := map[string]bool{}
+				for i, row := range frame.Inbox {
+					if !targetPattern.MatchString(row.ID) || !targetPattern.MatchString(row.Source) || !targetPattern.MatchString(row.Target) || row.Worker || row.Kind != "tool" || sources[row.Source] {
+						t.Fatal("invalid inbox entry")
+					}
+					sources[row.Source] = true
+					if row.Live != (row.Agent == "codex") {
+						t.Fatal("only appended evidence may alert")
+					}
+					if i < len(frame.Items) && row.Target != frame.Items[i].Target {
+						t.Fatal("inbox/menu target mismatch")
+					}
 				}
 				seen := map[string]bool{}
 				for i, item := range frame.Items {
@@ -159,6 +180,9 @@ func TestCompanionProcess(t *testing.T) {
 	}
 	before[file] += string(result)
 	next := wait(7)
+	if !next.Inbox[0].Live || next.Inbox[1].ID != first.Inbox[0].ID {
+		t.Fatal("live update displaced an unrelated review identity")
+	}
 	if next.Items[0].Agent != "codex" || next.Items[0].At != now.Add(-time.Minute).Unix() || next.Items[1].Target != first.Items[0].Target {
 		t.Fatal("appended failure did not lead the menu or stable target changed")
 	}
