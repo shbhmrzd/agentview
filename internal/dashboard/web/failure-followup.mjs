@@ -1,6 +1,6 @@
 import {recordedChecks} from './check-evidence.mjs';
 import {delegationLinks} from './delegated-verification.mjs';
-import {failureWindow} from './failure-recovery.mjs';
+import {failureRecovery, failureWindow} from './failure-recovery.mjs';
 import {requestEvidence} from './repeated-work.mjs';
 import {completionFinding} from './verification-claims.mjs';
 
@@ -32,6 +32,16 @@ function response(index, event, link) {
     detail:'The response identifies a child. Inspect its history for the actual work and outcome.'};
 }
 
+// A passing check can have the same command but different working directory,
+// input group or intervening ambiguous attempts. Use the same evidence as the
+// retry summary and require its final attempt to be this particular check.
+function matchesRecovery(history, index, last) {
+  const recovery = failureRecovery(history, history.events[index].failure_ref, {includeContent:true});
+  const attempt = recovery.attempts.at(-1);
+  return recovery.index === index && recovery.status === 'succeeded' &&
+    attempt.request === last.request && attempt.result === last.result;
+}
+
 // Reuse the existing standalone-claim policy. Pair calls over the full read
 // so late duplicates still invalidate earlier links. End at a clear task
 // boundary so newer tasks neither hide a prior claim nor supply its evidence.
@@ -49,8 +59,7 @@ function claimAfter(history, index, end, evidence) {
   if (finding.status === 'passed' && last.start <= at) {
     title = 'Claim without a subsequent check';
     detail = 'The passing check started before this failure. No later supported test request was identified.';
-  } else if (finding.status === 'passed' && !report.checks.some(c => c.result === index &&
-      c.command === last.command && c.directory === last.directory)) {
+  } else if (finding.status === 'passed' && !matchesRecovery(history, index, last)) {
     title = 'Claim with separate check evidence';
     detail = 'A check passed, but it cannot establish recovery from the selected failure.';
   } else if (finding.status === 'uncertain' && !last) {

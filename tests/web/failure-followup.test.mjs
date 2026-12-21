@@ -28,7 +28,7 @@ const launch = {...request('launch','collaboration.spawn_agent','{"message":"PRI
 const receipt = result(launch,{related_agent_ids:[child.session_id], content:'{"agent_id":"PRIVATE_CHILD"}'});
 function check(id, code) {
   const req = request(id,'exec_command','{"cmd":"go test ./..."}');
-  return [req, result(req, {content:JSON.stringify({exit_code:code,output:(code ? 'FAIL' : 'ok') + '  PRIVATE  0.01s'}),
+  return [req, result(req, {failure_ref:code ? 'f'.repeat(32) : undefined, content:JSON.stringify({exit_code:code,output:(code ? 'FAIL' : 'ok') + '  PRIVATE  0.01s'}),
     error:code !== 0, outcome:{status:code ? 'failure' : 'success',
       basis:'recorded_process_exit; not overall task outcome', exit_code:code}})];
 }
@@ -107,6 +107,21 @@ test('an unrelated test success cannot support recovery from the selected failur
   const other = run([prompt,hook,...narrow,answer])[0];
   assert.equal(other.title,'Claim with separate check evidence');
   assert.match(other.detail,/cannot establish recovery/);
+});
+
+test('a claim cannot promote a passing check when retry evidence has a directory or input gap', () => {
+  const first = check('first',1);
+  first[0].context_cwd = '/one';
+  for (const cwd of ['/two', undefined, '/one']) {
+    const later = check('later',0);
+    later[0].context_cwd = cwd;
+    const claim = run([prompt,...first,...later,{...answer,content:'Done. Tests passed.'}],2)[0];
+    assert.equal(claim.title, cwd === '/one' ? 'Claim follows a passing Go check' : 'Claim with separate check evidence');
+  }
+  const later = check('later',0);
+  later[0].context_cwd = '/one';
+  later[0].input_group = 'a'.repeat(32);
+  assert.equal(run([prompt,...first,...later,answer],2)[0].title,'Claim with separate check evidence');
 });
 
 test('turn changes, gaps, shared records and unavailable evidence do not bridge tasks', () => {
