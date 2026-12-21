@@ -171,3 +171,70 @@ test('failure evidence fits a narrow dark view and keeps hook and API errors sep
   await expect(timeline).not.toContainText(/HIDDEN_|Retry unknown|Request matched/);
   expect(await timeline.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 });
+
+test('the Mac inbox, targeted failure history and Needs attention share only the latest eligible finding', async ({page, dashboard}) => {
+  const {link, target, dir} = await fixture(page, dashboard);
+  const token = new URLSearchParams(link.split('#')[1]).get('token');
+  const desktop = {[target]:false};
+  const writes = [];
+  let status = 200;
+  // Keep real session reads and history. Simulate only the native decision
+  // projection and write acknowledgement on platforms without the Mac app.
+  await page.route('**/api/sessions', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.desktop_reviews = desktop;
+    await route.fulfill({response, json});
+  });
+  await page.route('**/api/desktop-review', async route => {
+    const request = route.request();
+    expect(request.method()).toBe('POST');
+    expect(request.headers().authorization).toBe('Bearer ' + token);
+    expect(request.headers()['content-type']).toBe('application/json');
+    const body = request.postDataJSON();
+    writes.push(body);
+    if (status === 200) desktop[body.target] = body.reviewed;
+    await route.fulfill({status, json:{}});
+  });
+  await page.goto(link + target);
+  const control = page.locator('#failure-review');
+  const toggle = control.getByRole('button');
+  const count = page.locator('#attention-count');
+  await expect(toggle).toHaveText('Mark reviewed');
+  await toggle.click();
+  await expect(toggle).toHaveText('Reopen');
+  await expect(count).toHaveText('1');
+  expect(writes).toEqual([{target, reviewed:true}]);
+
+  await page.locator('#attention-open').click();
+  await expect(page.locator('.attention-source')).toContainText('This tab only');
+  await page.locator('.attention-mark').click();
+  await expect(count).toHaveText('0');
+  expect(writes).toHaveLength(1);
+  await page.locator('#attention-reviewed').click();
+  const row = page.locator('.attention-source').filter({hasText:'Mac inbox'});
+  await row.getByRole('button', {name:'Reopen'}).click();
+  await expect(count).toHaveText('1');
+  expect(writes[1]).toEqual({target, reviewed:false});
+  await page.locator('#attention-close').click();
+  await expect(toggle).toHaveText('Mark reviewed');
+
+  desktop[target] = true; // A decision made in the native inbox.
+  await expect(toggle).toHaveText('Reopen');
+  await expect(count).toHaveText('0');
+  status = 503;
+  await toggle.click();
+  await expect(control).toContainText('Could not confirm');
+  await expect(toggle).toHaveText('Reopen');
+  await expect(count).toHaveText('0');
+  status = 409;
+  await toggle.click();
+  await expect(control).toContainText('finding changed');
+  await expect(toggle).toHaveText('Reopen');
+
+  await appendFile(join(dir,'rollout-child.jsonl'), lines(failed('new-failure')));
+  await expect(page.locator('#failure-changed')).toBeVisible();
+  await expect(toggle).toBeHidden();
+  await expect(count).toHaveText('1');
+  expect(writes).toHaveLength(4);
+});

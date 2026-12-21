@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 // Only the write end of the private lifecycle pipe is kept by the shell.
@@ -5,6 +6,7 @@ import Foundation
 final class Observer {
     private let child = Process()
     private let input = Pipe()
+    private var sent: [String: Bool]?
 
     init(helper: URL) {
         // Leave environment unset. Assigning nil can clear HOME and the
@@ -16,6 +18,12 @@ final class Observer {
     }
 
     func start(receive: @escaping (Snapshot?) -> Void) throws {
+        // Reviews travel back on the same lifecycle pipe. Never block the
+        // main thread or deliver SIGPIPE when the helper exits unexpectedly.
+        let fd = input.fileHandleForWriting.fileDescriptor
+        guard fcntl(fd, F_SETNOSIGPIPE, 1) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else {
+            throw StreamError.invalid
+        }
         let output = Pipe()
         child.standardOutput = output
         try child.run()
@@ -37,6 +45,19 @@ final class Observer {
             }
             DispatchQueue.main.sync { receive(nil) }
         }
+    }
+
+    // Called only on the main thread. A short write leaves an incomplete
+    // frame, so the caller disconnects rather than appending another line.
+    func publish(_ state: ReviewState) -> Bool {
+        if state.ack == nil && state.states == sent { return true }
+        guard var bytes = try? JSONEncoder().encode(state) else { return false }
+        bytes.append(10)
+        let fd = input.fileHandleForWriting.fileDescriptor
+        let count = bytes.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+        guard count == bytes.count else { return false }
+        sent = state.states
+        return true
     }
 
     func stop() {

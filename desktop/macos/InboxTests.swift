@@ -30,6 +30,31 @@ func runInboxTests() throws {
         return try Snapshot.parse(JSONSerialization.data(withJSONObject: payload))
     }
 
+    // Native and dashboard edits share a single durable decision per finding.
+    let bridgeFile = root.appendingPathComponent("bridge.json")
+    let bridge = InvestigationInbox(file: bridgeFile, now: now)
+    let mark = Snapshot.Review(id: key(1), reviewed: true, nonce: key(500))
+    let reopen = Snapshot.Review(id: key(1), reviewed: false, nonce: key(501))
+    _ = bridge.accept(try frame([row(1)]), now: now)
+    let bootstrap = bridge.reviewState()
+    let wire = try JSONSerialization.jsonObject(with: JSONEncoder().encode(bootstrap)) as! Row
+    precondition(Set(wire.keys) == ["states"] && bootstrap.states == [key(1): false])
+    let acknowledged = bridge.reviewState(mark)
+    let reply = try JSONSerialization.jsonObject(with: JSONEncoder().encode(acknowledged)) as! Row
+    precondition(Set(reply.keys) == ["states", "ack", "ok"] && acknowledged.ack == key(500))
+    precondition(acknowledged.ok == true && acknowledged.states == [key(1): true])
+    precondition(InvestigationInbox(file: bridgeFile, now: now).entries.first?.reviewed == true)
+    precondition(bridge.reviewState(reopen).ok == true && bridge.pending == [key(1)])
+    precondition(InvestigationInbox(file: bridgeFile, now: now).entries.first?.reviewed == false)
+    bridge.review(key(1), reviewed: true)
+    precondition(bridge.reviewState().states == [key(1): true])
+    bridge.disconnect("Offline")
+    precondition(bridge.reviewState(reopen).ok == false && bridge.reviewState().states.isEmpty)
+    _ = bridge.accept(try frame([row(2)]), now: now)
+    let stale = bridge.reviewState(mark)
+    precondition(stale.ack == mark.nonce && stale.ok == false && stale.states == [key(2): false])
+    precondition(bridge.pending == [key(2)], "Never transfer a review to a replacement")
+
     let inbox = InvestigationInbox(file: file, now: now)
     let initial = try frame([row(1)])
     precondition(inbox.accept(initial, now: now).isEmpty, "Historical failures must not alert")
@@ -122,6 +147,19 @@ func runInboxTests() throws {
     precondition(recovering.warning == nil && recovering.accept(retry, now: now).isEmpty)
     let restored = InvestigationInbox(file: recoveringFile, now: now)
     precondition(restored.entries.first?.reviewed == true)
+    // Blocking writes during a dashboard edit must not change the live
+    // decision, acknowledge it, or replay it later from a retry.
+    let old = root.appendingPathComponent("old-directory")
+    try files.moveItem(at: directory, to: old)
+    try bad.write(to: directory)
+    let reject = recovering.reviewState(Snapshot.Review(id: key(2), reviewed: false, nonce: key(502)))
+    precondition(reject.ok == false && reject.states.isEmpty && recovering.warning != nil)
+    precondition(recovering.entries.first?.reviewed == true)
+    try files.removeItem(at: directory)
+    try files.moveItem(at: old, to: directory)
+    recovering.retrySave()
+    precondition(recovering.reviewState().states == [key(2): true])
+    precondition(InvestigationInbox(file: recoveringFile, now: now).entries.first?.reviewed == true)
     print("Inbox persistence, review, deduplication, retention and failure tests passed")
 }
 #endif

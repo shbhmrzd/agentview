@@ -44,8 +44,14 @@ function sortGroups(rows) {
     a.conversation.id.localeCompare(b.conversation.id) || a.sources[0].id.localeCompare(b.sources[0].id));
 }
 
-// Review is local to this open page. Match the source version as well as
-// the count so a replacement with the same number of failures reopens it.
+// False means the Mac inbox has a pending finding. A missing target has
+// no shared finding and keeps the dashboard's page-local review semantics.
+export function inboxReview(desktop, target) {
+  if (target && typeof desktop?.[target] === 'boolean') return desktop[target];
+}
+
+// Match local marks to the source version as well as the count so a
+// replacement with the same number of failures reopens it.
 export function createReviews() {
   const seen = new Map();
   function version(source) {
@@ -56,21 +62,24 @@ export function createReviews() {
   return {
     mark(source) { seen.set(source.id, version(source)); },
     undo(source) { seen.delete(source.id); },
-    refresh(sessions) {
+    refresh(sessions, desktop) {
       if (!seen.size) return;
       const stale = new Set(seen.keys());
       for (const s of sessions) {
-        if (seen.has(s.id) && s.metrics?.failure_evidence > 0 && seen.get(s.id) === version(s)) stale.delete(s.id);
+        if (seen.has(s.id) && inboxReview(desktop, s.menu_target) === undefined &&
+            s.metrics?.failure_evidence > 0 && seen.get(s.id) === version(s)) stale.delete(s.id);
       }
       for (const id of stale) seen.delete(id);
     },
-    split(rows) {
-      if (!seen.size) return {pending:rows, reviewed:[]};
+    split(rows, desktop) {
+      if (!seen.size && !desktop) return {pending:rows, reviewed:[]};
       const pending = [], reviewed = [];
       for (const {conversation, sources} of rows) {
         const todo = [], done = [];
         for (const source of sources) {
-          (seen.has(source.id) && seen.get(source.id) === version(source) ? done : todo).push(source);
+          const reviewed = inboxReview(desktop, source.menu_target) ??
+            (seen.has(source.id) && seen.get(source.id) === version(source));
+          (reviewed ? done : todo).push(source);
         }
         if (todo.length) pending.push({conversation, sources:todo});
         if (done.length) reviewed.push({conversation, sources:done});

@@ -38,7 +38,7 @@ const failureTree = createFailureTree(failureView);
 $('failure-tree-open').onclick = () => failureTree.open();
 const trail = createFailureTrail({...failureView, openTree:failureTree.open});
 const attention = createAttention({
-  element, agentName, supportsVerification, onVerify: verification.open,
+  element, agentName, supportsVerification, onVerify: verification.open, saveReview,
   onView(source) {
     selectSession(source.id, 'history', true);
     $('event-type').focus();
@@ -308,7 +308,7 @@ function renderList() {
   const rows = grouped ? visibleConversations(inventory.conversations, provider, $('search').value, $('window').value) : visibleSessions(snapshot.sessions, provider, $('search').value, $('window').value);
   const scope = [provider === 'all' ? 'All providers' : providerName(provider), $('window').selectedOptions[0].textContent];
   if ($('search').value.trim()) scope.push('Search applied');
-  attention.update(inventory, rows, grouped, connected, scope.join(' · '), snapshot.sessions);
+  attention.update(inventory, rows, grouped, connected, scope.join(' · '), snapshot.sessions, snapshot.desktop_reviews);
   const ownsSelection = row => grouped ? row.members.some(s => s.id === selected) : row.id === selected;
   const activityFor = row => grouped ? conversationActivity(row,connected) : sessionActivity(row,connected);
   $('total-count').textContent = grouped ? inventory.conversations.length : snapshot.sessions.length;
@@ -388,7 +388,10 @@ function renderHeading() {
   $('detail-project').textContent = s.project;
   $('detail-id').textContent = s.session_id || 'Session identity pending';
   const changed = $('failure-changed');
-  if (changed && currentHistory?.failureIndex?.target !== snapshot.sessions.find(row => row.id === selected)?.menu_target) changed.hidden = false;
+  if (changed && currentHistory?.failureIndex?.target !== snapshot.sessions.find(row => row.id === selected)?.menu_target) {
+    changed.hidden = false;
+    $('failure-review')?.remove();
+  }
   const activity = sessionActivity(s, connected);
   $('detail-status').textContent = activity.label;
   $('detail-status').className = `badge activity-${activity.kind}`;
@@ -440,6 +443,7 @@ function failureOverview(page, entries) {
   changed.id = 'failure-changed';
   changed.setAttribute('role', 'status');
   changed.hidden = !page.owner_conflict && index.target === snapshot.sessions.find(s => s.id === selected)?.menu_target;
+  if (changed.hidden) attention.addControl(title, index.target);
   header.append(title, changed);
   const more = page.next_cursor ? 'More pages available' : 'End of read';
   header.append(element('div', 'failure-page', 'Page ' + page.page + ' · ' + entries.length + ' shown in source order · ' + more));
@@ -933,10 +937,29 @@ $('refresh-history').addEventListener('click', () => {
 $('diagnostics-button').addEventListener('click', () => { $('diagnostics').showModal(); renderDiagnostics(); });
 $('close-diagnostics').addEventListener('click', () => $('diagnostics').close());
 
-async function poll() {
+async function saveReview(target, reviewed) {
+  const response = await fetch('/api/desktop-review', {
+    method: 'POST', headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+    body: JSON.stringify({target, reviewed}), cache: 'no-store'
+  });
+  if (response.status === 409) {
+    await refreshInventory();
+    throw Object.assign(new Error(), {status:409});
+  }
+  if (!response.ok) throw new Error();
+  await refreshInventory();
+}
+
+// An inventory read already in flight before a review must not restore
+// the old decision when it finishes after the post-write refresh.
+let inventoryVersion = 0;
+async function refreshInventory() {
+  const version = ++inventoryVersion;
   try {
+    const next = await api('/api/sessions');
+    if (version !== inventoryVersion) return;
     const firstConnection = !everConnected;
-    snapshot = await api('/api/sessions'); inventory = groupConversations(snapshot.sessions); connected = true; everConnected = true;
+    snapshot = next; inventory = groupConversations(snapshot.sessions); connected = true; everConnected = true;
     verification.refresh();
     $('connection').textContent = 'Connected · local observer'; $('connection').className = 'connected';
     notice('', 'connection');
@@ -944,6 +967,14 @@ async function poll() {
     if (firstConnection && menuLink) openMenuFailure();
     renderList(); renderHeading(); renderDiagnostics();
     if (!menuLink) tour.maybeStart();
+  } catch (error) {
+    if (version === inventoryVersion) throw error;
+  }
+}
+
+async function poll() {
+  try {
+    await refreshInventory();
     await loadLive(); if (mode === 'metrics') renderTimeline(); if (mode === 'agents') await loadAgentTree();
   } catch (error) {
     connected = false;

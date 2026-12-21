@@ -145,3 +145,20 @@ test('each review queue sorts by its own most recent affected source', () => {
   reviews.mark(other);
   assert.deepEqual(ids(reviews.split(rows).reviewed), [['other'], ['sibling']]);
 });
+
+test('an inbox decision follows one exact target, never a sibling, replacement or old local mark', () => {
+  const child = source('child', early, {menu_target:'one', group_id:'family'});
+  const sibling = source('sibling', late, {menu_target:'two', group_id:'family'});
+  const inventory = groupConversations([child, sibling]);
+  const rows = attentionRows(inventory, inventory.conversations, true);
+  const reviews = createReviews();
+  reviews.mark(child);
+  assert.deepEqual(ids(reviews.split(rows, {}).reviewed), [['child']]);
+  const desktop = {one:false, two:true};
+  reviews.refresh([child,sibling], desktop);
+  assert.deepEqual(ids(reviews.split(rows, desktop).pending), [['child']]);
+  assert.deepEqual(ids(reviews.split(rows, desktop).reviewed), [['sibling']]);
+  assert.deepEqual(ids(reviews.split(rows, {}).reviewed), []);
+  sibling.menu_target = 'new';
+  assert.deepEqual(ids(reviews.split(rows, desktop).reviewed), []);
+});

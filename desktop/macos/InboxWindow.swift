@@ -201,7 +201,15 @@ private struct InboxView: View {
         return VStack(spacing: 12) {
             Image(systemName: "arrow.triangle.2.circlepath").font(.title).foregroundStyle(.secondary)
             Text("Finding changed").font(.title3.bold())
-            if let replacement {
+            if let current = inbox.entries.first(where: { $0.id == prior.id }),
+               current.reviewed != filter.reviewed {
+                Text(current.reviewed ? "This finding was marked reviewed." : "This finding was reopened.")
+                Button(current.reviewed ? "Show Reviewed" : "Show To Review") {
+                    filter = InboxFilter(reviewed: current.reviewed)
+                    selected = current
+                    listFocused = true
+                }
+            } else if let replacement {
                 Text("This source now has a different failure. Your previous selection is no longer active.")
                 Button("Show Latest Failure") {
                     filter = InboxFilter(reviewed: replacement.reviewed)
@@ -244,7 +252,7 @@ private struct InboxView: View {
                 }
                 .keyboardShortcut("o").buttonStyle(.borderedProminent)
                 .disabled(!available)
-                .help("Open recorded failures in your browser (⌘O)")
+                .help("Open recorded failures in the dashboard (⌘O)")
                 Button(entry.reviewed ? "Reopen" : "Mark Reviewed") { move(entry) }
                     .keyboardShortcut(.return, modifiers: .command)
                     .help(entry.reviewed ? "Return to the review queue (⌘Return)" : "Move to Reviewed (⌘Return)")

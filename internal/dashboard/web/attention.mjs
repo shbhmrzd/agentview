@@ -1,6 +1,6 @@
 import {providerIcon, providerName} from './helpers.mjs';
 import {shortID} from './conversations.mjs';
-import {attentionRows, createReviews} from './attention-model.mjs';
+import {attentionRows, createReviews, inboxReview} from './attention-model.mjs';
 
 const $ = id => document.getElementById(id);
 const pageSize = 30;
@@ -27,13 +27,51 @@ function sourceStatus(source) {
 
 // Keep the workspace selection intact until a reviewer explicitly opens a source.
 // The queue reads inventory summaries only, even in content mode.
-export function createAttention({element, agentName, onView, supportsVerification, onVerify}) {
+export function createAttention({element, agentName, onView, supportsVerification, onVerify, saveReview}) {
   const dialog = $('attention-dialog'), list = $('attention-list');
   const trigger = $('attention-open'), more = $('attention-more');
   const reviews = createReviews();
   const pending = $('attention-pending'), reviewed = $('attention-reviewed');
   let rows = [], showingReviewed = false, scope = '';
   let groups = [], connected = false, limit = pageSize, signature = '';
+
+  let desktop, saving = '', error = '', failedTarget = '';
+
+  // Never mark a shared finding locally. The inbox may reject a stale
+  // target, and an interrupted write must not look like a successful review.
+  async function changeReview(target, reviewed) {
+    if (!connected || saving || inboxReview(desktop, target) !== !reviewed) return;
+    saving = target;
+    error = failedTarget = '';
+    refresh();
+    try {
+      await saveReview(target, reviewed);
+    } catch (e) {
+      failedTarget = target;
+      error = e.status === 409 ? 'The finding changed. Check the latest failure.' :
+        'Could not confirm the review. Check the Mac inbox and try again.';
+    } finally {
+      saving = '';
+      refresh();
+    }
+  }
+
+  // Bind to the frozen search summary, never to the most recent poll's
+  // replacement failure or an arbitrary result on the current page.
+  function updateControl(control) {
+    if (!control) return;
+    const target = control.dataset.target;
+    const reviewed = inboxReview(desktop, target);
+    const message = failedTarget === target ? error : '';
+    control.hidden = reviewed === undefined && !message;
+    const [label, button, warning] = control.children;
+    label.textContent = 'Mac inbox · Latest failure' + (reviewed ? ' reviewed' : '');
+    button.textContent = saving === target ? 'Saving…' : reviewed ? 'Reopen' : 'Mark reviewed';
+    button.disabled = !connected || !!saving || reviewed === undefined;
+    button.onclick = () => changeReview(target, !reviewed);
+    warning.textContent = message;
+    warning.hidden = !message;
+  }
 
   function render() {
     if (!dialog.open) return;
@@ -49,9 +87,10 @@ export function createAttention({element, agentName, onView, supportsVerificatio
 
     // Update only when displayed evidence changes. Keep keyboard focus and
     // scroll position as the observer refreshes the inventory every second.
-    const key = JSON.stringify([connected, showingReviewed, total, visible.map(({conversation:c, sources}) =>
+    const key = JSON.stringify([connected, showingReviewed, total, saving, !!desktop, visible.map(({conversation:c, sources}) =>
       [c.id, c.title, c.project, sources.map(s => [s.id, s.session_id, s.reader_id, s.generation, s.snapshot_revision, agentName(s), s.status,
-        s.capture_mode, s.metrics.partial, s.metrics.failure_evidence, s.metrics.last_failure_kind, s.metrics.last_failure_at])])]);
+        s.capture_mode, s.metrics.partial, s.metrics.failure_evidence, s.metrics.last_failure_kind, s.metrics.last_failure_at,
+        s.menu_target, inboxReview(desktop, s.menu_target)])])]);
     if (key === signature) return;
     signature = key;
     const focused = document.activeElement.dataset.attentionId;
@@ -98,9 +137,17 @@ export function createAttention({element, agentName, onView, supportsVerificatio
           onView(source);
         };
         const actions = element('div', 'attention-actions');
-        const mark = element('button', 'attention-mark', showingReviewed ? 'Undo review' : 'Mark reviewed');
+        const shared = inboxReview(desktop, source.menu_target) !== undefined;
+        if (desktop) description.append(element('span', shared ? 'inbox-scope' : 'attention-coverage',
+          shared ? 'Mac inbox · Latest failure' : 'This tab only'));
+        const mark = element('button', 'attention-mark', showingReviewed ? (shared ? 'Reopen' : 'Undo review') : 'Mark reviewed');
+        if (shared && saving) {
+          mark.disabled = true;
+          if (source.menu_target === saving) mark.textContent = 'Saving…';
+        }
         mark.dataset.attentionId = source.id;
         mark.onclick = () => {
+          if (shared) return changeReview(source.menu_target, !showingReviewed);
           if (showingReviewed) reviews.undo(source);
           else reviews.mark(source);
           refresh();
@@ -134,7 +181,12 @@ export function createAttention({element, agentName, onView, supportsVerificatio
   }
 
   function refresh() {
-    const queues = reviews.split(rows);
+    updateControl($('failure-review'));
+    $('attention-policy').textContent = desktop ? 'Mac inbox reviews persist. Other reviews clear on reload.' :
+      'New failures reopen a review. Reloading clears reviews.';
+    $('attention-error').textContent = error;
+    $('attention-error').hidden = !error;
+    const queues = reviews.split(rows, desktop);
     groups = showingReviewed ? queues.reviewed : queues.pending;
     const count = queues.pending.length;
     $('attention-count').textContent = connected ? count : '—';
@@ -173,10 +225,22 @@ export function createAttention({element, agentName, onView, supportsVerificatio
   };
 
   return {
-    update(inventory, visible, grouped, online, filterScope, sessions) {
+    addControl(parent, target) {
+      if (!desktop || !target) return;
+      const control = element('div', 'inbox-review');
+      control.id = 'failure-review';
+      control.dataset.target = target;
+      const warning = element('span', 'failure-changed');
+      warning.setAttribute('role', 'alert');
+      control.append(element('span', 'inbox-scope'), element('button'), warning);
+      updateControl(control);
+      parent.append(control);
+    },
+    update(inventory, visible, grouped, online, filterScope, sessions, desktopReviews) {
       connected = online;
       scope = filterScope;
-      if (online) reviews.refresh(sessions);
+      desktop = desktopReviews;
+      if (online) reviews.refresh(sessions, desktop);
       rows = online ? attentionRows(inventory, visible, grouped) : [];
       refresh();
     }
