@@ -245,6 +245,10 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 
 // Serve binds only to an explicit loopback IP. Port zero is useful in tests.
 func Serve(ctx context.Context, address string, options Options, out io.Writer) error {
+	return serve(ctx, address, options, out, false)
+}
+
+func serve(ctx context.Context, address string, options Options, out io.Writer, companion bool) error {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return err
@@ -280,18 +284,36 @@ func Serve(ctx context.Context, address string, options Options, out io.Writer) 
 	if _, err := url.Parse(view.URL()); err != nil {
 		return err
 	}
-	notice := "Observing session files only."
-	if options.TracesOnly {
-		notice = "Trace files open in your browser. Session discovery is off."
+	var failed chan error
+	if companion {
+		// A stopped parent may no longer be consuming the pipe. Never hold the
+		// store lock while writing, or gate shutdown on a blocked stdout write.
+		failed = make(chan error, 1)
+		go func() {
+			if err := view.publishMenu(ctx, out); err != nil {
+				failed <- err
+				cancel()
+			}
+		}()
+	} else {
+		notice := "Observing session files only."
+		if options.TracesOnly {
+			notice = "Trace files open in your browser. Session discovery is off."
+		}
+		fmt.Fprintf(out, "AgentView dashboard: %s\n%s Ctrl-C stops AgentView.\n", view.URL(), notice)
 	}
-	fmt.Fprintf(out, "AgentView dashboard: %s\n%s Ctrl-C stops AgentView.\n", view.URL(), notice)
 	err = httpServer.Serve(listener)
 	cancel()
 	watchers.Wait()
 	<-shutdownDone
 	view.Close()
 	if err == http.ErrServerClosed {
-		return nil
+		select {
+		case writeErr := <-failed:
+			return writeErr
+		default:
+			return nil
+		}
 	}
 	return err
 }

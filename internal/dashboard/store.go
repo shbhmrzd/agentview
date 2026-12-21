@@ -68,6 +68,7 @@ type Entry struct {
 }
 
 type Session struct {
+	MenuTarget          string        `json:"menu_target,omitempty"`
 	Participants        []Participant `json:"participants,omitempty"`
 	ParticipantsLimited bool          `json:"participants_limited,omitempty"`
 
@@ -475,6 +476,7 @@ func (s *Store) Snapshot() Snapshot {
 	for _, item := range s.sessions {
 		copy := *item
 		copy.Metrics = item.Metrics.summary()
+		copy.MenuTarget = item.menuTarget()
 		copy.events = nil
 		copy.Participants = nil
 		copy.Delegations = nil
