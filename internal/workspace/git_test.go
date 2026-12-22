@@ -245,6 +245,11 @@ func TestFilterConfig(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Match fixture setup on runners whose system Git config includes LFS.
+			// Production must still honor every effective filter.
+			isolated := git.(gitProcess)
+			isolated.env = append(isolated.env, "GIT_CONFIG_NOSYSTEM=1")
+			git = isolated
 			dir := t.TempDir()
 			runFixture := func(args ...string) {
 				t.Helper()
