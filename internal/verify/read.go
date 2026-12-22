@@ -27,6 +27,12 @@ const (
 // reader. The caller must obtain content opt-in. Returned events contain private
 // messages and tool payloads needed to match handoffs. Only serialize reports.
 func ReadSource(ctx context.Context, agent, path string, maxRecord int, scope string) ([]observe.Event, error) {
+	return ReadSourceGuarded(ctx, agent, path, maxRecord, scope, nil)
+}
+
+// ReadSourceGuarded checks native record metadata before normalizing content.
+// As with ReadSource, the caller must obtain content opt-in.
+func ReadSourceGuarded(ctx context.Context, agent, path string, maxRecord int, scope string, guard func(observe.Record) error) ([]observe.Event, error) {
 	if agent != "claude" && agent != "codex" {
 		return nil, fmt.Errorf("verify supports --agent claude or codex")
 	}
@@ -41,14 +47,23 @@ func ReadSource(ctx context.Context, agent, path string, maxRecord int, scope st
 		return nil, err
 	}
 	reader.Freeze()
-	return readEvents(ctx, reader, norm, MaxSourceBytes, MaxSourceEvents)
+	return readEventsGuarded(ctx, reader, norm, MaxSourceBytes, MaxSourceEvents, guard)
 }
 
 func readEvents(ctx context.Context, reader observe.SourceReader, norm *observe.Normalizer, maxBytes int64, maxEvents int) ([]observe.Event, error) {
+	return readEventsGuarded(ctx, reader, norm, maxBytes, maxEvents, nil)
+}
+
+func readEventsGuarded(ctx context.Context, reader observe.SourceReader, norm *observe.Normalizer, maxBytes int64, maxEvents int, guard func(observe.Record) error) ([]observe.Event, error) {
 	var events []observe.Event
 	add := func(r observe.Record) error {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if guard != nil {
+			if err := guard(r); err != nil {
+				return err
+			}
 		}
 		normalized := norm.Normalize(r, time.Now())
 		if len(normalized) > maxEvents-len(events) {
