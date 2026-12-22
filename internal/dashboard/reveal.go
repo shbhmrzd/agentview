@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -130,21 +131,28 @@ func revealEntry(e observe.Event) (Entry, bool) {
 	default:
 		return Entry{}, false
 	}
-	if e.Inherited || e.PartialRecord || !e.ContentCaptured {
+	if e.Inherited || e.PartialRecord || !e.ContentCaptured || strings.TrimSpace(e.Content) == "" {
 		return Entry{}, false
 	}
-	row, ok := displayEvent(e)
+	// Use only the fields rendered in the temporary view, even if the main
+	// dashboard later adds further context to a display entry.
+	call := e.Call
+	e.Call = nil
+	item, ok := displayEvent(e)
 	if !ok {
 		return Entry{}, false
 	}
-	row.Source = observe.Source{}
-	row.RelatedAgentPaths = nil
-	row.Communication = nil
-	row.Coordination = nil
-	row.Request = nil
-	if e.Call != nil && e.Call.Status == "paired" && e.Call.Request != nil {
-		req := *e.Call.Request
-		if req.Kind == "tool.requested" && !req.Inherited && !req.PartialRecord && req.SessionID == e.SessionID && req.NativeAgentID == e.NativeAgentID {
+	row := Entry{ID: item.ID, Kind: item.Kind, Time: item.Time, TimeStatus: item.TimeStatus, Tool: item.Tool, CallID: item.CallID, Content: item.Content, Captured: item.Captured, Clipped: item.Clipped, Error: item.Error}
+	if call != nil {
+		row.CorrelationStatus = call.Status
+	}
+	if e.Kind == "tool.result" && call != nil && call.Status == "paired" && call.Request != nil {
+		// Correlation is scoped to the session in this decoder. Its compact
+		// request projection retains source identity, but drops session IDs.
+		req := *call.Request
+		a, b := req.Source, e.Source
+		if req.Kind == "tool.requested" && req.ToolCallID != "" && req.ToolCallID == e.ToolCallID &&
+			a.Path == b.Path && a.Generation == b.Generation && a.ReaderID == b.ReaderID && a.Revision == b.Revision {
 			req.Call = nil
 			if input, ok := revealEntry(req); ok {
 				row.Request = &input
@@ -166,7 +174,8 @@ func revealCursor(v Session, end int) string {
 func (s *Server) revealJSONL(ctx context.Context, v Session, previous string) (revealPage, error) {
 	var root string
 	for _, candidate := range s.options.Roots {
-		if candidate.Agent == v.Agent {
+		rel, err := filepath.Rel(candidate.Path, v.Path)
+		if candidate.Agent == v.Agent && err == nil && filepath.IsLocal(rel) {
 			root = candidate.Path
 			break
 		}
@@ -194,7 +203,7 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous string) (r
 	var ring [revealPageSize]Entry
 	var visible, scanned, skipped int
 	var conflict bool
-	options := observe.NormalizerOptions{IncludeContent: true, EvidenceBudget: observe.NewEvidenceBudget(8 << 20)}
+	options := observe.NormalizerOptions{IncludeContent: true, OutlineAnchorScope: "reveal", EvidenceBudget: observe.NewEvidenceBudget(8 << 20)}
 	limited, err := observe.ReadHistory(ctx, root, v.Path, v.Agent, options, s.options.MaxRecordBytes, maxBytes, func(e observe.Event) {
 		scanned++
 		if conflict || scanned > maxEvents {
@@ -206,14 +215,15 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous string) (r
 			return
 		}
 		row, show := revealEntry(e)
-		if owner.conflict(e, show) {
+		if owner.conflict(e, strings.HasPrefix(e.Kind, "message.") || strings.HasPrefix(e.Kind, "tool.")) {
 			conflict = true
 			return
 		}
 		if e.UninterpretedRecord() || e.PartialRecord {
 			skipped++
 		}
-		if !show {
+		// Exclude synthetic Claude prompts using the same policy as the outline.
+		if !show || (e.Agent == "claude" && e.Kind == "message.user" && e.OutlineAnchor == "") {
 			return
 		}
 		if visible < end {

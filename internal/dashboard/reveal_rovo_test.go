@@ -51,6 +51,9 @@ func TestRevealRovoBoundToSelection(t *testing.T) {
 	}
 	data := rovoHistory(maxSessionEvents + 1)
 	session, other := save(roots[1], data), save(roots[0], data)
+	if revealRef(&session) == "" || revealRef(&session) == revealRef(&other) {
+		t.Fatal("identical snapshots in distinct roots need distinct approvals")
+	}
 	page, err := s.revealRovo(t.Context(), session, "")
 	if err != nil || page.Previous == "" || len(page.Events) != maxSessionEvents || page.Events[0].Content != "PUBLIC_001" {
 		t.Fatalf("latest window unavailable: %v", err)
@@ -60,7 +63,7 @@ func TestRevealRovoBoundToSelection(t *testing.T) {
 		t.Fatalf("earlier window unavailable: %v", err)
 	}
 	raw, err := json.Marshal([]revealPage{page, older})
-	if err != nil || strings.Contains(string(raw), "EXCLUDED_PRIVATE") {
+	if err != nil || strings.Contains(string(raw), "EXCLUDED_PRIVATE") || strings.Contains(string(raw), home) {
 		t.Fatal("private part exposed")
 	}
 	_, entries, _ := s.Store.Session(session.ID)
@@ -103,5 +106,10 @@ func TestRevealRovoBoundToSelection(t *testing.T) {
 	if err != nil || len(tools.Events) != 3 || tools.Events[0].Content != "USER" ||
 		!strings.Contains(tools.Events[1].Content, "PAYLOAD") || tools.Events[2].Content != "RESULT" {
 		t.Fatalf("expected only the prompt, tool input and result: %v", err)
+	}
+	long := strings.ReplaceAll(rovoHistory(1), "PUBLIC_000", strings.Repeat("x", maxContentBytes+1))
+	clipped, err := s.revealRovo(t.Context(), save(roots[0], long), "")
+	if err != nil || len(clipped.Events) != 1 || !clipped.Events[0].Clipped || len(clipped.Events[0].Content) != maxContentBytes {
+		t.Fatalf("expected a bounded, marked excerpt: %v", err)
 	}
 }
