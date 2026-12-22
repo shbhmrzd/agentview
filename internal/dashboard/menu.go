@@ -15,16 +15,17 @@ import (
 // This is a private pipe between a bundled observer and its parent process.
 // Never serialize Session or Snapshot here: both contain private metadata.
 type menuFrame struct {
-	Review  *reviewCommand `json:"review,omitempty"`
-	Version int            `json:"version"`
-	URL     string         `json:"url"`
-	Status  string         `json:"status"`
-	Sources int            `json:"sources"`
-	Count   int            `json:"count"`
-	Undated int            `json:"undated"`
-	Items   []menuItem     `json:"items"`
-	Inbox   []inboxItem    `json:"inbox"`
-	Omitted int            `json:"omitted"`
+	RevealKey string         `json:"reveal_key,omitempty"`
+	Review    *reviewCommand `json:"review,omitempty"`
+	Version   int            `json:"version"`
+	URL       string         `json:"url"`
+	Status    string         `json:"status"`
+	Sources   int            `json:"sources"`
+	Count     int            `json:"count"`
+	Undated   int            `json:"undated"`
+	Items     []menuItem     `json:"items"`
+	Inbox     []inboxItem    `json:"inbox"`
+	Omitted   int            `json:"omitted"`
 }
 
 type menuItem struct {
@@ -201,6 +202,7 @@ func (s *Server) publishMenu(ctx context.Context, out io.Writer) error {
 	for {
 		f := s.Store.menu(time.Now(), len(s.options.Roots))
 		f.URL = s.URL()
+		f.RevealKey = s.revealKey
 		if request != nil {
 			f.Review = s.reviews.command(request, f.Inbox)
 			request = nil

@@ -39,7 +39,7 @@ func newReviewBridge() *reviewBridge {
 
 var reviewKey = regexp.MustCompile("^[0-9a-f]{32}$")
 
-func decodeReview(data []byte, dst any) bool {
+func decodeRequest(data []byte, dst any) bool {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	return dec.Decode(dst) == nil && dec.Decode(new(any)) == io.EOF
@@ -55,7 +55,7 @@ func (b *reviewBridge) read(in io.Reader) {
 			Ack    string
 			OK     *bool
 		}
-		if !decodeReview(scan.Bytes(), &frame) || frame.States == nil || len(frame.States) > maxInboxItems || (frame.Ack != "") != (frame.OK != nil) || frame.Ack != "" && !reviewKey.MatchString(frame.Ack) {
+		if !decodeRequest(scan.Bytes(), &frame) || frame.States == nil || len(frame.States) > maxInboxItems || (frame.Ack != "") != (frame.OK != nil) || frame.Ack != "" && !reviewKey.MatchString(frame.Ack) {
 			return
 		}
 		for id := range frame.States {
@@ -161,7 +161,7 @@ func (s *Server) reviewFailure(w http.ResponseWriter, r *http.Request) {
 		Reviewed *bool  `json:"reviewed"`
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 512))
-	if err != nil || !decodeReview(data, &change) || change.Reviewed == nil || !reviewKey.MatchString(change.Target) {
+	if err != nil || !decodeRequest(data, &change) || change.Reviewed == nil || !reviewKey.MatchString(change.Target) {
 		http.Error(w, "invalid review", http.StatusBadRequest)
 		return
 	}
