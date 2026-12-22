@@ -70,6 +70,7 @@ type Entry struct {
 }
 
 type Session struct {
+	RevealRef           string        `json:"reveal_ref,omitempty"`
 	WorkspaceKey        string        `json:"workspace_key,omitempty"`
 	MenuTarget          string        `json:"menu_target,omitempty"`
 	Participants        []Participant `json:"participants,omitempty"`

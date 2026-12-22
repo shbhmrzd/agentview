@@ -23,6 +23,7 @@ import (
 // Decode the private wire format independently of the server. No transcript
 // fields belong here, even if an agent supplies them as metadata.
 type companionSample struct {
+	RevealKey                        string `json:"reveal_key"`
 	Version                          int
 	URL, Status                      string
 	Sources, Count, Undated, Omitted int
@@ -128,6 +129,9 @@ func TestCompanionProcess(t *testing.T) {
 				t.Fatal("invalid or changing private dashboard URL")
 			}
 			endpoint, token = parts[1], parts[2]
+			if !regexp.MustCompile("^[0-9a-f]{64}$").MatchString(frame.RevealKey) || frame.RevealKey == token || strings.Contains(frame.URL, frame.RevealKey) {
+				t.Fatal("missing or exposed private credential")
+			}
 			if frame.Status == "ready" && frame.Sources == 9 && frame.Count == count {
 				if frame.Undated != 1 || len(frame.Items) != 5 {
 					t.Fatal("incorrect failure window")

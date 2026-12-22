@@ -33,6 +33,7 @@ type Options struct {
 }
 
 type Server struct {
+	revealKey      string
 	reviews        *reviewBridge
 	failureKey     string
 	evidenceBudget *observe.EvidenceBudget
@@ -181,7 +182,8 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		reviewWrite := s.reviews != nil && r.URL.Path == "/api/desktop-review" && r.Method == http.MethodPost
-		if r.Method != http.MethodGet && !reviewWrite {
+		revealRead := s.revealKey != "" && r.Method == http.MethodPost && r.URL.Path == "/api/reveal"
+		if r.Method != http.MethodGet && !reviewWrite && !revealRead {
 			w.Header().Set("Allow", "GET")
 			http.Error(w, "read-only API", http.StatusMethodNotAllowed)
 			return
@@ -203,6 +205,10 @@ func (s *Server) Handler() http.Handler {
 			provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if subtle.ConstantTimeCompare([]byte(provided), []byte(s.token)) != 1 {
 				http.Error(w, "Open the complete URL printed by AgentView to connect.", http.StatusUnauthorized)
+				return
+			}
+			if revealRead {
+				s.reveal(w, r)
 				return
 			}
 			if reviewWrite {
@@ -234,6 +240,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/api/sessions" {
 		snapshot := s.Store.Snapshot()
 		if s.reviews != nil {
+			if s.revealKey != "" {
+				for i := range snapshot.Sessions {
+					snapshot.Sessions[i].RevealRef = revealRef(&snapshot.Sessions[i])
+				}
+			}
 			writeJSON(w, struct {
 				Snapshot
 				DesktopReviews map[string]bool `json:"desktop_reviews"`
@@ -303,6 +314,9 @@ func serve(ctx context.Context, address string, options Options, out io.Writer, 
 	companion := parent != nil
 	if companion {
 		view.reviews = newReviewBridge()
+		var private [32]byte
+		rand.Read(private[:])
+		view.revealKey = hex.EncodeToString(private[:])
 		go func() {
 			view.reviews.read(parent)
 			cancel()
