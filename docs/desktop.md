@@ -35,6 +35,14 @@ The Mac app saves opaque source references, the active tab and each view (Histor
 
 Browser tabs keep separate workspace lists in session storage. Use **Commands** or Ctrl+K where the browser allows it. Numbered shortcuts are for the Mac window.
 
+### Inspect a tool alongside its trace
+
+Choose **Inspect** on a tool call or result. On a wide window, the inspector temporarily replaces the session list and highlights both sides of a confirmed pair. Smaller windows use a focused dialog. Use ← and → while focused inside the inspector to move between visible calls, and Escape to return to the trace.
+
+The inspector works within the current view. It uses the recorded request reference and call ID. It can also show a retained request excerpt from another page. **Single record** means the other side could not be confirmed here. Clear the filter or check other pages before concluding a result is missing. The recorded gap measures time between events and can include scheduling or other work.
+
+The Mac companion shows metadata and provenance. To see captured inputs and outputs, explicitly start `agentview serve --include-content` and use **Inspect** in that local browser dashboard.
+
 ### Read a failure in context
 
 **Counted failures** opens the source’s history in file order. The summary shows the number of failures indexed when you opened the search and the last one in source order. The first page may contain earlier failures. Use the page controls to continue. If the source changes, refresh history before drawing conclusions.

@@ -69,6 +69,10 @@ func checkWebKit(_ snapshot: Snapshot) {
     precondition(detail !== view && detail.window === window)
     verify(detail, "location.hash === '' && document.querySelector('#event-type')?.value === 'recorded-failures' && !!document.querySelector('#timeline details.tool-result')")
     verify(detail, "document.querySelectorAll('.kept-open').length === 1")
+    detail.evaluateJavaScript("document.querySelector('.inspect-action').click()")
+    verify(detail, "document.querySelector('#inspector').open && document.querySelector('#inspect-body').textContent.includes('Content not captured')")
+    detail.evaluateJavaScript("document.querySelector('#inspect-close').click()")
+    verify(detail, "!document.querySelector('#inspector').open")
     // The URLSession round trip already marked this finding reviewed.
     // Exercise a real WebKit write with its own Origin and wait for the refresh.
     verify(detail, "document.querySelector('#failure-review button')?.textContent === 'Reopen'")

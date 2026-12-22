@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><link rel="stylesheet" href="/comparison.css"><link rel="stylesheet" href="/replay.css"><link rel="stylesheet" href="/timeline.css"><link rel="stylesheet" href="/attention.css"><link rel="stylesheet" href="/verification.css"><link rel="stylesheet" href="/failure-tree.css"><link rel="stylesheet" href="/workspace.css"><script type="module" src="/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><link rel="stylesheet" href="/comparison.css"><link rel="stylesheet" href="/replay.css"><link rel="stylesheet" href="/timeline.css"><link rel="stylesheet" href="/attention.css"><link rel="stylesheet" href="/verification.css"><link rel="stylesheet" href="/failure-tree.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/inspector.css"><script type="module" src="/app.js"></script></head>
 <body>
 <aside class="sidebar">
   <a class="brand" href="/" aria-label="AgentView home"><span class="logo">a<span>v</span></span>AgentView<span class="preview">preview</span></a>
@@ -61,6 +61,14 @@
         <details class="source-info"><summary>Source details</summary><dl><dt>Working directory</dt><dd id="detail-directory"></dd><dt>Transcript</dt><dd id="detail-path"></dd><dt>Process state</dt><dd>Unknown — file activity does not establish whether an agent is running.</dd></dl></details>
       </div>
     </section>
+    <dialog id="inspector" aria-label="Tool inspector">
+      <header><strong>Tool inspector</strong><span id="inspect-count"></span>
+        <button id="inspect-prev" aria-label="Previous tool" title="Previous tool (←)">←</button>
+        <button id="inspect-next" aria-label="Next tool" title="Next tool (→)">→</button>
+        <button id="inspect-close" aria-label="Close inspector" title="Close (Esc)">×</button>
+      </header>
+      <div id="inspect-body" tabindex="0"></div>
+    </dialog>
   </section>
 </main>
 <dialog id="palette" aria-label="Command palette">

@@ -186,7 +186,7 @@ export function createWorkspace({element, read, open, notice}) {
   };
   document.addEventListener('keydown', event => {
     if (event.isComposing || event.repeat || event.altKey || event.shiftKey ||
-        !(event.metaKey || event.ctrlKey) || document.querySelector('dialog[open]')) return;
+        !(event.metaKey || event.ctrlKey) || document.querySelector('dialog:modal')) return;
     if (event.key.toLowerCase() === 'k') { event.preventDefault(); show(); }
     if (native && /^[1-9]$/.test(event.key) && state.tabs[Number(event.key)-1]) {
       event.preventDefault();
