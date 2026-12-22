@@ -68,10 +68,14 @@ func (k Key) valid() bool {
 // The budget counts in-scope acquisitions, including repeats. An ambiguous
 // occurrence is never allowed back into the result by a later replay.
 func SelectSnapshot(ctx context.Context, b Boundary, input []Envelope) (Snapshot, error) {
+	return selectSnapshot(ctx, b, input, maxRecords)
+}
+
+func selectSnapshot(ctx context.Context, b Boundary, input []Envelope, ceiling int) (Snapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return Snapshot{}, err
 	}
-	if strings.TrimSpace(string(b.Scope)) == "" || b.KnownThrough == 0 || b.MaxRecords < 1 || b.MaxRecords > maxRecords {
+	if strings.TrimSpace(string(b.Scope)) == "" || b.KnownThrough == 0 || b.MaxRecords < 1 || b.MaxRecords > ceiling {
 		return Snapshot{}, errBoundary
 	}
 	var result Snapshot
