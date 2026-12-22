@@ -112,6 +112,30 @@ clean filter. Exit code 0 means a report was emitted, even with gaps or
 conflicts. Exit code 1 indicates a scan or output failure, and 2 indicates
 invalid input.
 
+## Hand off a checkout to another agent
+
+Run `agentview resume` from inside a checkout to get a copyable brief with its
+current Git changes, other worktrees that have changes, and any observation
+gaps. Text is the default. Use `--json` for a versioned brief and
+`agentview status --paths` to locate the checkouts.
+
+```sh
+agentview resume
+agentview resume --repo ./service --json
+agentview resume --agent codex --session SESSION_ID --include-content
+```
+
+The default brief uses Git only. To associate a local Claude or Codex session,
+provide both its provider and exact session ID. Run `agentview verify` from the
+checkout root to list session IDs. Add `--include-content` to summarize recorded
+Go test, build and vet outcomes recorded at that checkout root. The brief omits private paths, raw branch names, session IDs and
+transcript content. A missing, ambiguous or out-of-scope session leaves a Git
+brief with a gap.
+
+Recorded checks describe the selected session. A matching revision alone
+cannot establish that the files match what the session tested. Run
+`agentview resume` again to refresh the brief before acting on it.
+
 ## Verify work across agents
 
 From the directory where you started Claude Code or Codex, list local sessions. Then inspect the matching parent, the children it launched and their recorded checks.
