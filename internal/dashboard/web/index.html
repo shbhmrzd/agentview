@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><link rel="stylesheet" href="/comparison.css"><link rel="stylesheet" href="/replay.css"><link rel="stylesheet" href="/timeline.css"><link rel="stylesheet" href="/attention.css"><link rel="stylesheet" href="/verification.css"><link rel="stylesheet" href="/failure-tree.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/inspector.css"><script type="module" src="/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><link rel="stylesheet" href="/comparison.css"><link rel="stylesheet" href="/replay.css"><link rel="stylesheet" href="/timeline.css"><link rel="stylesheet" href="/attention.css"><link rel="stylesheet" href="/verification.css"><link rel="stylesheet" href="/failure-tree.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/inspector.css"><link rel="stylesheet" href="/reveal.css"><script type="module" src="/app.js"></script></head>
 <body>
 <aside class="sidebar">
   <a class="brand" href="/" aria-label="AgentView home"><span class="logo">a<span>v</span></span>AgentView<span class="preview">preview</span></a>
@@ -34,7 +34,7 @@
     <section class="detail-panel" aria-label="Selected session">
       <div id="empty-detail" class="empty-detail"><span class="empty-icon">▤</span><h2>Your conversations live here</h2><p>Select a conversation to explore its agents<br>or follow new activity.</p></div>
       <div id="selected-detail" hidden>
-        <div class="detail-heading"><div><div class="eyebrow" id="detail-provider"></div><h2 id="detail-project"></h2><div id="detail-id" class="mono"></div></div><span id="detail-status" class="badge"></span></div>
+        <div class="detail-heading"><div><div class="eyebrow" id="detail-provider"></div><h2 id="detail-project"></h2><div id="detail-id" class="mono"></div></div><div class="reveal-actions"><span id="detail-status" class="badge"></span><button id="reveal-open" aria-haspopup="dialog" aria-controls="reveal-dialog" hidden>Reveal session content</button></div></div>
         <div id="activity-hint" class="activity-hint"></div>
         <div id="agent-family" class="agent-family" aria-label="Agents in this session"></div>
         <div id="metric-strip" class="metric-strip"></div>
@@ -75,6 +75,21 @@
   <input id="command-input" role="combobox" aria-label="Search commands or sources" placeholder="Search commands, projects or session IDs…" aria-controls="command-list" aria-expanded="true" aria-autocomplete="list" autocomplete="off" autofocus>
   <div id="command-list" role="listbox" aria-label="Commands and sources"></div>
   <footer>↑ ↓ Navigate　 ↵ Open　 Esc Close</footer>
+</dialog>
+<dialog id="reveal-dialog" aria-labelledby="reveal-title" aria-describedby="reveal-source">
+  <header>
+    <div><div class="eyebrow">PRIVATE VIEW · ONE SOURCE</div><h2 id="reveal-title">Session content</h2><div id="reveal-source"></div></div>
+    <button id="reveal-hide" autofocus>Hide content</button>
+  </header>
+  <div class="reveal-tools">
+    <span>Visible for up to 5 minutes · Esc to hide</span>
+    <select id="reveal-filter" aria-label="Filter revealed events">
+      <option value="">All events</option><option value="message.">Messages</option><option value="tool.">Tool activity</option>
+    </select>
+  </div>
+  <div id="reveal-events" role="region" aria-label="Revealed events" tabindex="0"></div>
+  <p id="reveal-empty" hidden>No matching messages or tool activity in this read.</p>
+  <footer><span id="reveal-status" role="status"></span><button id="reveal-earlier" hidden>Earlier events</button></footer>
 </dialog>
 <dialog id="failure-tree" aria-labelledby="failure-tree-heading"></dialog>
 <dialog id="failure-trail" aria-labelledby="trail-heading">

@@ -78,6 +78,9 @@ func checkWebKit(_ snapshot: Snapshot) {
     verify(detail, "document.querySelector('#failure-review button')?.textContent === 'Reopen'")
     detail.evaluateJavaScript("document.querySelector('#failure-review button').click()")
     verify(detail, "document.querySelector('#failure-review button')?.textContent === 'Mark reviewed'")
+    if snapshot.reveal_key != nil {
+        checkRevealWindow(detail, window: window, verify: verify)
+    }
     dashboard.disconnect()
     precondition(dashboard.testView == nil && !window.isVisible)
     print("WebKit loaded the authenticated dashboard, reused the window and opened the exact failure")

@@ -70,7 +70,7 @@ make build
 3. Follow **delivery → checkout → Main agent**. At each step, compare the delegation, launch receipt, child answer and return. Select **Inspect claim** to read the original statement with its source details.
 4. Select **review**. Its last matching retry succeeded. Both workers ran the same command, but this pass only describes the review worker’s run. Check the workspace revisions and rerun the failing test on the intended revision before relying on the claim.
 
-Press Escape to return. Stop the example with Ctrl-C. To inspect local Claude Code and Codex histories, use `./bin/agentview serve --include-content`. This allows the local dashboard to read messages and tool payloads, which can contain secrets. The menu bar companion stays metadata-only.
+Press Escape to return. Stop the example with Ctrl-C. To inspect local Claude Code and Codex histories, use `./bin/agentview serve --include-content`. This allows the local dashboard to read messages and tool payloads, which can contain secrets. In the Mac app you can also [reveal one source temporarily](desktop.md#reveal-session-content).
 
 ### What the path establishes
 
