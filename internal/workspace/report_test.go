@@ -44,6 +44,9 @@ func TestWorkerLimitAndOrdering(t *testing.T) {
 					value = common
 				case "--is-inside-work-tree":
 					value = "true\n\n" + common
+					if a[len(a)-1] == "--" {
+						value += "\n" + oid + "\nrefs/heads/main\n--"
+					}
 				case "--verify":
 					value = oid
 				case "--is-shallow-repository":

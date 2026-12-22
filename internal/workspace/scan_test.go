@@ -212,6 +212,9 @@ func singleCheckout(t *testing.T) (string, gitClient) {
 		case "config":
 			return nil, errGitMiss
 		}
+		if a[0] == "rev-parse" && a[len(a)-1] == "--" {
+			return []byte("true\n\n" + dir + "\n" + oid + "\nrefs/heads/main\n--\n"), nil
+		}
 		b, ok := replies[strings.Join(a, " ")]
 		if !ok {
 			t.Errorf("unexpected command %q", a)
@@ -229,7 +232,7 @@ func TestProbeFailures(t *testing.T) {
 	}{
 		{"status", "status_unreadable", errGitWarning}, {"status", "timeout", context.DeadlineExceeded},
 		{"status", "output_limit", errOutputLimit}, {"config", "filter_config", nil},
-		{"symbolic-ref", "identity_changed", errGitMiss}, {"rev-parse", "shallow", nil},
+		{"rev-parse", "identity_changed", errGitMiss}, {"rev-parse", "shallow", nil},
 	} {
 		t.Run(tc.gap, func(t *testing.T) {
 			client := instrumented(func(ctx context.Context, d string, a ...string) ([]byte, error) {
@@ -239,7 +242,10 @@ func TestProbeFailures(t *testing.T) {
 				if a[0] == tc.cmd {
 					switch a[0] {
 					case "rev-parse":
-						if a[1] == "--is-shallow-repository" {
+						if tc.gap == "identity_changed" && a[len(a)-1] == "--" {
+							return []byte("true\n\n" + dir + "\n" + strings.Repeat("b", 40) + "\nrefs/heads/main\n--\n"), nil
+						}
+						if tc.gap == "shallow" && a[1] == "--is-shallow-repository" {
 							return []byte("true\n"), nil
 						}
 					case "symbolic-ref":

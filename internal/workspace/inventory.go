@@ -97,15 +97,28 @@ func discover(ctx context.Context, git gitClient, dir string) ([]checkout, os.Fi
 // Checking the prefix prevents Git from silently discovering a parent repo
 // when the metadata of a nested checkout disappears.
 func (t checkout) validate(ctx context.Context, git gitClient, common os.FileInfo) error {
+	return t.validateRoot(ctx, git, common, false)
+}
+
+// Re-read the commit and full ref in the same process that rechecks
+// the physical root. Match the suffix to preserve newlines in the path.
+func (t checkout) validateRoot(ctx context.Context, git gitClient, common os.FileInfo, checkHead bool) error {
 	if !os.SameFile(t.physical, directory(t.root)) {
 		return errInventory
 	}
-	b, err := git.run(ctx, t.root, "rev-parse", "--is-inside-work-tree", "--show-prefix", "--path-format=absolute", "--git-common-dir")
+	args := []string{"rev-parse", "--is-inside-work-tree", "--show-prefix", "--path-format=absolute", "--git-common-dir"}
+	suffix := "\n"
+	if checkHead {
+		ref := t.ref
+		args = append(args, "HEAD", "--symbolic-full-name", "HEAD", "--")
+		suffix += t.oid + "\n" + ref + "\n--\n"
+	}
+	b, err := git.run(ctx, t.root, args...)
 	if err != nil {
 		return err
 	}
 	path, ok := strings.CutPrefix(string(b), "true\n\n")
-	path, lf := strings.CutSuffix(path, "\n")
+	path, lf := strings.CutSuffix(path, suffix)
 	if !ok || !lf || !filepath.IsAbs(path) || !os.SameFile(common, directory(path)) || !os.SameFile(t.physical, directory(t.root)) {
 		return errInventory
 	}

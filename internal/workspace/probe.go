@@ -19,7 +19,12 @@ func gapFor(err error, fallback string) string {
 	return fallback
 }
 
-func (t checkout) checkHEAD(ctx context.Context, git gitClient) error {
+func (t checkout) recheck(ctx context.Context, git gitClient, common os.FileInfo) error {
+	if !t.unborn() && t.ref != "refs/heads/(detached)" && !t.detached {
+		return t.validateRoot(ctx, git, common, true)
+	}
+	// An unborn HEAD cannot be resolved as a revision. For ambiguous
+	// "(detached)" status labels check symbolic HEAD explicitly as well.
 	ref, err := git.run(ctx, t.root, "symbolic-ref", "-q", "HEAD")
 	if err != nil && !errors.Is(err, errGitMiss) {
 		return err
@@ -43,7 +48,7 @@ func (t checkout) checkHEAD(ctx context.Context, git gitClient) error {
 	} else if err != nil || string(oid) != t.oid+"\n" {
 		return errInventory
 	}
-	return nil
+	return t.validate(ctx, git, common)
 }
 
 func (t checkout) unborn() bool { return strings.Trim(t.oid, "0") == "" }
@@ -96,10 +101,7 @@ func (t checkout) probe(ctx context.Context, git gitClient, common os.FileInfo, 
 	if statusErr == nil && !t.matches(o) {
 		return finish("identity_changed")
 	}
-	if err := t.checkHEAD(ctx, git); err != nil {
-		return finish(gapFor(err, "identity_changed"))
-	}
-	if err := t.validate(ctx, git, common); err != nil {
+	if err := t.recheck(ctx, git, common); err != nil {
 		return finish(gapFor(err, "identity_changed"))
 	}
 
