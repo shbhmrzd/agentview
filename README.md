@@ -82,6 +82,36 @@ Use **Mark reviewed** to hide a source from **To review**. Choose **Reviewed →
 
 This works in metadata-only mode. Start the dashboard with `--include-content` to inspect recorded payloads and results.
 
+## Check local Git worktrees
+
+Run `agentview status` from anywhere inside a checkout to see staged, unstaged,
+untracked and conflicting entries across its registered worktrees. The compact
+view shows the current checkout and up to four siblings with changes, extra
+commits or an observation gap requiring attention. Use Git 2.50 or newer on
+macOS or Linux with local repositories you trust.
+
+```sh
+agentview status
+agentview status --repo ./service --base refs/heads/main
+agentview status --all --paths
+agentview status --json
+```
+
+Ahead and behind count commits relative to a local base. The default tries
+the local `origin/HEAD` target, `origin/main`, then `main`. Use a full
+`refs/heads/…` or `refs/remotes/…` ref to choose another local base. The command
+reads Git metadata and never fetches, modifies the worktrees or opens agent
+sessions. Git ignore rules apply. Untracked directories may count as one entry,
+and nested submodule edits are omitted.
+
+Text is the default in terminals and pipes. `--json` returns one versioned
+report with every checkout. Absolute checkout paths require `--paths`.
+Branch labels and commit IDs are included when available. Partial coverage
+identifies unavailable observations, such as a missing checkout or configured
+clean filter. Exit code 0 means a report was emitted, even with gaps or
+conflicts. Exit code 1 indicates a scan or output failure, and 2 indicates
+invalid input.
+
 ## Verify work across agents
 
 From the directory where you started Claude Code or Codex, list local sessions. Then inspect the matching parent, the children it launched and their recorded checks.
