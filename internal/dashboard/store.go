@@ -70,6 +70,7 @@ type Entry struct {
 }
 
 type Session struct {
+	WorkspaceKey        string        `json:"workspace_key,omitempty"`
 	MenuTarget          string        `json:"menu_target,omitempty"`
 	Participants        []Participant `json:"participants,omitempty"`
 	ParticipantsLimited bool          `json:"participants_limited,omitempty"`
@@ -492,6 +493,10 @@ func (s *Store) Snapshot() Snapshot {
 		copy := *item
 		copy.Metrics = item.Metrics.summary()
 		copy.MenuTarget = item.menuTarget()
+		// A tab identifies a session at one source, even when the file is replaced.
+		if item.SessionID != "" {
+			copy.WorkspaceKey = sourceID(item.ID, item.SessionID)
+		}
 		copy.events = nil
 		copy.Participants = nil
 		copy.Delegations = nil

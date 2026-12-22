@@ -24,6 +24,14 @@ func checkDashboardRoutes(_ snapshot: Snapshot, failure: URL, replacement: Snaps
         precondition(!detail.permitsDocument(url) && !detail.isTraceExplorer(url) && !detail.isExport(url))
         precondition(DashboardRoute(url, snapshot: snapshot) == nil)
     }
+    let key = String(repeating: "a", count: 32)
+    let input = #"{"active":"\#(key)","tabs":[{"key":"\#(key)","mode":"live","title":"secret"}]}"#
+    let safe = WorkspaceTabs.validated(Data(input.utf8))!
+    precondition(!String(decoding: safe, as: UTF8.self).contains("secret"))
+    for invalid in [input.replacingOccurrences(of: "live", with: "secret"),
+                    input.replacingOccurrences(of: key, with: "private-session"), "{}"] {
+        precondition(WorkspaceTabs.validated(Data(invalid.utf8)) == nil)
+    }
     print("Dashboard launch, reuse, navigation and export rules passed")
 }
 
@@ -32,7 +40,10 @@ func checkDashboardRoutes(_ snapshot: Snapshot, failure: URL, replacement: Snaps
 @MainActor
 func checkWebKit(_ snapshot: Snapshot) {
     _ = NSApplication.shared
-    let dashboard = DashboardWindow(openInbox: {})
+    let suite = "AgentViewTests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let dashboard = DashboardWindow(defaults: defaults, openInbox: {})
     let home = snapshot.dashboard!
     let target = snapshot.destination(for: snapshot.items[0].target)!
     func verify(_ view: WKWebView, _ condition: String) {
@@ -48,6 +59,8 @@ func checkWebKit(_ snapshot: Snapshot) {
     let view = dashboard.testView!
     precondition(!view.configuration.websiteDataStore.isPersistent)
     verify(view, "location.hash === '' && !!document.querySelector('.session-row')")
+    view.evaluateJavaScript("document.querySelector('#keep').click()")
+    verify(view, "document.querySelectorAll('.kept-open').length === 1")
     let window = view.window!
     window.performClose(nil)
     precondition(dashboard.show(home, snapshot: snapshot) && dashboard.testView === view)
@@ -55,6 +68,7 @@ func checkWebKit(_ snapshot: Snapshot) {
     let detail = dashboard.testView!
     precondition(detail !== view && detail.window === window)
     verify(detail, "location.hash === '' && document.querySelector('#event-type')?.value === 'recorded-failures' && !!document.querySelector('#timeline details.tool-result')")
+    verify(detail, "document.querySelectorAll('.kept-open').length === 1")
     // The URLSession round trip already marked this finding reviewed.
     // Exercise a real WebKit write with its own Origin and wait for the refresh.
     verify(detail, "document.querySelector('#failure-review button')?.textContent === 'Reopen'")

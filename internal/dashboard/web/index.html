@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><link rel="stylesheet" href="/comparison.css"><link rel="stylesheet" href="/replay.css"><link rel="stylesheet" href="/timeline.css"><link rel="stylesheet" href="/attention.css"><link rel="stylesheet" href="/verification.css"><link rel="stylesheet" href="/failure-tree.css"><script type="module" src="/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><link rel="stylesheet" href="/comparison.css"><link rel="stylesheet" href="/replay.css"><link rel="stylesheet" href="/timeline.css"><link rel="stylesheet" href="/attention.css"><link rel="stylesheet" href="/verification.css"><link rel="stylesheet" href="/failure-tree.css"><link rel="stylesheet" href="/workspace.css"><script type="module" src="/app.js"></script></head>
 <body>
 <aside class="sidebar">
   <a class="brand" href="/" aria-label="AgentView home"><span class="logo">a<span>v</span></span>AgentView<span class="preview">preview</span></a>
@@ -13,7 +13,11 @@
   <div class="sidebar-bottom"><div class="local-dot"></div><strong>On your machine</strong><p>Reads local session files.<br>Agent processes stay independent.</p><button id="diagnostics-button" class="quiet">View diagnostics <span id="diagnostic-count">0</span></button></div>
 </aside>
 <main>
-  <header class="topbar"><span>Session workspace</span><div class="topbar-actions"><label class="theme-control">Theme<select id="theme-select" aria-label="Dashboard theme"></select></label><button id="take-tour" class="tour-trigger"><span aria-hidden="true">▷</span> Take a tour</button><span id="connection" role="status">Connecting…</span></div></header>
+  <header class="topbar"><div class="desk">
+    <button id="commands" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k">Commands <kbd></kbd></button>
+    <nav id="kept" aria-label="Investigation tabs"></nav>
+    <button id="keep" disabled title="Keep this source and view in a tab">+ Keep tab</button>
+  </div><div class="topbar-actions"><label class="theme-control">Theme<select id="theme-select" aria-label="Dashboard theme"></select></label><button id="take-tour" class="tour-trigger"><span aria-hidden="true">▷</span> Take a tour</button><span id="connection" role="status">Connecting…</span></div></header>
   <section class="workspace-heading"><div><div class="eyebrow">OBSERVE · EXPLORE</div><h1 id="page-title">Conversations</h1><p id="page-description">Main conversations, with child agents grouped inside.</p></div><button id="attention-open" aria-haspopup="dialog" aria-controls="attention-dialog" disabled>
     <span class="attention-indicator" aria-hidden="true">!</span>
     <span>Needs attention<small>In this list</small></span>
@@ -59,6 +63,11 @@
     </section>
   </section>
 </main>
+<dialog id="palette" aria-label="Command palette">
+  <input id="command-input" role="combobox" aria-label="Search commands or sources" placeholder="Search commands, projects or session IDs…" aria-controls="command-list" aria-expanded="true" aria-autocomplete="list" autocomplete="off" autofocus>
+  <div id="command-list" role="listbox" aria-label="Commands and sources"></div>
+  <footer>↑ ↓ Navigate　 ↵ Open　 Esc Close</footer>
+</dialog>
 <dialog id="failure-tree" aria-labelledby="failure-tree-heading"></dialog>
 <dialog id="failure-trail" aria-labelledby="trail-heading">
   <header class="trail-head">
