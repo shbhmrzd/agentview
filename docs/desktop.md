@@ -27,6 +27,14 @@ Choose **Open Dashboard** to bring the window forward. Use **Inbox** (⌘I) to r
 
 The window uses WebKit with temporary website data. Choose **Open Dashboard in Browser** from the menu bar for a separate browser tab. The window and the browser use the same local metadata-only observer. Trace Explorer opens separately in your browser.
 
+### Keep investigations open
+
+Choose **+ Keep tab** for the current source and view, up to nine tabs. Switch with ⌘1 through ⌘9, or choose a tab. Use × to forget it. Closing a tab leaves the agent and transcript alone. **Commands** (⌘K) searches actions, projects and session IDs across all history. Use ↑ and ↓ to choose, Return to open and Escape to dismiss.
+
+The Mac app saves opaque source references, the active tab and each view (History, Live, Agent tree or Metrics) in local preferences. Tabs return to the current data for that source. They do not save event positions, searches, filters, prompts, paths, access tokens or tool output. A missing source stays labeled **Unavailable** until discovered. A failure shortcut takes precedence over the previous selection.
+
+Browser tabs keep separate workspace lists in session storage. Use **Commands** or Ctrl+K where the browser allows it. Numbered shortcuts are for the Mac window.
+
 ### Read a failure in context
 
 **Counted failures** opens the source’s history in file order. The summary shows the number of failures indexed when you opened the search and the last one in source order. The first page may contain earlier failures. Use the page controls to continue. If the source changes, refresh history before drawing conclusions.

@@ -8,6 +8,7 @@ import {createVerification, supportsVerification} from './verification-panel.mjs
 import {createAttention, failureLabel, failureTime} from './attention.mjs';
 import {createFailureTrail} from './failure-trail.mjs';
 import {createFailureTree} from './failure-tree-panel.mjs';
+import {createWorkspace} from './workspace.mjs';
 import {createOutline} from './outline.mjs';
 
 const $ = id => document.getElementById(id);
@@ -50,6 +51,15 @@ const workFindings = createWorkFindings({api, inventory: () => connected ? snaps
 const investigation = createInvestigation({
   api, inventory: () => connected ? snapshot : null, selected: () => selected,
   navigate: id => { mode = 'history'; navigateAgent(id); }, provenance
+});
+
+const workspace = createWorkspace({
+  element, notice,
+  read: () => ({sessions:snapshot.sessions, selected, mode, connected}),
+  open(id, view) {
+    provider = 'all'; $('window').value = 'all'; $('search').value = '';
+    selectSession(id, view);
+  }
 });
 
 function element(tag, className, text) { const el = document.createElement(tag); if (className) el.className = className; if (text != null) el.textContent = text; return el; }
@@ -361,7 +371,7 @@ function renderList() {
   // A filter must not leave an unrelated, hidden selection in the detail pane.
   if (!rows.some(ownsSelection)) {
     if (rows.length && allowDefaultSelection) { if (grouped) selectConversation(rows[0]); else selectSession(rows[0].id); }
-    else { selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; }
+    else { selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; workspace.refresh(); }
   }
 }
 
@@ -372,6 +382,7 @@ function selectConversation(conversation) {
 }
 
 function renderHeading() {
+  workspace.refresh();
   const s = session(); if (!s) return;
   // A jump belongs to the History view that initiated it.
   if (locatingOutlineEntry && mode !== 'history') {
@@ -965,6 +976,7 @@ async function refreshInventory() {
     notice('', 'connection');
     notice(snapshot.include_content ? '' : 'Metadata-only view. Start AgentView with --include-content to read messages and tool payloads.', 'metadata');
     if (firstConnection && menuLink) openMenuFailure();
+    workspace.restore(menuLink);
     renderList(); renderHeading(); renderDiagnostics();
     if (!menuLink) tour.maybeStart();
   } catch (error) {

@@ -42,6 +42,7 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
     private let window = DashboardPanel(contentRect: .init(x: 0, y: 0, width: 1280, height: 800),
         styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: true)
     private let openInbox: () -> Void
+    private let workspace: WorkspaceBridge
     private var route: DashboardRoute?
     private var webView: WKWebView?
     private var store: WKWebsiteDataStore?
@@ -49,7 +50,8 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
     var testView: WKWebView? { webView }
 #endif
 
-    init(openInbox: @escaping () -> Void) {
+    init(defaults: UserDefaults = .standard, openInbox: @escaping () -> Void) {
+        workspace = WorkspaceBridge(defaults: defaults)
         self.openInbox = openInbox
         super.init()
         window.title = "AgentView"
@@ -104,6 +106,7 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
     }
 
     private func discardDocument() {
+        workspace.activeView = nil
         webView?.stopLoading()
         webView?.navigationDelegate = nil
         webView?.uiDelegate = nil
@@ -120,10 +123,12 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store ?? .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        workspace.install(configuration.userContentController)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = self
         view.uiDelegate = self
         webView = view
+        workspace.activeView = view
         window.contentView = view
         window.makeFirstResponder(view)
         view.load(URLRequest(url: next.destination, cachePolicy: .reloadIgnoringLocalCacheData))
