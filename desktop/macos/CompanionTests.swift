@@ -24,6 +24,7 @@ func runCompanionTests() {
                     command.replacingOccurrences(of: "true", with: "1")] {
         precondition(!accepts(requested.replacingOccurrences(of: command, with: invalid)))
     }
+    checkRevealProtocol(frame: valid, token: token)
     let snapshot = tryParse(valid)
     precondition(snapshot.inbox.count == 1 && snapshot.inbox[0].id == stable && snapshot.inbox[0].live)
     precondition(!accepts(valid.replacingOccurrences(of: stable, with: "private-session")))

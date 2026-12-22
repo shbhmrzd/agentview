@@ -8,6 +8,7 @@ struct DashboardRoute {
     let dashboard: URL
     let destination: URL
     let root: URL
+    let revealClient: RevealClient?
 
     init?(_ url: URL, snapshot: Snapshot) {
         guard let dashboard = snapshot.dashboard, snapshot.permits(url),
@@ -15,6 +16,7 @@ struct DashboardRoute {
         self.dashboard = dashboard
         self.destination = url
         self.root = root
+        self.revealClient = RevealClient(snapshot)
     }
 
     func permitsDocument(_ url: URL) -> Bool {
@@ -38,13 +40,14 @@ struct DashboardRoute {
 }
 
 @MainActor
-final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate, WKUIDelegate {
+final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate, WKUIDelegate, NSWindowDelegate {
     private let window = DashboardPanel(contentRect: .init(x: 0, y: 0, width: 1280, height: 800),
         styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: true)
     private let openInbox: () -> Void
     private let workspace: WorkspaceBridge
     private var route: DashboardRoute?
     private var webView: WKWebView?
+    private var reveal: RevealBridge?
     private var store: WKWebsiteDataStore?
 #if AGENTVIEW_TESTS
     var testView: WKWebView? { webView }
@@ -54,6 +57,7 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
         workspace = WorkspaceBridge(defaults: defaults)
         self.openInbox = openInbox
         super.init()
+        window.delegate = self
         window.title = "AgentView"
         window.subtitle = "Local · Metadata only"
         window.minSize = NSSize(width: 820, height: 540)
@@ -105,7 +109,18 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
         if !NSWorkspace.shared.open(route.destination) { NSSound.beep() }
     }
 
+    func windowWillClose(_ notification: Notification) {
+        if reveal?.sensitive == true { discardDocument() }
+    }
+
+    func webView(_ view: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if view === webView { reveal?.revoke() }
+    }
+
     private func discardDocument() {
+        reveal?.revoke(notify: true)
+        reveal?.view = nil
+        reveal = nil
         workspace.activeView = nil
         webView?.stopLoading()
         webView?.navigationDelegate = nil
@@ -124,11 +139,17 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
         configuration.websiteDataStore = store ?? .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         workspace.install(configuration.userContentController)
+        if let client = next.revealClient {
+            let bridge = RevealBridge(client: client)
+            configuration.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "reveal")
+            reveal = bridge
+        }
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = self
         view.uiDelegate = self
         webView = view
         workspace.activeView = view
+        reveal?.view = view
         window.contentView = view
         window.makeFirstResponder(view)
         view.load(URLRequest(url: next.destination, cachePolicy: .reloadIgnoringLocalCacheData))

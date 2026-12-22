@@ -8,6 +8,7 @@ import {createVerification, supportsVerification} from './verification-panel.mjs
 import {createAttention, failureLabel, failureTime} from './attention.mjs';
 import {createFailureTrail} from './failure-trail.mjs';
 import {createFailureTree} from './failure-tree-panel.mjs';
+import {createReveal} from './reveal.mjs';
 import {createInspector} from './inspector.mjs';
 import {createWorkspace} from './workspace.mjs';
 import {createOutline} from './outline.mjs';
@@ -54,7 +55,8 @@ const investigation = createInvestigation({
   navigate: id => { mode = 'history'; navigateAgent(id); }, provenance
 });
 
-const inspector = createInspector({element,provenance});
+const reveal = createReveal({element, notice, read: () => ({inventory:connected ? snapshot : null, selected})});
+const inspector = createInspector({element,provenance,canReveal:() => !$('reveal-open').hidden});
 const workspace = createWorkspace({
   element, notice,
   read: () => ({sessions:snapshot.sessions, selected, mode, connected}),
@@ -373,7 +375,7 @@ function renderList() {
   // A filter must not leave an unrelated, hidden selection in the detail pane.
   if (!rows.some(ownsSelection)) {
     if (rows.length && allowDefaultSelection) { if (grouped) selectConversation(rows[0]); else selectSession(rows[0].id); }
-    else { inspector.close(); selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; workspace.refresh(); }
+    else { reveal.hide(); inspector.close(); selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; workspace.refresh(); }
   }
 }
 
@@ -384,6 +386,7 @@ function selectConversation(conversation) {
 }
 
 function renderHeading() {
+  reveal.refresh();
   workspace.refresh();
   const s = session(); if (!s) return;
   // A jump belongs to the History view that initiated it.
@@ -578,7 +581,8 @@ function renderTimeline(force = false) {
       details.open = treeExpansion.get(details.dataset.key) || false;
       if (failures) details.classList.add('failure-card');
       const summary = failures ? failedToolSummary(e) : element('summary', '', `${e.kind === 'tool.requested' ? '↗ Tool call' : e.kind === 'tool.started' ? 'Tool execution started' : '↙ Tool result'} · ${e.tool || e.call_id || 'tool'}${e.error ? ' · error' : ''}${e.duration_ms != null ? ` · ${e.duration_ms} ms recorded gap` : ''}`);
-      const hidden = failures ? 'Payload hidden. Run agentview serve --include-content separately to inspect it.' :
+      const hidden = !$('reveal-open').hidden ? 'Payload hidden. Choose Reveal session content to inspect this source.' :
+        failures ? 'Payload hidden. Run agentview serve --include-content separately to inspect it.' :
         'Payload hidden. Restart with --include-content to inspect it.';
       details.append(summary);
       if (mode === 'history') trail.addAction(details, e);
@@ -615,7 +619,9 @@ function renderTimeline(force = false) {
       article.id = `outline-${e.prompt_anchor}`;
       article.tabIndex = -1;
     }
-    article.append(meta, element('div', 'event-content', e.captured ? e.content : 'Message content hidden. Restart with --include-content to read messages.'));
+    article.append(meta, element('div', 'event-content', e.captured ? e.content :
+      !$('reveal-open').hidden ? 'Message hidden. Choose Reveal session content to read messages.' :
+      'Message content hidden. Restart with --include-content to read messages.'));
     appendEvidence(article, e);
     article.append(provenance(e));
     if (e.clipped) article.append(element('p', 'clipped', 'Display limited to 8 KiB.'));
@@ -734,6 +740,7 @@ function openMenuFailure() {
 }
 
 function selectSession(id, view, recordedFailures = false) {
+  if (id !== selected) reveal.hide();
   inspector.close();
   allowDefaultSelection = true;
   participant = '';
@@ -759,7 +766,9 @@ function renderAgentTree(pane, expansion) {
   $('view-note').textContent = 'Recorded parent → child links and tool counts per source. Latest replies can be progress updates. Group membership alone cannot identify a parent.';
   if (!currentTree || currentTree.error) { pane.append(element('p', 'muted', currentTree?.error || 'Loading agent relationships and message excerpts…')); return; }
   if (currentTree.limited) pane.append(element('p', 'notice', 'Showing at most 100 related sources. Some parents or children may be outside this view.'));
-  if (!snapshot.include_content) pane.append(element('p', 'muted', 'Start with --include-content to see recorded requests and replies.'));
+  if (!snapshot.include_content) pane.append(element('p', 'muted', !$('reveal-open').hidden ?
+    'Reveal session content applies to the selected source only. Open another agent to inspect its records.' :
+    'Start with --include-content to see recorded requests and replies.'));
   const list = element('ul', 'agent-tree'); list.setAttribute('aria-label', 'Agent relationships');
   const preview = (entry, fallback) => entry?.content ? prettyContent(entry.content) : fallback;
   // Resolve each result once, even when its parent has many children. A
@@ -979,7 +988,7 @@ async function refreshInventory() {
     verification.refresh();
     $('connection').textContent = 'Connected · local observer'; $('connection').className = 'connected';
     notice('', 'connection');
-    notice(snapshot.include_content ? '' : 'Metadata-only view. Start AgentView with --include-content to read messages and tool payloads.', 'metadata');
+    notice(snapshot.include_content ? '' : reveal.available ? 'Metadata only. Choose Reveal session content to inspect one available source privately.' : 'Metadata-only view. Start AgentView with --include-content to read messages and tool payloads.', 'metadata');
     if (firstConnection && menuLink) openMenuFailure();
     workspace.restore(menuLink);
     renderList(); renderHeading(); renderDiagnostics();

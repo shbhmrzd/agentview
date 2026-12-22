@@ -64,6 +64,7 @@ struct Snapshot: Decodable {
     let inbox: [Signal]
     let omitted: Int
     let version: Int
+    let reveal_key: String?
     private let url: String
     let status: Health
     let sources: Int
@@ -115,6 +116,9 @@ struct Snapshot: Decodable {
 
     static func parse(_ data: Data) throws -> Snapshot {
         let snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
+        if let key = snapshot.reveal_key {
+            guard hex(key, length: 64), snapshot.dashboard?.fragment != "token=" + key else { throw StreamError.invalid }
+        }
         if let command = snapshot.review {
             guard hex(command.id, length: 32), hex(command.nonce, length: 32) else {
                 throw StreamError.invalid
@@ -137,12 +141,16 @@ struct FrameReader {
     static let limit = 64 * 1024
     private var pending = Data()
     private var origin: URL?
+    private var privateKey: String?
 
     mutating func feed(_ bytes: Data, receive: (Snapshot) -> Void) throws {
         for byte in bytes {
             if byte == 10 {
                 let snapshot = try Snapshot.parse(pending)
-                guard origin == nil || snapshot.dashboard == origin else { throw StreamError.invalid }
+                guard origin == nil || (snapshot.dashboard == origin && snapshot.reveal_key == privateKey) else {
+                    throw StreamError.invalid
+                }
+                privateKey = snapshot.reveal_key
                 origin = snapshot.dashboard
                 pending.removeAll(keepingCapacity: true)
                 receive(snapshot)

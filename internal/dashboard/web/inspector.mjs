@@ -35,7 +35,7 @@ export function inspectTools(events) {
   return {calls,byEvent};
 }
 
-export function createInspector({element, provenance}) {
+export function createInspector({element, provenance, canReveal}) {
   const $ = id => document.getElementById(id);
   const panel = $('inspector'), body = $('inspect-body');
   const narrow = matchMedia('(max-width: 1040px)');
@@ -58,7 +58,9 @@ export function createInspector({element, provenance}) {
       const timestamp = event.time_status === 'source' && event.time ? new Date(event.time).toLocaleTimeString() : 'Time unknown';
       group.append(element('small','',timestamp + ' · ' + (event.native_type || event.kind)));
       if (event.captured) group.append(element('pre','',prettyContent(event.content) || 'Empty content'));
-      else group.append(element('p','inspect-gap','Content not captured. For payloads, use a separate local dashboard with --include-content.'));
+      else group.append(element('p','inspect-gap',canReveal?.() ?
+        'Content not captured. Choose Reveal session content to inspect this source.' :
+        'Content not captured. For payloads, use a separate local dashboard with --include-content.'));
       if (event.clipped) group.append(element('p','inspect-gap','Only an excerpt was retained.'));
       if (event.gap) group.append(element('p','inspect-gap',event.gap));
       group.append(provenance(event));

@@ -14,7 +14,7 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 Choose **Open Dashboard** from the Mac menu, then **+ Keep tab** to remember an investigation. Press ⌘K to find a source or command and ⌘1–9 to switch kept tabs. [Workspace controls and saved data](docs/desktop.md#keep-investigations-open).
 
-Choose **Inspect** on a tool call to compare the request and result alongside its trace. Use ← and → to step between calls and Escape to close. The Mac companion shows metadata only. For message and tool content, run `agentview serve --include-content` separately. [Tool inspector and evidence limits](docs/desktop.md#inspect-a-tool-alongside-its-trace).
+Choose **Inspect** on a tool call to compare the request and result alongside its trace. Use ← and → to step between calls and Escape to close. For messages and payloads, select a source, choose **Reveal session content** and confirm on your Mac. Press Escape to hide it. [How temporary access works](docs/desktop.md#reveal-session-content). [Tool inspector and evidence limits](docs/desktop.md#inspect-a-tool-alongside-its-trace).
 
 Keep an eye on recorded Claude Code and Codex failures while you work. Click an entry to open its failure history in a dedicated Mac window. Use **Open Dashboard in Browser** to compare sessions in tabs. The count covers the past 24 hours and can include failures that later recovered. Use **Investigation Inbox** to review or reopen the latest finding per source across app restarts. The local inbox holds up to 200 sources over seven days. Choose **Enable Failure Notifications…** to inspect or mark fresh failures reviewed from a private macOS alert. Alerts are off by default.
 
@@ -23,7 +23,7 @@ make desktop
 open bin/AgentView.app
 ```
 
-Requires macOS 13+, Go and Xcode command line tools. The app bundles its own metadata-only observer. Choose **Open Dashboard → Rovo** to browse saved Rovo sessions. [Build, use and troubleshoot the companion](docs/desktop.md).
+Requires macOS 13+, Go and Xcode command line tools. The bundled observer defaults to metadata only. Choose **Open Dashboard → Rovo** to browse saved Rovo sessions. [Build, use and troubleshoot the companion](docs/desktop.md).
 
 ## What happened after a failure?
 

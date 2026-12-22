@@ -27,6 +27,19 @@ Choose **Open Dashboard** to bring the window forward. Use **Inbox** (⌘I) to r
 
 The window uses WebKit with temporary website data. Choose **Open Dashboard in Browser** from the menu bar for a separate browser tab. The window and the browser use the same local metadata-only observer. Trace Explorer opens separately in your browser.
 
+### Reveal session content
+
+1. Select a watched Claude Code, Codex or Rovo session in the Mac window. For delegated work, select the specific agent first.
+2. Choose **Reveal session content**. Check the provider and session ID in the Mac confirmation, then choose **Reveal**. Messages and commands may contain credentials or private information. Cancel is the default.
+3. Choose **Messages** to read the conversation or **Tool activity** to investigate a failure. On a recorded result, expand **Matched input payload** to check the command. A missing match means this read could not confirm the link.
+4. **Earlier events** replaces the current page. Choose **Hide content** or press Escape to return to the trace. Reopen and confirm to read the latest page again.
+
+The private view lasts up to five minutes from approval. Paging does not extend the timer. Closing the window, changing sources or losing the observer clears the view. Kept tabs, exports, notifications and the inbox do not receive the revealed text. A browser tab opened from the menu cannot use this feature.
+
+This is a snapshot of one source. Claude Code and Codex show up to 100 messages and tool events per page. Reads are limited to 64 MiB and 100,000 normalized events per file. Records over 1 MiB are skipped, so context and matches may be incomplete. Rovo uses windows of up to 120 parts in one saved revision. Results can only match inputs within that Rovo window. Each displayed excerpt is limited to 8 KiB and the entire response to 2 MiB. An input from outside the page may have a shorter excerpt.
+
+If the file changes during a read, wait for the observer to catch up and reopen the view. For larger histories, use a separate local dashboard with `agentview serve --include-content`. That option allows access across its configured sources.
+
 ### Keep investigations open
 
 Choose **+ Keep tab** for the current source and view, up to nine tabs. Switch with ⌘1 through ⌘9, or choose a tab. Use × to forget it. Closing a tab leaves the agent and transcript alone. **Commands** (⌘K) searches actions, projects and session IDs across all history. Use ↑ and ↓ to choose, Return to open and Escape to dismiss.
@@ -41,7 +54,7 @@ Choose **Inspect** on a tool call or result. On a wide window, the inspector tem
 
 The inspector works within the current view. It uses the recorded request reference and call ID. It can also show a retained request excerpt from another page. **Single record** means the other side could not be confirmed here. Clear the filter or check other pages before concluding a result is missing. The recorded gap measures time between events and can include scheduling or other work.
 
-The Mac companion shows metadata and provenance. To see captured inputs and outputs, explicitly start `agentview serve --include-content` and use **Inspect** in that local browser dashboard.
+The Mac inspector shows metadata and provenance. Use [Reveal session content](#reveal-session-content) for a temporary read. For inputs and outputs inside the inspector itself, start `agentview serve --include-content` and use **Inspect** in that local browser dashboard.
 
 ### Read a failure in context
 
@@ -49,7 +62,7 @@ The Mac companion shows metadata and provenance. To see captured inputs and outp
 
 For a failed tool, check the recorded time, exit code or error flag and whether AgentView matched a request. Expand the row to inspect the available evidence. Two calls can share a timestamp. A later success can belong to a different request. Choose **What happened next** to compare attempts and inspect later handoffs. The companion can show that exact recorded inputs matched without sending those inputs to the browser. Comparison tags apply only to that read. A later successful tool call alone cannot verify the task.
 
-To check completion statements, read payloads or open confirmed child links, use a separate content-enabled dashboard. See [Follow a failure](debugging.md#follow-a-failure) for examples and limits.
+To check completion statements or open confirmed child links, use a separate content-enabled dashboard. See [Follow a failure](debugging.md#follow-a-failure) for examples and limits.
 
 ## Investigation Inbox
 
@@ -102,9 +115,9 @@ Choose **Enable Failure Notifications…** in the menu and allow alerts in macOS
 
 Default sources are `~/.codex/sessions`, `~/.claude/projects`, `~/.rovo/sessions` and `~/.rovodev/sessions`. Missing Rovo folders are checked automatically and do not trigger a coverage warning on their own. The observer respects `CODEX_HOME` and `CLAUDE_CONFIG_DIR` inherited by the app. Finder may not inherit your terminal environment. For custom roots or other providers use [the CLI dashboard](dashboard.md).
 
-The app starts the bundled Go observer on a random loopback port. It reads transcripts locally in metadata-only mode. The menu receives aggregate counts, provider, failure category, time, opaque navigation references and the private dashboard address through a pipe. The dashboard can show local metadata such as project names, session IDs and paths. Keep the launch link private. The access token is in the URL fragment, which the dashboard removes on load.
+The app starts the bundled Go observer on a random loopback port. It reads transcripts locally in metadata-only mode. The menu receives aggregate counts, provider, failure category, time, opaque navigation references and the private dashboard address through a pipe. The pipe also supplies a separate per-launch key used by the native app for approved reads. This key stays out of the dashboard URL and page. The dashboard can show local metadata such as project names, session IDs and paths. Keep the launch link private. The access token is in the URL fragment, which the dashboard removes on load.
 
-For message text, payloads or verification, use a separate, explicit `agentview serve --include-content` session. The companion does not enable content capture, configure login items or upload session data.
+A temporary read does not enable global content capture. The companion does not configure login items or upload session data.
 
 ## Test the bundle
 

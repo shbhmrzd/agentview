@@ -113,6 +113,8 @@ Conversation titles use, in order: the session name set in Claude Code (`custom-
 
 The server listens only on loopback. Standalone `serve` is read-only. A dashboard opened from the [Mac companion](desktop.md#review-once-across-the-mac-app-and-browser) also allows a same-origin, authenticated request to mark the latest available inbox finding reviewed or reopen it. The companion saves decisions separately from transcripts. Its dashboard window and browser tabs share those decisions. API requests require the per-launch token from the printed URL; the browser removes it from the address bar and stores it in session storage. A new server process creates a new token. Open the new printed URL after restarting. Host/Origin checks (the printed address, or `localhost` on the same port), no CORS, and a restrictive content policy isolate the local API from unrelated websites. These are local-process protections, not multi-user authentication.
 
+The Mac app can [reveal one source temporarily](desktop.md#reveal-session-content) after confirmation in its native window. The browser dashboard token alone cannot authorize that read.
+
 No source content is uploaded, no external assets load, and no agent files are modified. Metadata can include private paths and identifiers. `--include-content` is explicit opt-in, not automatic redaction. Closing a browser tab does not stop the observer; Ctrl-C in its terminal does. Neither action terminates, resumes, sends messages to, or otherwise controls agents.
 
 ## Investigation evidence and export
