@@ -23,6 +23,10 @@ func Scan(ctx context.Context, opts Options) (Report, error) {
 }
 
 func scan(ctx context.Context, opts Options, git gitClient, now func() time.Time) (Report, error) {
+	return scanWithCurrent(ctx, opts, git, now, nil)
+}
+
+func scanWithCurrent(ctx context.Context, opts Options, git gitClient, now func() time.Time, current **CurrentIdentity) (Report, error) {
 	observed := now()
 	deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -68,9 +72,17 @@ func scan(ctx context.Context, opts Options, git gitClient, now func() time.Time
 	}
 	wg.Wait()
 	stop()
-	for _, t := range trees {
-		if t.current && t.validate(deadline, git, common) != nil {
+	for i, t := range trees {
+		if !t.current {
+			continue
+		}
+		if t.validate(deadline, git, common) != nil {
 			return Report{}, errInventory
+		}
+		if current != nil && results[i].row.Head != "unknown" {
+			if root, err := filepath.EvalSymlinks(t.root); err == nil {
+				*current = &CurrentIdentity{git: git, checkout: t, root: root, common: common}
+			}
 		}
 	}
 	if err := deadline.Err(); err != nil {
