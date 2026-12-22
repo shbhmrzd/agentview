@@ -8,6 +8,7 @@ import {createVerification, supportsVerification} from './verification-panel.mjs
 import {createAttention, failureLabel, failureTime} from './attention.mjs';
 import {createFailureTrail} from './failure-trail.mjs';
 import {createFailureTree} from './failure-tree-panel.mjs';
+import {createInspector} from './inspector.mjs';
 import {createWorkspace} from './workspace.mjs';
 import {createOutline} from './outline.mjs';
 
@@ -53,6 +54,7 @@ const investigation = createInvestigation({
   navigate: id => { mode = 'history'; navigateAgent(id); }, provenance
 });
 
+const inspector = createInspector({element,provenance});
 const workspace = createWorkspace({
   element, notice,
   read: () => ({sessions:snapshot.sessions, selected, mode, connected}),
@@ -371,7 +373,7 @@ function renderList() {
   // A filter must not leave an unrelated, hidden selection in the detail pane.
   if (!rows.some(ownsSelection)) {
     if (rows.length && allowDefaultSelection) { if (grouped) selectConversation(rows[0]); else selectSession(rows[0].id); }
-    else { selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; workspace.refresh(); }
+    else { inspector.close(); selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; workspace.refresh(); }
   }
 }
 
@@ -500,6 +502,7 @@ function renderTimeline(force = false) {
   const focusedTreeAction = focused.classList?.contains('tree-open') ? ':scope > .tree-body > .tree-open' :
     focused.classList?.contains('tree-tools') ? ':scope > .tree-body > .tree-tools' : ':scope > summary';
   pane.replaceChildren();
+  inspector.reset(entries, selected, mode);
   if (mode === 'agents') {
     renderAgentTree(pane, treeExpansion); restoreExpansion(); pane.scrollTop = force ? 0 : scroll;
     if (focusedTreeKey) [...pane.querySelectorAll('details[data-key]')].find(node => node.dataset.key === focusedTreeKey)?.querySelector(focusedTreeAction)?.focus({preventScroll:true});
@@ -591,7 +594,7 @@ function renderTimeline(force = false) {
       appendEvidence(details, e, session(), {review:!!failures});
       details.append(provenance(e));
       if (e.clipped) details.append(element('p', 'clipped', 'Display limited to 8 KiB.'));
-      pane.append(details); continue;
+      pane.append(inspector.row(e, details)); continue;
     }
     if (!e.kind.startsWith('message.')) {
       const card = element('article', failures ? 'event failure-card' : 'event');
@@ -638,6 +641,7 @@ function renderTimeline(force = false) {
     pane.append(nav,coverage);
   }
   restoreExpansion();
+  inspector.sync();
   if (pageFocus) {
     const target=$(pageFocus) || $('previous-history') || $('next-history') || $('refresh-history');
     target.tabIndex=target.tagName==='BUTTON' ? 0 : -1;target.focus({preventScroll:true});
@@ -730,6 +734,7 @@ function openMenuFailure() {
 }
 
 function selectSession(id, view, recordedFailures = false) {
+  inspector.close();
   allowDefaultSelection = true;
   participant = '';
   previousPages=[];forwardPages=[];historyLoading=false;historyError='';historyRecovery='';historyQuery={};searchProgress='';notice('');notice('','live');

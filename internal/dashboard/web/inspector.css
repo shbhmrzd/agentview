@@ -1,0 +1,56 @@
+#inspector {
+  padding:0; color:var(--ink); background:var(--wash); border:0;
+  width:min(520px,94vw); max-height:90vh; border-radius:10px; overflow:hidden;
+}
+#inspector[open] { display:flex; flex-direction:column; }
+#inspector::backdrop { background:#08151ec0; }
+#inspector header {
+  display:flex; align-items:center; gap:6px; padding:12px 14px; font-size:13px;
+  border-bottom:1px solid var(--line); background:var(--surface);
+}
+#inspect-count { margin-left:auto; font:11px var(--mono); color:var(--muted); }
+#inspector button, .inspect-action {
+  font:600 12px system-ui; color:var(--accent); background:var(--surface);
+  border:1px solid var(--line); border-radius:6px; padding:5px 9px;
+}
+#inspector button { font-size:15px; line-height:18px; }
+#inspector button:disabled { cursor:default; opacity:.45; }
+#inspector button:enabled:hover, .inspect-action:hover { background:var(--accent-surface); }
+.inspect-row { position:relative; }
+.inspect-row > .tool > summary { padding-right:84px; min-height:48px; }
+.inspect-action { position:absolute; right:10px; top:10px; font-size:11px; padding:4px 9px; }
+.tool.inspected { outline:2px solid var(--accent); outline-offset:1px; }
+#inspect-body { overflow:auto; padding:16px; overflow-wrap:anywhere; font-size:12px; line-height:1.6; }
+#inspect-body:focus-visible { outline-offset:-3px; }
+.inspect-heading h2 { font-size:18px; margin:6px 0; }
+.inspect-heading code { color:var(--muted); font:11px var(--mono); }
+.inspect-section { background:var(--surface); border:1px solid var(--line); border-radius:9px; padding:14px; margin-top:14px; }
+.inspect-section h3 { font-size:13px; margin:0; }
+.inspect-section small { color:var(--muted); }
+.inspect-section pre {
+  white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.65 var(--mono); margin:10px 0;
+  background:var(--wash); padding:12px; border-radius:6px; max-height:40vh; overflow:auto;
+}
+.inspect-gap { color:var(--warning); }
+@media(min-width:1041px) {
+  .workspace:has(#inspector[open]) { grid-template-columns:minmax(0,1fr) minmax(320px,37%); }
+  .workspace:has(#inspector[open]) .session-panel { display:none; }
+  #inspector[open] {
+    position:static; border-left:1px solid var(--line); margin:0; border-radius:0;
+    width:100%; min-width:0; height:auto; min-height:0; max-height:none; align-self:stretch;
+  }
+}
+
+/* Give the event list room alongside the inspector on laptop displays. */
+@media (min-width:1041px) {
+  main:has(#inspector[open]) .workspace-heading { display:none; }
+  main:has(#inspector[open]) .workspace { margin-top:14px; }
+  .workspace:has(#inspector[open]) .detail-heading { padding:15px 20px 10px; }
+  .workspace:has(#inspector[open]) .detail-heading h2 { font-size:18px; margin:4px 0; }
+  .workspace:has(#inspector[open]) .metric-strip { display:none; }
+  .workspace:has(#inspector[open]) .detail-tabs { column-gap:14px; padding-inline:20px; }
+  .workspace:has(#inspector[open]) .timeline { padding:16px 18px; }
+  .workspace:has(#inspector[open]) .detail-panel { overflow-y:auto; }
+  .workspace:has(#inspector[open]) #selected-detail { min-height:0; }
+  .workspace:has(#inspector[open]) .timeline { min-height:160px; }
+}

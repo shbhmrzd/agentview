@@ -14,6 +14,8 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 Choose **Open Dashboard** from the Mac menu, then **+ Keep tab** to remember an investigation. Press ⌘K to find a source or command and ⌘1–9 to switch kept tabs. [Workspace controls and saved data](docs/desktop.md#keep-investigations-open).
 
+Choose **Inspect** on a tool call to compare the request and result alongside its trace. Use ← and → to step between calls and Escape to close. The Mac companion shows metadata only. For message and tool content, run `agentview serve --include-content` separately. [Tool inspector and evidence limits](docs/desktop.md#inspect-a-tool-alongside-its-trace).
+
 Keep an eye on recorded Claude Code and Codex failures while you work. Click an entry to open its failure history in a dedicated Mac window. Use **Open Dashboard in Browser** to compare sessions in tabs. The count covers the past 24 hours and can include failures that later recovered. Use **Investigation Inbox** to review or reopen the latest finding per source across app restarts. The local inbox holds up to 200 sources over seven days. Choose **Enable Failure Notifications…** to inspect or mark fresh failures reviewed from a private macOS alert. Alerts are off by default.
 
 ```sh
