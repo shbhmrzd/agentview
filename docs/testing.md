@@ -22,6 +22,21 @@ Rovo window/page regressions check 600-message histories, private-only and empty
 
 On 2026-12-18, the window/page implementation was also checked by read-only inspection of the disposable Rovo `202612.18.1` snapshot saved by the earlier successful native run. Three pages at limit 5 exposed all 13 non-private parts; a recent window at limit 3 included the expected latest assistant answer. Overlapping views retained occurrence IDs, recursive metadata-only checks passed, and the source hash and mode were unchanged. This reused a saved native file without another model call; large-history and concurrent replacement coverage remains synthetic. Raw native content and the local validation report remain private.
 
+## Git worktree status tests
+
+```sh
+go test -race -count=1 ./internal/workspace ./cmd/agentview
+go test -race -tags=integration -count=1 ./tests/integration -run '^TestStatus'
+```
+
+The process tests use the built CLI with temporary Git homes and repositories.
+Use Git 2.50 or newer on macOS or Linux. The tests check linked-checkout
+selection, staged and unstaged counts, prunable registrations, detached and
+locked checkouts, path redaction and opt-in, missing-base output, and child
+cleanup when a scan receives a termination signal. A 33-checkout fixture checks
+full report coverage. Before-and-after Git metadata snapshots cover refs and
+index files. Repeated performance measurements are outside the regular suite.
+
 ## Optional native smoke tests
 
 ```sh
