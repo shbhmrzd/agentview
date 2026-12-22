@@ -14,11 +14,12 @@ import (
 // Evidence is the projection input for an explicit session selection. Its
 // strings are enum values, never labels, native identifiers or diagnostic text.
 type Evidence struct {
-	Selection string
-	Provider  string
-	Revision  string
-	Gap       string
-	Checks    []Check
+	Selection        string
+	Provider         string
+	Revision         string
+	Gap              string
+	Checks           []Check
+	NoCheckAfterEdit bool
 }
 
 // Check summarizes recorded results by tool family without command arguments.
@@ -71,13 +72,14 @@ type selectionFacts struct {
 }
 
 type sourceFacts struct {
-	Alias         string  `json:"alias"`
-	WorktreeAlias string  `json:"worktree_alias"`
-	Provider      string  `json:"provider"`
-	Association   string  `json:"association"`
-	Verification  string  `json:"verification"`
-	Revision      string  `json:"initial_revision"`
-	Checks        []Check `json:"checks"`
+	Alias            string  `json:"alias"`
+	WorktreeAlias    string  `json:"worktree_alias"`
+	Provider         string  `json:"provider"`
+	Association      string  `json:"association"`
+	Verification     string  `json:"verification"`
+	Revision         string  `json:"initial_revision"`
+	Checks           []Check `json:"checks"`
+	NoCheckAfterEdit bool    `json:"no_check_after_edit,omitempty"`
 }
 
 const refresh = "Refresh this brief with agentview resume in the intended checkout before relying on it."
@@ -223,6 +225,9 @@ func projectEvidence(e Evidence, worktree string) (selectionFacts, []sourceFacts
 			selection.Gap = "no_recorded_checks"
 		}
 	}
+	if selection.Gap == "" || selection.Gap == "no_recorded_checks" {
+		source.NoCheckAfterEdit = e.NoCheckAfterEdit
+	}
 	selection.State = "selected"
 	return selection, append(sources, source)
 }
@@ -267,6 +272,9 @@ func (b Brief) nextAction() string {
 		}
 		if slices.ContainsFunc(source.Checks, func(c Check) bool { return c.Outcome == "fail" }) {
 			return "Investigate the recorded failures in the selected checkout."
+		}
+		if source.NoCheckAfterEdit {
+			return "Rerun the relevant checks after the most recent recorded edit."
 		}
 	}
 	switch b.Selection.Gap {
@@ -324,6 +332,9 @@ func (b Brief) Text() string {
 			out.WriteString("Initial session revision differs from observed HEAD.\n")
 		default:
 			out.WriteString("Initial session revision is unknown.\n")
+		}
+		if source.NoCheckAfterEdit {
+			out.WriteString("No check result was established after the most recent recorded edit.\n")
 		}
 		for _, check := range source.Checks {
 			fmt.Fprintf(&out, "%s: %s (%d)\n", strings.ReplaceAll(check.Scope, "_", " "), strings.ReplaceAll(check.Outcome, "_", " "), check.Count)

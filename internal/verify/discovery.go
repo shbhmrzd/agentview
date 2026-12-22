@@ -2,6 +2,7 @@ package verify
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 type Candidate struct {
 	Agent, ID, Path, Dir, Parent, Worker string
 	Modified                             time.Time
+	InitialCommit, Exclusion             string
 	snapshot                             os.FileInfo
 }
 
@@ -47,6 +49,16 @@ type Inventory struct {
 // AddRoot performs metadata discovery only. It never retains a raw record,
 // follows transcript-specified paths, or infers a relationship from a clock.
 func (v *Inventory) AddRoot(ctx context.Context, agent, root string) error {
+	return v.addRoot(ctx, agent, root, false)
+}
+
+// AddRootForHandoff records exact initial metadata, including excluded native
+// identities, so copied forks and helpers cannot make a selection look unique.
+func (v *Inventory) AddRootForHandoff(ctx context.Context, agent, root string) error {
+	return v.addRoot(ctx, agent, root, true)
+}
+
+func (v *Inventory) addRoot(ctx context.Context, agent, root string, handoff bool) error {
 	return observe.VisitJSONL(ctx, agent, root, func(path string) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -67,6 +79,7 @@ func (v *Inventory) AddRoot(ctx context.Context, agent, root string) error {
 		}
 		defer n.Close()
 		var through int64
+		var priorRecord bool
 		for i := 0; i < 16; i++ {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -81,6 +94,21 @@ func (v *Inventory) AddRoot(ctx context.Context, agent, root string) error {
 				return fmt.Errorf("metadata scan exceeded 64 MiB, use --file or a smaller --dir")
 			}
 			for _, record := range b.Records {
+				if handoff {
+					found, err := c.initialMetadata(record, priorRecord)
+					if err != nil {
+						return err
+					}
+					priorRecord = true
+					if found {
+						if !c.Unchanged() {
+							return fmt.Errorf("source changed during discovery")
+						}
+						v.Sources = append(v.Sources, c)
+						return nil
+					}
+					continue
+				}
 				for _, e := range n.Normalize(record, time.Time{}) {
 					if e.SessionID == "" || e.WorkingDirectory == "" {
 						continue
@@ -118,4 +146,79 @@ func (v *Inventory) AddRoot(ctx context.Context, agent, root string) error {
 		v.Skipped++
 		return nil
 	})
+}
+
+// Only routing fields are decoded here. The frozen reader bounds this scan to
+// 256 KiB per source, with no prompt or tool payload normalization.
+func (c *Candidate) initialMetadata(record observe.Record, priorRecord bool) (bool, error) {
+	var row struct {
+		Type      string          `json:"type"`
+		ID        string          `json:"sessionId"`
+		Dir       string          `json:"cwd"`
+		Worker    string          `json:"agentId"`
+		Sidechain bool            `json:"isSidechain"`
+		Fork      string          `json:"forkedFromId"`
+		Commit    string          `json:"gitCommit"`
+		Payload   json.RawMessage `json:"payload"`
+	}
+	if record.Diagnostic != "" || json.Unmarshal(record.Data, &row) != nil || row.Type == "" {
+		return false, fmt.Errorf("incomplete source metadata")
+	}
+	if c.Agent == "codex" {
+		if row.Type != "session_meta" {
+			return false, nil
+		}
+		var m struct {
+			ID           string          `json:"id"`
+			Dir          string          `json:"cwd"`
+			Parent       string          `json:"parent_thread_id"`
+			Fork         string          `json:"forked_from_id"`
+			HistoryStart *uint64         `json:"subagent_history_start_ordinal"`
+			Source       json.RawMessage `json:"source"`
+			Git          struct {
+				Commit string `json:"commit_hash"`
+			} `json:"git"`
+		}
+		if json.Unmarshal(row.Payload, &m) != nil || m.ID == "" || m.Dir == "" {
+			return false, fmt.Errorf("incomplete source metadata")
+		}
+		c.ID, c.Dir, c.Parent, c.InitialCommit = m.ID, m.Dir, m.Parent, m.Git.Commit
+		var source map[string]json.RawMessage
+		_ = json.Unmarshal(m.Source, &source)
+		switch {
+		case m.Fork != "" || m.HistoryStart != nil || priorRecord:
+			c.Exclusion = "inherited"
+		case source["subagent"] != nil || m.Parent != "":
+			c.Exclusion = "helper"
+		}
+	} else {
+		if row.Worker != "" {
+			c.Worker = row.Worker
+		}
+		switch {
+		case row.Fork != "":
+			c.Exclusion = "inherited"
+		case c.Exclusion == "" && (row.Sidechain || row.Worker != ""):
+			c.Exclusion = "helper"
+		}
+		if row.ID != "" {
+			if c.ID != "" && c.ID != row.ID {
+				c.Exclusion = "inherited"
+			}
+			c.ID = row.ID
+		}
+		if row.Dir != "" && c.Dir == "" {
+			c.Dir, c.InitialCommit = row.Dir, row.Commit
+		}
+		if row.ID == "" || row.Dir == "" {
+			return false, nil
+		}
+		if c.Dir != row.Dir {
+			c.Exclusion = "inherited"
+		}
+	}
+	if !filepath.IsAbs(c.Dir) || len(c.ID) > 256 {
+		c.Exclusion = "invalid"
+	}
+	return true, nil
 }
