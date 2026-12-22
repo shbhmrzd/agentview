@@ -78,7 +78,7 @@ export function createInspector({element, provenance}) {
       else panel.show();
     }
     for (const [event,button] of buttons)
-      button.closest('details').classList.toggle('inspected', byEvent.get(event) === call);
+      button.previousElementSibling.classList.toggle('inspected', byEvent.get(event) === call);
     body.replaceChildren();
     const head = element('div','inspect-heading');
     const outcome = result?.outcome;
@@ -97,7 +97,7 @@ export function createInspector({element, provenance}) {
     if (focus) {
       body.scrollTop = 0;
       body.focus({preventScroll:true});
-      if (!narrow.matches) origin?.closest('details')?.scrollIntoView({block:'nearest'});
+      if (!narrow.matches) origin?.previousElementSibling?.scrollIntoView({block:'nearest'});
     }
   }
 
@@ -138,8 +138,10 @@ export function createInspector({element, provenance}) {
       byEvent = tools.byEvent;
       buttons = new Map();
     },
-    bind(event,details,summary) {
-      if (!byEvent.has(event)) return;
+    row(event,details) {
+      if (!byEvent.has(event)) return details;
+      // Keep the inspector button outside the summary's disclosure target.
+      const wrapper = element('div','inspect-row');
       const button = element('button','inspect-action','Inspect');
       button.setAttribute('aria-controls','inspector');
       button.onclick = click => {
@@ -149,7 +151,8 @@ export function createInspector({element, provenance}) {
         render(byEvent.get(event),true);
       };
       buttons.set(event,button);
-      summary.append(button);
+      wrapper.append(details,button);
+      return wrapper;
     },
     sync() {
       if (!active) return;

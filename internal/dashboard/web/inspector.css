@@ -16,7 +16,9 @@
 #inspector button { font-size:15px; line-height:18px; }
 #inspector button:disabled { cursor:default; opacity:.45; }
 #inspector button:enabled:hover, .inspect-action:hover { background:var(--accent-surface); }
-.inspect-action { font-size:11px; padding:3px 8px; margin-inline-start:10px; }
+.inspect-row { position:relative; }
+.inspect-row > .tool > summary { padding-right:84px; min-height:48px; }
+.inspect-action { position:absolute; right:10px; top:10px; font-size:11px; padding:4px 9px; }
 .tool.inspected { outline:2px solid var(--accent); outline-offset:1px; }
 #inspect-body { overflow:auto; padding:16px; overflow-wrap:anywhere; font-size:12px; line-height:1.6; }
 #inspect-body:focus-visible { outline-offset:-3px; }

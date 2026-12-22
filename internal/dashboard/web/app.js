@@ -581,7 +581,6 @@ function renderTimeline(force = false) {
       const hidden = failures ? 'Payload hidden. Run agentview serve --include-content separately to inspect it.' :
         'Payload hidden. Restart with --include-content to inspect it.';
       details.append(summary);
-      inspector.bind(e, details, summary);
       if (mode === 'history') trail.addAction(details, e);
       details.append(element('div', 'payload-label', e.kind === 'tool.requested' ? 'Input payload' : e.kind === 'tool.started' ? 'Execution arguments' : 'Recorded result'),
         element('pre', '', e.captured ? prettyContent(e.content) : hidden));
@@ -595,7 +594,7 @@ function renderTimeline(force = false) {
       appendEvidence(details, e, session(), {review:!!failures});
       details.append(provenance(e));
       if (e.clipped) details.append(element('p', 'clipped', 'Display limited to 8 KiB.'));
-      pane.append(details); continue;
+      pane.append(inspector.row(e, details)); continue;
     }
     if (!e.kind.startsWith('message.')) {
       const card = element('article', failures ? 'event failure-card' : 'event');

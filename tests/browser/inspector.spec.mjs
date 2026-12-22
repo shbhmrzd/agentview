@@ -37,7 +37,11 @@ for (const content of [true,false]) test('inspector keeps matched evidence and b
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(first).toBeFocused();
-  await page.locator('.tool-result .inspect-action').first().click();
+  const result = page.locator('.inspect-row > .tool-result').first();
+  await result.locator(':scope > summary').click();
+  await expect(result).toHaveJSProperty('open',true);
+  await expect(panel).toBeHidden();
+  await page.locator('.tool-result + .inspect-action').first().click();
   await page.locator('#metrics-tab').click();
   await expect(panel).toBeHidden();
   await page.locator('#history-tab').click();
