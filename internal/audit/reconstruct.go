@@ -17,12 +17,16 @@ type Candidate struct {
 }
 
 type RecordedCall struct {
-	Request       int        `json:"request"`
-	PrecedingUser int        `json:"preceding_user,omitempty"`
-	Kind          string     `json:"kind"`
-	Assignment    *Candidate `json:"assignment,omitempty"`
-	Result        int        `json:"result,omitempty"`
-	Outcome       string     `json:"outcome"`
+	Decision      Decision        `json:"decision"`
+	Context       ContextEvidence `json:"context"`
+	ContextAt     int             `json:"context_at,omitempty"`
+	Tool          string          `json:"tool,omitempty"`
+	Request       int             `json:"request"`
+	PrecedingUser int             `json:"preceding_user,omitempty"`
+	Kind          string          `json:"kind"`
+	Assignment    *Candidate      `json:"assignment,omitempty"`
+	Result        int             `json:"result,omitempty"`
+	Outcome       string          `json:"outcome"`
 }
 
 type Reconstruction struct {
@@ -34,11 +38,14 @@ type Reconstruction struct {
 }
 
 type reconstructionReader struct {
-	report  Reconstruction
-	reveal  bool
-	anchor  int
-	turn    string
-	pending map[string]int
+	report      Reconstruction
+	reveal      bool
+	anchor      int
+	turn        string
+	pending     map[string]int
+	context     ContextEvidence
+	contextAt   int
+	contextUsed bool
 }
 
 func (r *reconstructionReader) candidate(pos int, text string) *Candidate {
@@ -78,6 +85,8 @@ func Reconstruct(ctx context.Context, agent, path, session string, reveal bool) 
 func (r *reconstructionReader) boundary() {
 	r.anchor = 0
 	r.turn = ""
+	r.context = ContextEvidence{}
+	r.contextAt = 0
 }
 
 func (r *reconstructionReader) row(first int, events []observe.Event, raw []byte) error {
@@ -115,6 +124,8 @@ func (r *reconstructionReader) row(first int, events []observe.Event, raw []byte
 			r.turn = e.TurnID
 		}
 		switch e.Kind {
+		case "session.context":
+			r.settings(pos, e, raw)
 		case "message.user":
 			// One candidate per native message. A child can receive an assignment
 			// through a user-role message, which cannot establish who requested it.
@@ -123,6 +134,12 @@ func (r *reconstructionReader) row(first int, events []observe.Event, raw []byte
 			}
 			obj := extractObjective(e, raw)
 			if obj.Kind == "user" {
+				if e.Agent == "claude" {
+					r.settings(pos, e, raw)
+				} else if r.contextAt != 0 && (r.anchor > r.contextAt || r.contextUsed) {
+					r.context = ContextEvidence{}
+					r.contextAt = 0
+				}
 				r.anchor = 0
 				if c := r.candidate(pos, obj.Text); c != nil {
 					r.report.Instructions = append(r.report.Instructions, *c)
@@ -130,7 +147,17 @@ func (r *reconstructionReader) row(first int, events []observe.Event, raw []byte
 				}
 			}
 		case "tool.requested":
-			call := RecordedCall{Request: pos, PrecedingUser: r.anchor, Kind: "tool", Outcome: "unobserved"}
+			if e.Agent == "claude" && (e.NativeType != "assistant" || !assistantRequest(raw)) {
+				return errors.New("unexpected Claude tool request origin")
+			}
+			call := RecordedCall{Decision: Decision{State: "unknown"}, Context: r.context, ContextAt: r.contextAt, Request: pos, PrecedingUser: r.anchor, Kind: "tool", Outcome: "unobserved"}
+			r.contextUsed = true
+			if r.reveal {
+				call.Tool = e.ToolName
+			}
+			if e.Agent == "codex" && e.ToolName == "exec_command" {
+				call.Context.Elevation = extractContext(e, raw).Elevation
+			}
 			if e.ToolName == "Task" || e.ToolName == "Agent" || e.ToolName == "spawn_agent" || e.ToolName == "collaboration.spawn_agent" {
 				if obj := extractObjective(e, raw); obj.Kind == "delegation" {
 					call.Kind = "delegation"
@@ -147,6 +174,7 @@ func (r *reconstructionReader) row(first int, events []observe.Event, raw []byte
 			call := &r.report.Calls[k]
 			delete(r.pending, e.ToolCallID)
 			call.Result = pos
+			call.Decision = recordedDecision(e, raw, pos, len(events) == 1)
 			call.Outcome = "unknown"
 			if e.IsError != nil {
 				if *e.IsError {
