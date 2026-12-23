@@ -36,7 +36,7 @@ Text shows up to 12 requests. In a long session it prioritizes rejected or unres
 | `unknown` or `unresolved` | No supported per-call decision, or a decision that cannot be attributed safely. A multi-result row cannot supply a unique decision for each result. |
 | `context` | Recorded Claude permission mode or Codex approval policy and sandbox setting. An elevation request is an attempt. These settings do not establish user approval. |
 
-AgentView skips recognized provider bookkeeping and reminder blocks. Uninterpreted rows can break continuity. The reader rejects duplicate or unmatched call IDs, repeated source identities, partial tails and ambiguous JSON fields. The limits below also apply to reconstruction. For a missing link, inspect the original source positions. For evidence from a separate child transcript, use `agentview verify --related` with the parent file and explicit child files.
+AgentView skips recognized provider bookkeeping and reminder blocks. Uninterpreted rows can break continuity. An older Codex function output with a native item ID but no call ID is a gap in reconstruction. It cannot resolve a pending request. Policy and inventory modes reject it. The reader rejects duplicate or unmatched call IDs, repeated source identities, partial tails and ambiguous JSON fields. The limits below also apply to reconstruction. For a missing link, inspect the original source positions. For evidence from a separate child transcript, use `agentview verify --related` with the parent file and explicit child files.
 
 Reconstruction reads one transcript and makes no automatic drift verdict. Use the policy workflow below to test a specific hypothesis against declared rules.
 
