@@ -23,6 +23,14 @@ type Source struct {
 // ReadSession reads one explicitly selected Claude or Codex JSONL session.
 // It retains only normalized tool names, positions, and explicit result status.
 func ReadSession(ctx context.Context, agent, path, session string) (Source, error) {
+	return readSession(ctx, agent, path, session, nil)
+}
+
+// visit receives one normalized row and its first position after validation.
+// Callers must discard all observations if the snapshot fails a later check.
+type rowVisitor func(int, []observe.Event, []byte) error
+
+func readSession(ctx context.Context, agent, path, session string, visit rowVisitor) (Source, error) {
 	var out Source
 	if ctx == nil {
 		return out, errors.New("context is required")
@@ -71,7 +79,9 @@ func ReadSession(ctx context.Context, agent, path, session string) (Source, erro
 			if rec.Diagnostic != "" {
 				return Source{}, errors.New("source contains an unreadable or changed record")
 			}
-			for _, ev := range n.Normalize(rec, time.Unix(0, 0).UTC()) {
+			events := n.Normalize(rec, time.Unix(0, 0).UTC())
+			first := position + 1
+			for _, ev := range events {
 				position++
 				if position > maxEvents {
 					return Source{}, errors.New("source exceeds 100000 events")
@@ -125,6 +135,11 @@ func ReadSession(ctx context.Context, agent, path, session string) (Source, erro
 					out.Origin[position] = req.Position
 					out.Events = append(out.Events, Request{Position: position, Tool: req.Tool, Check: check})
 					delete(requests, ev.ToolCallID)
+				}
+			}
+			if visit != nil {
+				if err := visit(first, events, rec.Data); err != nil {
+					return Source{}, err
 				}
 			}
 		}
