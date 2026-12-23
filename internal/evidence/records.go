@@ -91,6 +91,14 @@ type Decision struct {
 	Retrospective     bool
 }
 type Proposition struct {
+	WindowStart           uint64
+	Sources               []Ref
+	Members               []Ref
+	InventoryClosed       bool
+	Metric                *MetricRequirement
+	Environment, Workload string
+	PreviousMethod        *Ref
+
 	Key        Key
 	Kind       PropositionKind
 	Subject    Ref
@@ -140,6 +148,8 @@ type Relation struct {
 	Blocker  string
 }
 type RuleSet struct {
+	Issuers []Ref
+
 	Version uint16
 	Rules   []Rule
 }
@@ -261,6 +271,8 @@ type AttemptBody struct {
 	State   Execution
 }
 type ArtifactBody struct {
+	Subject *Subject
+
 	ArtifactKind string
 	Resource     Ref
 	Version      string
@@ -277,6 +289,7 @@ const (
 )
 
 type EffectBody struct {
+	Point           uint64
 	Resource        Ref
 	Before          *Ref
 	After           *Ref
@@ -295,6 +308,8 @@ type ClaimBody struct {
 	Target      *Ref
 }
 type VerifierBody struct {
+	Definition *Method
+
 	Family, Implementation, Version, Selector, Predicate string
 	Inputs                                               []Ref
 	Environment                                          map[string]string
@@ -307,6 +322,14 @@ type Measure struct {
 	Procedure *Ref
 }
 type ObservationBody struct {
+	Evaluated   *Ref
+	Tested      PropositionKind
+	Point       uint64
+	Method      Ref
+	Member      *Ref
+	Measurement *MetricMeasurement
+	Suite       *SuiteInput
+
 	Call              *NativeCall
 	Attempt           *Ref
 	State             *Ref
