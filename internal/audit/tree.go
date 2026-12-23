@@ -13,6 +13,7 @@ import (
 )
 
 type TreeReport struct {
+	GitHub   *GitHubEvidence   `json:"github,omitempty"`
 	Version  int               `json:"version"`
 	Agent    string            `json:"agent"`
 	Sources  []string          `json:"sources"`

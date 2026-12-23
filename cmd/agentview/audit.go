@@ -11,11 +11,16 @@ import (
 
 	"github.com/shbhmrzd/agentview/internal/audit"
 	"github.com/shbhmrzd/agentview/internal/evidence"
+	"github.com/shbhmrzd/agentview/internal/githubproof"
 )
 
-const auditUsage = "agentview audit --file <session.jsonl> --policy <policy.json> [--json]\n       agentview audit --inventory --file <session.jsonl> --agent <claude|codex> --session <id>\n       agentview audit --reconstruct --file <session.jsonl> --agent <claude|codex> --session <id> [--related <file> ...] [--evidence <file>] [--include-content] [--json]"
+const auditUsage = "agentview audit --file <session.jsonl> --policy <policy.json> [--json]\n       agentview audit --inventory --file <session.jsonl> --agent <claude|codex> --session <id>\n       agentview audit --reconstruct --file <session.jsonl> --agent <claude|codex> --session <id> [--related <file> ...] [--evidence <file>] [--github-pr OWNER/REPO#NUMBER [--github-auth]] [--include-content] [--json]"
 
 func runAudit(ctx context.Context, args []string, out, errOut io.Writer) int {
+	return runAuditWithGitHub(ctx, args, out, errOut, githubproof.Fetch)
+}
+
+func runAuditWithGitHub(ctx context.Context, args []string, out, errOut io.Writer, fetch githubFetch) int {
 	flags := flag.NewFlagSet("audit", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	path := flags.String("file", "", "")
@@ -42,10 +47,13 @@ func runAudit(ctx context.Context, args []string, out, errOut io.Writer) int {
 		bundle = path
 		return nil
 	})
+	var target pullTarget
+	flags.Func("github-pr", "read a single GitHub.com PR", target.set)
+	flags.BoolVar(&target.auth, "github-auth", false, "use AGENTVIEW_GITHUB_TOKEN")
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(out, auditUsage)
-		fmt.Fprintln(out, "Reconstruct recorded assignments and permission evidence without a policy. Add --related for each child or descendant file, and optionally --evidence for scoped rules and imported outcomes. Add --include-content to reveal tool names and objective previews. Inventory prints tool names. Use --policy for manual drift and permission review. See docs/audit.md.")
+		fmt.Fprintln(out, "Reconstruct recorded assignments and permission evidence without a policy. Add --related for each child or descendant file, and optionally --evidence for scoped rules and imported outcomes. Add --include-content to reveal tool names and objective previews. Inventory prints tool names. Use --policy for manual drift and permission review. Only --github-pr performs a GitHub.com lookup. Add --github-auth to use AGENTVIEW_GITHUB_TOKEN. See docs/audit.md.")
 		return 0
 	}
 	explicit := *policy == "" && *agent != "" && *session != ""
@@ -61,6 +69,9 @@ func runAudit(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if len(related) > 0 && !*reconstruct || bundle != "" && len(related) == 0 {
 		valid = false
 	}
+	if target.repo != "" && !*reconstruct || target.auth && target.repo == "" {
+		valid = false
+	}
 	if err != nil || flags.NArg() != 0 || *path == "" || !valid {
 		fmt.Fprintln(errOut, auditUsage)
 		return 2
@@ -71,10 +82,14 @@ func runAudit(ctx context.Context, args []string, out, errOut io.Writer) int {
 			fmt.Fprintln(errOut, "audit:", err)
 			return 1
 		}
+		if err = target.attach(ctx, fetch, &tree); err != nil {
+			fmt.Fprintln(errOut, "audit:", err)
+			return 1
+		}
 		if *asJSON {
 			err = json.NewEncoder(out).Encode(tree)
 		} else {
-			_, err = io.WriteString(out, treeSummary(tree, *reveal))
+			_, err = io.WriteString(out, treeSummary(tree, *reveal)+githubSummary(tree.GitHub))
 		}
 		if err != nil {
 			fmt.Fprintln(errOut, "audit: cannot write report")
@@ -88,10 +103,14 @@ func runAudit(ctx context.Context, args []string, out, errOut io.Writer) int {
 			fmt.Fprintln(errOut, "audit:", err)
 			return 1
 		}
+		if err = target.attach(ctx, fetch, &report); err != nil {
+			fmt.Fprintln(errOut, "audit:", err)
+			return 1
+		}
 		if *asJSON {
 			err = json.NewEncoder(out).Encode(report)
 		} else {
-			_, err = io.WriteString(out, reconstructionSummary(report, *reveal))
+			_, err = io.WriteString(out, reconstructionSummary(report, *reveal)+githubSummary(report.GitHub))
 		}
 		if err != nil {
 			fmt.Fprintln(errOut, "audit: cannot write report")

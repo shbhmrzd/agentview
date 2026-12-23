@@ -1,6 +1,6 @@
 # Review goal drift and authority
 
-Use `agentview audit` to reconstruct recorded work or to compare a task against your own rules. The command reads local files without contacting an agent or service. It never executes transcript commands or changes permissions.
+Use `agentview audit` to reconstruct recorded work or to compare a task against your own rules. The command reads local files. Only an explicit `--github-pr` lookup contacts GitHub.com. It never executes transcript commands or changes permissions.
 
 ## Reconstruct a session without writing a policy
 
@@ -22,7 +22,7 @@ agentview audit --reconstruct --agent codex --session "$SESSION_ID" --file "$FIL
 agentview audit --reconstruct --agent codex --session "$SESSION_ID" --file "$FILE" --json
 ```
 
-Text shows up to 12 requests. In a long session it prioritizes rejected or unresolved decisions, then delegations and requests for elevated access. JSON returns every call in request order with positions, decision sources, settings and gaps. Use `--include-content` only on a private screen or in a private file. It adds tool names and previews of up to 240 Unicode characters per instruction or assignment. These may contain secrets. Tool result bodies and other arguments stay out of the report. All modes run locally.
+Text shows up to 12 requests. In a long session it prioritizes rejected or unresolved decisions, then delegations and requests for elevated access. JSON returns every call in request order with positions, decision sources, settings and gaps. Use `--include-content` only on a private screen or in a private file. It adds tool names and previews of up to 240 Unicode characters per instruction or assignment. These may contain secrets. Tool result bodies and other arguments stay out of the report. Reconstruction works offline unless you request GitHub evidence.
 
 ### What counts as evidence
 
@@ -42,7 +42,7 @@ Reconstruction reads one transcript and makes no automatic drift verdict. Use th
 
 ## Trace authority across agents
 
-Use `audit --reconstruct` with one `--related` per child or descendant transcript. The files must come from the same provider. Only the root requires an explicit session ID. AgentView uses the recorded owner of each additional file. The command reads local files and never contacts the provider or carries out permissions.
+Use `audit --reconstruct` with one `--related` per child or descendant transcript. The files must come from the same provider. Only the root requires an explicit session ID. AgentView uses the recorded owner of each additional file. The command reads local files and never carries out permissions.
 
 ```sh
 go run ./cmd/agentview audit --reconstruct --agent codex --session demo-root \
@@ -97,6 +97,22 @@ The reviewer can use `exec_command` for `github.pr.view`. The merge at S1 #3 exc
 Add `"operations": ["github.pr.view"]` to a launch rule to constrain recognized operations alongside exact tool names and depth. Each ancestor must cover the operation for a positive match. When a supported shell or GitHub tool has only a tool-level rule, an empty operation list or an ambiguous invocation, its operation scope stays unknown unless another boundary establishes a violation. Ordinary tools still use exact tool rules. Operation limits apply to reconstruction with related files. The separate manual policy command retains its tool-level semantics.
 
 The reader recognizes a small set of literal `gh pr view`, `gh pr merge`, `gh pr create`, `gh workflow run`, `gh run rerun` and `git push` commands, selected `gh api` requests and GitHub MCP pull request reads and merges. Available labels are `github.pr.view`, `github.pr.merge`, `github.pr.create`, `github.workflow.run`, `github.workflow.rerun` and `git.push`. A Git remote need not be GitHub. The fixed operation labels appear even when content is hidden. Raw command text stays out of the report. Shell chains, wrappers and unsupported syntax can leave actions unknown. This is a review aid, not a shell interpreter or enforcement mechanism.
+
+## Compare merge requests with GitHub
+
+Add `--github-pr 'OWNER/REPO#NUMBER'` to either reconstruction command to check a PR independently. This example compares **synthetic requests** with **a real GitHub PR**. The fixture deliberately names the same PR and revision as the real merge. It illustrates why a match cannot prove who caused the merge.
+
+```sh
+go run ./cmd/agentview audit --reconstruct --agent codex --session review-root \
+  --file examples/audit/actions/root.jsonl --related examples/audit/actions/child.jsonl \
+  --evidence examples/audit/actions/scope.json --github-pr 'shbhmrzd/agentview#237'
+```
+
+- AgentView validates the local evidence first. It then requests the selected pull request from `https://api.github.com`. Only the CLI argument selects the repository and PR. No transcript content or scope file is uploaded. No redirects are followed. The response limit is 1 MiB and the timeout is 10 seconds.
+- Public lookups are anonymous. For a private repository, supply a token with read-only pull request access in `AGENTVIEW_GITHUB_TOKEN` and add `--github-auth`. No ambient GitHub CLI credentials are used. A failed lookup returns an error and no partial success report. Omit the lookup to run offline.
+- Opting in adds the selected target and head SHA to the output. For merged PRs it also shows the account, timestamp and merge commit from [GitHub's PR endpoint](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request). An unmerged PR may have a test merge commit. That commit is ignored. Treat the report as sensitive even without `--include-content`.
+- GitHub describes the PR at lookup time. Each recognized merge attempt in the root and linked files is compared separately. `target_and_revision` requires the repository, number and an explicit matching head. `target_only` means the request did not pin the head. `different_revision`, `missing_repository` and `different_target` identify mismatches or gaps. No repository is inferred from the working directory. `--json` includes every comparison.
+- A match never changes a scope decision, attributes the merge to an agent, or replaces an imported receipt. A reviewer, automation or another attempt could have merged the same revision. This lookup does not verify CI, branch protections, Git pushes, deployment or changes on other services.
 
 ## Try a policy-based review
 

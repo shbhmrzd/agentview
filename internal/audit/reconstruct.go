@@ -36,11 +36,12 @@ type RecordedCall struct {
 }
 
 type Reconstruction struct {
-	Version      int            `json:"version"`
-	Positions    int            `json:"positions"`
-	Gaps         []int          `json:"gaps"`
-	Instructions []Candidate    `json:"instructions"`
-	Calls        []RecordedCall `json:"calls"`
+	GitHub       *GitHubEvidence `json:"github,omitempty"`
+	Version      int             `json:"version"`
+	Positions    int             `json:"positions"`
+	Gaps         []int           `json:"gaps"`
+	Instructions []Candidate     `json:"instructions"`
+	Calls        []RecordedCall  `json:"calls"`
 }
 
 type reconstructionReader struct {

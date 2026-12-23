@@ -4,11 +4,15 @@ A local browser for investigating coding-agent sessions: inspect tool failures, 
 
 **Status: local browser preview.** Browse Claude Code and Codex sessions, navigate recorded agent relationships, inspect history or live activity, and examine available token and tool metrics. Saved Rovo snapshots appear automatically from both the current and legacy session folders. [Copilot CLI sessions](docs/dashboard.md) are available with `--include-copilot`, including participant filters for interleaved events. [Grok Build](docs/grok.md) supports explicit CLI files. The optional CLI index saves searchable JSONL metadata locally. AgentView leaves agent processes independent.
 
-AgentView is useful when a long transcript makes it hard to connect a command to its result, a child agent's work, or the parent's next reply. It suits developers debugging their own agent-assisted work and maintainers investigating supported transcript formats. Everything runs locally; AgentView reads files and leaves the agent processes independent.
+AgentView is useful when a long transcript makes it hard to connect a command to its result, a child agent's work, or the parent's next reply. It suits developers debugging their own agent-assisted work and maintainers investigating supported transcript formats. AgentView works offline by default and leaves agent processes independent. An explicit `audit --reconstruct --github-pr` lookup can read one PR from GitHub.com.
 
 ![AgentView showing a failed test result, its matched input payload, and links to the full request and following reply.](docs/images/debugging-failure.png)
 
 *Bundled synthetic demo: inspect the failed command and its input without running an agent or making a model call.*
+
+## Did the agent request a read or a merge?
+
+[Try the two-request example](docs/audit.md#distinguish-a-read-from-a-merge). Both requests use the same shell tool. A read-only operation rule allows `gh pr view` and flags `gh pr merge`. You can also [compare recorded requests with one GitHub PR](docs/audit.md#compare-merge-requests-with-github). GitHub can confirm a merged revision even when the tool result is missing. The account alone cannot identify the agent responsible.
 
 ## Trace authority across agents
 
