@@ -34,7 +34,7 @@ func LinkDelegationTree(ctx context.Context, sources [][]observe.Event) ([]TreeL
 	// childInventory indexes only the related files. Its one-based child
 	// number then matches the corresponding zero-based slot in sources.
 	inv := childInventory{sources: make([]handoffSource, len(sources)-1), byID: handoffIndex{}, byPath: handoffIndex{}}
-	root := handoffIdentity(sources[0])
+	root := sourceIdentity(sources[0], true)
 	// A descendant cannot reuse the recorded root identity.
 	if root.agent == "codex" {
 		inv.byID.note(root.session, -1)
@@ -44,7 +44,7 @@ func LinkDelegationTree(ctx context.Context, sources [][]observe.Event) ([]TreeL
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		child := handoffIdentity(sources[i])
+		child := sourceIdentity(sources[i], true)
 		inv.sources[i-1] = child
 		inv.byID.note(child.owner(), i)
 		inv.byPath.note(child.task, i)
@@ -67,6 +67,9 @@ func LinkDelegationTree(ctx context.Context, sources [][]observe.Event) ([]TreeL
 			// Keep its own session and source intact for directChildOf.
 			p.agentID, p.parent = "", ""
 		}
+		if p.valid && p.agent == "claude" {
+			parent = treePairs(parent)
+		}
 		x := indexLaunches(parent)
 		for i := range parent {
 			if err := ctx.Err(); err != nil {
@@ -76,7 +79,7 @@ func LinkDelegationTree(ctx context.Context, sources [][]observe.Event) ([]TreeL
 				continue
 			}
 			d := Delegation{Request: i + 1, Status: "ambiguous"}
-			d.link(parent, p, x, inv)
+			d.link(parent, p, x, inv, true)
 			edge := TreeLink{Parent: pi, Request: i + 1, Receipt: d.Receipt, Child: d.Child, Reason: d.Reason}
 			if edge.Reason == "child_identity_conflict" {
 				edge.Reason = "identity_conflict"
@@ -110,4 +113,25 @@ func LinkDelegationTree(ctx context.Context, sources [][]observe.Event) ([]TreeL
 		result = append(result, edge)
 	}
 	return result, ctx.Err()
+}
+
+// The ordinary streaming tracker interrupts pending calls at every unknown
+// record. Replay only for a validated Claude snapshot where all remaining
+// unsupported records are neutral to tool identity. This does not establish
+// a child return or remove a coverage gap from the audit.
+func treePairs(events []observe.Event) []observe.Event {
+	tracker := observe.NewCallTracker(nil)
+	defer tracker.Close()
+	out := make([]observe.Event, len(events))
+	for i, e := range events {
+		if !treeNeutral(e) {
+			tracker.Apply(&e)
+		}
+		out[i] = e
+	}
+	return out
+}
+
+func treeNeutral(e observe.Event) bool {
+	return pairingNeutral(e) || e.Kind == "record.unsupported" && e.Agent == "claude" && e.NativeType == "system:informational"
 }

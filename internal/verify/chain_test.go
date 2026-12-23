@@ -3,6 +3,7 @@ package verify
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/shbhmrzd/agentview/internal/observe"
@@ -70,6 +71,42 @@ func TestTreeCompetingParentsInvalidateDescendants(t *testing.T) {
 		got, err := LinkDelegationTree(context.Background(), sources)
 		if err != nil || len(got) != 4 || got[0].Child == 0 || got[1].Child == 0 || got[2].Child != 0 || got[3].Child != 0 || got[2].Reason != "identity_conflict" || got[3].Reason != "identity_conflict" {
 			t.Fatalf("%+v %v", got, err)
+		}
+	}
+}
+
+func TestTreeSeparatesLaunchIdentityFromCompletion(t *testing.T) {
+	const request = `{"type":"assistant","sessionId":"main","message":{"role":"assistant","content":[{"type":"tool_use","name":"Agent","id":"ask","input":{"prompt":"inspect"}}]}}`
+	const gap = `{"type":"attachment","sessionId":"main","attachment":{"type":"queued_command","content":"untrusted text"}}`
+	const info = `{"type":"system","subtype":"informational","sessionId":"main"}`
+	const result = `{"type":"user","sessionId":"main","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ask","content":[{"type":"text","text":"wrapper"}]}]},"toolUseResult":{"agentId":"worker","status":"completed","content":[{"type":"text","text":"part one"},{"type":"text","text":"part two"}]}}`
+	child := handoffRead(t, "claude", `{"type":"assistant","sessionId":"main","agentId":"worker","message":{"role":"assistant","content":"partial"}}`)
+	for _, middle := range []string{gap, info} {
+		parent := handoffRead(t, "claude", request, middle, result)
+		oldCall := parent[2].Call
+		links, err := LinkDelegationTree(context.Background(), [][]observe.Event{parent, child})
+		if err != nil || len(links) != 1 || links[0].Child != 1 || links[0].Receipt != 3 {
+			t.Fatalf("%v %+v", err, links)
+		}
+		if parent[2].Call != oldCall || parent[2].AgentReturn != nil || !parent[1].UninterpretedRecord() {
+			t.Fatal("tree rewrote source evidence")
+		}
+		d := AnalyzeDelegations(parent, [][]observe.Event{child})
+		if len(d) != 1 || d[0].Child != 0 || d[0].Return != 0 {
+			t.Fatal("weakened return proof")
+		}
+	}
+	for _, rows := range [][]string{
+		{request, `{"type":"unknown","sessionId":"main"}`, result},
+		{request, gap, strings.Replace(result, "completed", "failed", 1)},
+		{request, gap, strings.Replace(result, `"tool_use_id":"ask"`, `"tool_use_id":"other"`, 1)},
+		{request, gap, strings.Replace(result, `"tool_use_id":"ask"`, `"tool_use_id":"ask","is_error":true`, 1)},
+		{request, gap, strings.Replace(result, `"content":[{"type":"tool_result"`, `"content":[{"type":"text","text":"extra"},{"type":"tool_result"`, 1)},
+	} {
+		parent := handoffRead(t, "claude", rows...)
+		links, err := LinkDelegationTree(context.Background(), [][]observe.Event{parent, child})
+		if err != nil || len(links) != 1 || links[0].Child != 0 {
+			t.Fatalf("ambiguous link %+v %v", links, err)
 		}
 	}
 }

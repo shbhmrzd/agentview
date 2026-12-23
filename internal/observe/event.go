@@ -27,6 +27,9 @@ type Event struct {
 	// Decoded Claude completion evidence used while scanning history. The
 	// original message/result remains Content; do not export a second payload.
 	AgentReturn *AgentReturn `json:"-"`
+	// ClaudeLaunchID records a single structured launch identity only. It
+	// cannot establish that a child's answer was returned or received.
+	ClaudeLaunchID string `json:"-"`
 	// Claude-only native details read by internal/verify; never exported.
 	// NativeSubtype is an attachment record's attachment.type. ChangedFilePath
 	// is an edited_text_file attachment's filename, set only with content.
