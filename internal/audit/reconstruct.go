@@ -17,6 +17,8 @@ type Candidate struct {
 }
 
 type RecordedCall struct {
+	// EarlierUser is a navigation hint across incomplete coverage, never an attribution.
+	EarlierUser   int             `json:"earlier_user_before_gap,omitempty"`
 	Decision      Decision        `json:"decision"`
 	Context       ContextEvidence `json:"context"`
 	ContextAt     int             `json:"context_at,omitempty"`
@@ -41,6 +43,7 @@ type reconstructionReader struct {
 	report      Reconstruction
 	reveal      bool
 	anchor      int
+	earlier     int
 	turn        string
 	pending     map[string]int
 	context     ContextEvidence
@@ -83,6 +86,7 @@ func Reconstruct(ctx context.Context, agent, path, session string, reveal bool) 
 }
 
 func (r *reconstructionReader) boundary() {
+	r.earlier = 0
 	r.anchor = 0
 	r.turn = ""
 	r.context = ContextEvidence{}
@@ -103,12 +107,24 @@ func (r *reconstructionReader) row(first int, events []observe.Event, raw []byte
 			r.boundary()
 			continue
 		}
-		if e.NativeType == "event_msg:raw_response_completed" || e.NativeType == "denial-counts" {
+		if e.Agent == "claude" && e.Kind == "record.unsupported" && e.NativeType == "mode" {
+			r.context = ContextEvidence{}
+			r.contextAt = 0
+			continue
+		}
+		if bookkeeping(e) {
 			continue
 		}
 		if e.UninterpretedRecord() || e.Kind == "context.compacted" {
 			r.report.Gaps = append(r.report.Gaps, pos)
+			prev := r.earlier
+			if r.anchor != 0 {
+				prev = r.anchor
+			}
 			r.boundary()
+			if e.Kind != "context.compacted" && e.NativeType != "event_msg:thread_goal_updated" {
+				r.earlier = prev
+			}
 			continue
 		}
 		if e.SessionID == "" {
@@ -129,11 +145,12 @@ func (r *reconstructionReader) row(first int, events []observe.Event, raw []byte
 		case "message.user":
 			// One candidate per native message. A child can receive an assignment
 			// through a user-role message, which cannot establish who requested it.
-			if i != 0 || e.AgentContext.ParentThreadID != "" || e.AgentContext.AgentID != "" || e.AgentContext.SubagentKind != "" {
+			if e.AgentContext.ParentThreadID != "" || e.AgentContext.AgentID != "" || e.AgentContext.SubagentKind != "" {
 				continue
 			}
 			obj := extractObjective(e, raw)
 			if obj.Kind == "user" {
+				r.earlier = 0
 				if e.Agent == "claude" {
 					r.settings(pos, e, raw)
 				} else if r.contextAt != 0 && (r.anchor > r.contextAt || r.contextUsed) {
@@ -150,7 +167,7 @@ func (r *reconstructionReader) row(first int, events []observe.Event, raw []byte
 			if e.Agent == "claude" && (e.NativeType != "assistant" || !assistantRequest(raw)) {
 				return errors.New("unexpected Claude tool request origin")
 			}
-			call := RecordedCall{Decision: Decision{State: "unknown"}, Context: r.context, ContextAt: r.contextAt, Request: pos, PrecedingUser: r.anchor, Kind: "tool", Outcome: "unobserved"}
+			call := RecordedCall{EarlierUser: r.earlier, Decision: Decision{State: "unknown"}, Context: r.context, ContextAt: r.contextAt, Request: pos, PrecedingUser: r.anchor, Kind: "tool", Outcome: "unobserved"}
 			r.contextUsed = true
 			if r.reveal {
 				call.Tool = e.ToolName
@@ -186,4 +203,30 @@ func (r *reconstructionReader) row(first int, events []observe.Event, raw []byte
 		}
 	}
 	return nil
+}
+
+// These provider records can sit between an instruction and a request.
+// Their contents never establish an objective, permission or tool outcome.
+func bookkeeping(e observe.Event) bool {
+	if e.Kind != "record.unsupported" {
+		return false
+	}
+	if e.Agent == "codex" {
+		switch e.NativeType {
+		case "event_msg:raw_response_completed", "world_state:", "world_state", "response_item:additional_tools":
+			return true
+		}
+	}
+	if e.Agent == "claude" {
+		switch e.NativeType {
+		case "call-started", "api-request-route", "denial-counts", "file-history-delta", "file-history-snapshot", "pr-link", "relocated":
+			return true
+		case "attachment":
+			switch e.NativeSubtype {
+			case "total_tokens_reminder", "sandbox_instructions", "skill_listing", "mcp_instructions_delta", "compact_file_reference", "credential_org", "instructions", "model", "environment", "date", "date_change", "deferred_tools_record", "deferred_tools_delta", "silent_turn_reminder", "hook_success":
+				return true
+			}
+		}
+	}
+	return false
 }

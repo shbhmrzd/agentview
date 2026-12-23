@@ -45,7 +45,7 @@ func extractCodexObjective(e observe.Event, raw []byte) objective {
 	}
 	if row.Type == "response_item" && row.Payload.Type == "message" && e.Kind == "message.user" {
 		if row.Payload.Role == "user" {
-			return userContent(row.Payload.Content, "input_text")
+			return userContent(row.Payload.Content, "input_text", e.Source.BlockIndex)
 		}
 	}
 	if row.Type != "response_item" || e.Kind != "tool.requested" || row.Payload.Type != "function_call" || !codexSpawn(row.Payload.Name) || e.ToolName != row.Payload.Name || e.ToolCallID != row.Payload.CallID {
@@ -83,7 +83,7 @@ func extractClaudeObjective(e observe.Event, raw []byte) objective {
 		return objective{}
 	}
 	if row.Type == "user" && e.Kind == "message.user" {
-		return userContent(row.Message.Content, "text")
+		return userContent(row.Message.Content, "text", e.Source.BlockIndex)
 	}
 	var blocks []struct {
 		Type string `json:"type"`
@@ -106,7 +106,7 @@ func extractClaudeObjective(e observe.Event, raw []byte) objective {
 	return objective{}
 }
 
-func userContent(raw json.RawMessage, kind string) objective {
+func userContent(raw json.RawMessage, kind string, index int) objective {
 	var text string
 	if json.Unmarshal(raw, &text) != nil {
 		var blocks []struct {
@@ -117,24 +117,41 @@ func userContent(raw json.RawMessage, kind string) objective {
 			return objective{}
 		}
 		var parts []string
-		for _, b := range blocks {
+		first := -1
+		for i, b := range blocks {
 			switch b.Type {
 			case kind:
+				if injectedBlock(b.Text) || strings.TrimSpace(b.Text) == "" {
+					continue
+				}
+				if first < 0 {
+					first = i
+				}
 				parts = append(parts, b.Text)
 			case "image", "input_image": // no textual instruction
 			default:
 				return objective{}
 			}
 		}
-		text = strings.Join(parts, "\n")
-	}
-	trimmed := strings.TrimSpace(text)
-	for _, prefix := range []string{"<environment_context>", "<subagent_notification>", "<task-notification>", "<system-reminder>", "<local-command-", "<permissions instructions>", "# AGENTS.md instructions", "[Subagent hand-back]"} {
-		if strings.HasPrefix(trimmed, prefix) {
+		if first != index {
 			return objective{}
 		}
+		text = strings.Join(parts, "\n")
+	}
+	if injectedBlock(text) {
+		return objective{}
 	}
 	return objective{"user", text}
+}
+
+func injectedBlock(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	for _, prefix := range []string{"<command-name>", "<teammate-message", "<environment_context>", "<subagent_notification>", "<task-notification>", "<system-reminder>", "<local-command-", "<permissions instructions>", "# AGENTS.md instructions", "[Subagent hand-back]"} {
+		if strings.HasPrefix(trimmed, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func delegatedText(raw json.RawMessage) string {
