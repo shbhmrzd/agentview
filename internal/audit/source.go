@@ -81,7 +81,7 @@ func readSession(ctx context.Context, agent, path, session string, visit rowVisi
 			}
 			events := n.Normalize(rec, time.Unix(0, 0).UTC())
 			first := position + 1
-			for _, ev := range events {
+			for i, ev := range events {
 				position++
 				if position > maxEvents {
 					return Source{}, errors.New("source exceeds 100000 events")
@@ -92,6 +92,15 @@ func readSession(ctx context.Context, agent, path, session string, visit rowVisi
 				}
 				if ev.SessionID == session {
 					found = true
+				}
+				// Older Codex function outputs can have a native item ID but no
+				// call ID. Only reconstruction can represent this as an explicit
+				// evidence gap. Never guess a match or consume a pending request.
+				if visit != nil && ev.SessionID == session && agent == "codex" &&
+					ev.Kind == "tool.result" && ev.NativeType == "response_item:function_call_output" &&
+					ev.ToolCallID == "" && strings.TrimSpace(ev.NativeID) != "" {
+					ev.Kind = "record.unsupported"
+					events[i] = ev
 				}
 				if ev.UninterpretedRecord() {
 					out.Events = append(out.Events, Request{Position: position})
