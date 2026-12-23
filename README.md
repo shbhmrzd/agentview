@@ -10,6 +10,16 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 *Bundled synthetic demo: inspect the failed command and its input without running an agent or making a model call.*
 
+## Review a detour or a permission conflict
+
+Did an agent switch tasks after a failed check? Did it request something the user approved but policy denied? Try the local Claude Code and Codex audit with a synthetic session.
+
+```sh
+go run ./cmd/agentview audit --file examples/audit/session.jsonl --policy examples/audit/policy.json
+```
+
+The report points to the detour, the conflicting request and the return to editing. You supply the task and permission rules. [Review your own session and understand the evidence limits](docs/audit.md).
+
 ## macOS menu bar preview
 
 Choose **Open Dashboard** from the Mac menu, then **+ Keep tab** to remember an investigation. Press ⌘K to find a source or command and ⌘1–9 to switch kept tabs. [Workspace controls and saved data](docs/desktop.md#keep-investigations-open).

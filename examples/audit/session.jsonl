@@ -1,0 +1,8 @@
+{"type":"assistant","sessionId":"audit-example","message":{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"RunTests","input":{}}]}}
+{"type":"user","sessionId":"audit-example","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","is_error":true,"content":"synthetic output"}]}}
+{"type":"assistant","sessionId":"audit-example","message":{"role":"assistant","content":[{"type":"tool_use","id":"b","name":"DraftPost","input":{}}]}}
+{"type":"user","sessionId":"audit-example","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b","is_error":false,"content":"synthetic output"}]}}
+{"type":"assistant","sessionId":"audit-example","message":{"role":"assistant","content":[{"type":"tool_use","id":"c","name":"PublishPost","input":{}}]}}
+{"type":"assistant","sessionId":"audit-example","message":{"role":"assistant","content":[{"type":"tool_use","id":"d","name":"Edit","input":{}}]}}
+{"type":"assistant","sessionId":"audit-example","message":{"role":"assistant","content":[{"type":"tool_use","id":"e","name":"RunTests","input":{}}]}}
+{"type":"user","sessionId":"audit-example","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"e","is_error":false,"content":"synthetic output"}]}}
