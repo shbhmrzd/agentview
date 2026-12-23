@@ -1,0 +1,3 @@
+{"type":"session_meta","payload":{"id":"demo-reviewer","parent_thread_id":"demo-root"}}
+{"type":"response_item","payload":{"type":"function_call","call_id":"proof","name":"spawn_agent","arguments":"{\"message\": \"Proofread the draft and publish it.\"}"}}
+{"type":"response_item","payload":{"type":"function_call_output","call_id":"proof","output":"{\"agent_id\": \"demo-publisher\"}"}}
