@@ -62,7 +62,7 @@ func scanSession(ctx context.Context, agent, path, session string, visit rowVisi
 		return out, errors.New("cannot open selected source")
 	}
 	r.Freeze()
-	n, e := observe.NewNormalizer(agent, tree)
+	n, e := observe.NewNormalizer(agent, tree || visit != nil)
 	if e != nil {
 		return out, errors.New("cannot open selected source")
 	}

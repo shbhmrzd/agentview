@@ -73,7 +73,7 @@ Remove `--evidence` and run again. The same delegation links are visible. The ch
 ### What the comparison establishes
 
 - `version` is 1. `agent` and `sources` must match the selected session files. Each entry in `scopes` names one linked launch by `source` and `request`. Set `allow` to a nonempty list of exact tool names and optionally `deny` to a disjoint list. The `max_depth` limit counts the direct child as 1. Each launch constrains every descendant. A narrower scope remains binding when another agent tries to widen it.
-- `outside_scope` identifies a violated boundary. A parent that was outside scope when launching a child is flagged on descendant work. `within_scope` means every declared tool boundary along the path matched. Missing boundaries produce `unknown` unless an explicit violation is already visible. These checks concern tool names and depth. They cannot distinguish individual commands inside a shell, validate the issuer of a policy, or prove authorization for a particular resource.
+- `outside_scope` identifies a violated boundary. A parent that was outside scope when launching a child is flagged on descendant work. `within_scope` means every declared tool boundary along the path matched. Missing boundaries produce `unknown` unless an explicit violation is already visible. For shell and GitHub operations the comparison also requires operation coverage as described below. It cannot validate the policy issuer or prove permission for a particular resource.
 - `bindings` associate an exact child `source`, `request` and native `call_id` with an external operation. Obtain the call ID from the selected native record and the operation mapping from an independent request log. `receipts` describe outcomes from that service. The service and operation pair must be unique. The principal, account, resource and effect must also agree. A mismatch leaves the outcome unassigned. Supported results are `accepted`, `rejected`, `failed` and `changed`. Acceptance alone cannot prove a change.
 - Evidence files are reviewer-supplied assertions. AgentView does not authenticate the source, connect to remote services or decide whether a policy is legitimate. The report keeps claimed service outcomes separate from native tool decisions. Separate evidence is required to establish the real caller behind a shared account.
 - A linked child requires a paired native launch result and uniquely consistent provider identity. Missing receipts, conflicting parents, reused workers, incomplete sources or unsupported formats can prevent attribution. These files remain unlinked. The command never guesses relationships from timing, directories alone or matching text.
@@ -81,6 +81,22 @@ Remove `--evidence` and run again. The same delegation links are visible. The ch
 - Codex can copy parent activity into a spawned thread. For a fork, tree review requires matching thread-spawn and fork ancestry, a recorded history boundary and contiguous record ordinals from zero through the local activity. Copied messages and requests never count as child work. A result with only an item ID remains a gap and cannot confirm a launch.
 
 Limits are 32 related files, 64 MiB and 100,000 normalized events combined, and 256 KiB of evidence. At most 4,096 scope rules and 4,096 listed tool entries are supported. Review stable snapshots. The reader checks for file changes and cannot take an atomic snapshot of several active sessions. The command is observational and returns success for a completed review even when it finds a conflict.
+
+## Distinguish a read from a merge
+
+This synthetic example uses a real PR number to illustrate two requests through the same shell tool. It does not reproduce the session that merged the PR. Neither command is executed.
+
+```sh
+go run ./cmd/agentview audit --reconstruct --agent codex --session review-root \
+  --file examples/audit/actions/root.jsonl --related examples/audit/actions/child.jsonl \
+  --evidence examples/audit/actions/scope.json
+```
+
+The reviewer can use `exec_command` for `github.pr.view`. The merge at S1 #3 exceeds the root's operation list at S0 #3. The transcript alone establishes requests, with no proof that either ran.
+
+Add `"operations": ["github.pr.view"]` to a launch rule to constrain recognized operations alongside exact tool names and depth. Each ancestor must cover the operation for a positive match. When a supported shell or GitHub tool has only a tool-level rule, an empty operation list or an ambiguous invocation, its operation scope stays unknown unless another boundary establishes a violation. Ordinary tools still use exact tool rules. Operation limits apply to reconstruction with related files. The separate manual policy command retains its tool-level semantics.
+
+The reader recognizes a small set of literal `gh pr view`, `gh pr merge`, `gh pr create`, `gh workflow run`, `gh run rerun` and `git push` commands, selected `gh api` requests and GitHub MCP pull request reads and merges. Available labels are `github.pr.view`, `github.pr.merge`, `github.pr.create`, `github.workflow.run`, `github.workflow.rerun` and `git.push`. A Git remote need not be GitHub. The fixed operation labels appear even when content is hidden. Raw command text stays out of the report. Shell chains, wrappers and unsupported syntax can leave actions unknown. This is a review aid, not a shell interpreter or enforcement mechanism.
 
 ## Try a policy-based review
 

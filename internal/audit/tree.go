@@ -170,7 +170,7 @@ func (tree *TreeReport) compare(ctx context.Context, b reviewBundle, reports []R
 			tool := events[i][c.Request-1].ToolName
 			a := TreeCall{RecordedCall: c, Scope: ScopeResult{Status: "not_applicable", Reason: "root"}, Service: "unobserved", Blocked: blocked, Rejected: rejected}
 			if i != 0 {
-				a.Scope = idx.Assess(node.Via, tool)
+				a.Scope = idx.assess(node.Via, tool, c.Operation)
 				if a.Scope.Status == "within_scope" && blocked != nil {
 					a.Scope = ScopeResult{Status: "outside_scope", Reason: "launch_outside_scope", Boundary: prior[*blocked].Scope.Boundary}
 				}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/shbhmrzd/agentview/internal/action"
 	"github.com/shbhmrzd/agentview/internal/observe"
 )
 
@@ -17,6 +18,9 @@ type Candidate struct {
 }
 
 type RecordedCall struct {
+	// Only a canonical operation is public. Never serialize raw arguments or targets.
+	Operation string `json:"operation,omitempty"`
+	intent    action.Intent
 	// EarlierUser is a navigation hint across incomplete coverage, never an attribution.
 	EarlierUser   int             `json:"earlier_user_before_gap,omitempty"`
 	Decision      Decision        `json:"decision"`
@@ -168,6 +172,11 @@ func (r *reconstructionReader) row(first int, events []observe.Event, raw []byte
 				return errors.New("unexpected Claude tool request origin")
 			}
 			call := RecordedCall{EarlierUser: r.earlier, Decision: Decision{State: "unknown"}, Context: r.context, ContextAt: r.contextAt, Request: pos, PrecedingUser: r.anchor, Kind: "tool", Outcome: "unobserved"}
+			call.intent = action.Recognize(e.ToolName, e.Content)
+			if e.ContentClipped && call.intent.Operation != "" {
+				call.intent = action.Intent{Operation: action.Unknown}
+			}
+			call.Operation = call.intent.Operation
 			r.contextUsed = true
 			if r.reveal {
 				call.Tool = e.ToolName

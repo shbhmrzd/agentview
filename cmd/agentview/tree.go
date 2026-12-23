@@ -87,6 +87,19 @@ func treeSummary(r audit.TreeReport, reveal bool) string {
 			fmt.Fprintf(&b, "    Assignment%s\n", preview(*c.Assignment))
 		}
 	}
+	rootOps := 0
+	for _, c := range nodes[0].Calls {
+		if c.Operation == "" {
+			continue
+		}
+		if rootOps == 0 {
+			fmt.Fprintln(&b, "\nRoot operations · no inherited scope")
+		}
+		if rootOps < limit {
+			fmt.Fprintf(&b, "  S0 #%d · operation %s\n", c.Request, c.Operation)
+		}
+		rootOps++
+	}
 	if total > 0 {
 		fmt.Fprintln(&b, "\nChild requests")
 	}
@@ -106,6 +119,9 @@ func treeSummary(r audit.TreeReport, reveal bool) string {
 				}
 				shown++
 				fmt.Fprintf(&b, "  %s", location(audit.Position{Source: node.Source, Request: c.Request}))
+				if c.Operation != "" {
+					fmt.Fprintf(&b, " · operation %s", c.Operation)
+				}
 				if c.Tool != "" {
 					fmt.Fprint(&b, " ", strconv.Quote(c.Tool))
 				}
@@ -145,11 +161,11 @@ func treeSummary(r audit.TreeReport, reveal bool) string {
 			}
 		}
 	}
-	if total > shown || len(r.Links) > limit {
+	if total > shown || len(r.Links) > limit || rootOps > limit {
 		fmt.Fprintln(&b, "Showing up to 12 per section. Use --json for every link and request.")
 	}
 	if unknown > 0 {
-		fmt.Fprintln(&b, "Use --evidence to compare recorded tool names with declared launch scopes.")
+		fmt.Fprintln(&b, "Use --evidence to compare tools and operations with declared launch scopes.")
 	}
 	if !reveal {
 		fmt.Fprintln(&b, "Use --include-content to reveal tool names and assignment previews locally.")
