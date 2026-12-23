@@ -22,6 +22,24 @@ The result is `consistent`. Now use the same query and CSV with an execution rec
 
 The second command reports `insufficient_evidence` with `window_mismatch` and exits 3. Change the claim in a copy of the original plan to `"8"` and rerun with the original receipt to see `contradicted`. The examples are synthetic, including the receipts.
 
+## Which agent requested the query?
+
+Find the request position using [audit reconstruction](audit.md). The position counts normalized events starting at 1, including metadata. A single JSONL line can contain multiple events. To check the synthetic Codex example, use the same binary and example directory as above.
+
+```sh
+./agentview audit --reconstruct --agent codex --file "$d/session.jsonl" --session demo-investigation
+./agentview investigate --plan "$d/plan.json" --query "$d/query.sql" \
+  --receipt "$d/receipt.json" --result "$d/result.csv" \
+  --agent codex --file "$d/session.jsonl" --session demo-investigation \
+  --tool run_query --request 2 --json --require-match
+```
+
+The example links request 2 to result 3. Change `--tool` to `other`. The number remains `consistent`, while `transcript.status` becomes `tool_mismatch` and strict mode exits 3.
+
+Supply all five transcript options together with a receipt. AgentView checks a local, newline-terminated snapshot of up to 64 MiB. Choose `codex` for a function call or `claude` for an assistant tool-use block. Only structured input with exactly one string field, `{"query":"..."}`, is supported. The decoded query must match the query file byte for byte, including any final newline. Shell commands, additional parameters and inherited requests cannot match. Missing receipt session or call IDs prevent linkage. A reused call ID makes the source ambiguous and stops the review.
+
+`matched` means the session, call ID, tool selection, statement and receipt digest agree. A recorded tool error, rejected or unresolved decision yields `conflicting_result`. A missing tool response remains `unobserved` and does not disprove the request. Strict mode additionally requires `matched` when a transcript was selected. It does not require a recorded response or grant. A client ID can be reused outside this file. A match cannot prove which agent caused the run or that a human authorized it.
+
 ## Prepare a review
 
 1. A reviewer pins the intended query, dataset versions, metric, unit and coverage before accepting a result. Keep that policy separate from the agent's output. Enter the number the agent actually reported into the `claim` field of a review copy. Only that number is evaluated.
