@@ -198,6 +198,12 @@ func (n *claudeDecoder) Decode(r Record, base Event) []Event {
 		// Only retain completion evidence when both native representations agree.
 		if n.includeContent && len(events) == 1 && events[0].Kind == "tool.result" && result.AgentID != "" {
 			events[0].AgentReturn = claudeAgentReturn(row.ToolUseResult, events[0].Content)
+			var launch struct {
+				Status string `json:"status"`
+			}
+			if row.Type == "user" && json.Unmarshal(row.ToolUseResult, &launch) == nil && (launch.Status == "completed" || launch.Status == "async_launched") {
+				events[0].ClaudeLaunchID = result.AgentID
+			}
 		}
 		singleUserText := len(events) == 1 && events[0].Kind == "message.user"
 		if n.includeContent && row.Type == "user" && (n.promptAnchors || singleUserText) {

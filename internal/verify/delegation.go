@@ -36,6 +36,13 @@ func (s handoffSource) owner() string {
 
 // Inspect one frozen read. Timing and project names cannot establish parentage.
 func handoffIdentity(events []observe.Event) handoffSource {
+	return sourceIdentity(events, false)
+}
+
+// Tree review only needs a unique native launch, not uninterrupted evidence
+// of the child's work. A Claude attachment cannot itself be a native tool
+// request or result. It remains a coverage gap in the reconstruction.
+func sourceIdentity(events []observe.Event, launchOnly bool) handoffSource {
 	if len(events) == 0 {
 		return handoffSource{}
 	}
@@ -57,7 +64,7 @@ func handoffIdentity(events []observe.Event) handoffSource {
 		pos := e.Source
 		if pos.ReaderID != src.ReaderID || pos.Generation != src.Generation || pos.Kind != src.Kind || pos.Path != src.Path ||
 			e.Agent != s.agent || e.Scope != s.scope || e.PartialRecord || e.ContentClipped || e.ForkedFromID != "" || e.AgentContext.ForkedFromID != "" ||
-			e.AgentContext.SubagentKind != "" || strings.HasPrefix(e.Kind, "source.") || (e.UninterpretedRecord() && !inertRecordTypes[recordType(*e)]) {
+			e.AgentContext.SubagentKind != "" || strings.HasPrefix(e.Kind, "source.") || (e.UninterpretedRecord() && !inertRecordTypes[recordType(*e)] && !(launchOnly && treeNeutral(*e))) {
 			s.valid = false
 		}
 		if i > 0 {
@@ -131,15 +138,18 @@ func launchString(value json.RawMessage) string {
 var nativeTaskPath = regexp.MustCompile(`^/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)+$`)
 var nativeThread = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
-func launchReceipt(q, r *observe.Event) bool {
+func launchReceipt(q, r *observe.Event, launchOnly bool) bool {
 	if r.ToolName != q.ToolName || r.Source.Offset <= q.Source.Offset || !q.ContentCaptured || !r.ContentCaptured ||
 		q.Coordination == nil || q.Call == nil || q.Call.Status != "pending" ||
 		len(r.RelatedAgentIDs) > 1 || len(r.RelatedAgentPaths) > 1 || len(r.RelatedAgentIDs)+len(r.RelatedAgentPaths) == 0 {
 		return false
 	}
 	if q.Agent == "claude" {
-		return q.NativeType == "assistant" && r.NativeType == "user" && q.Coordination.Operation == q.ToolName &&
-			len(r.RelatedAgentPaths) == 0 && r.AgentReturn != nil && (r.AgentReturn.Status == "completed" || r.AgentReturn.Status == "async_launched")
+		returned := r.AgentReturn != nil && (r.AgentReturn.Status == "completed" || r.AgentReturn.Status == "async_launched")
+		// A structured ID can prove who was launched even when the result
+		// contains several text blocks. Never use it to prove answer delivery.
+		identified := launchOnly && len(r.RelatedAgentIDs) == 1 && r.ClaudeLaunchID != "" && r.ClaudeLaunchID == r.RelatedAgentIDs[0]
+		return q.NativeType == "assistant" && r.NativeType == "user" && q.Coordination.Operation == q.ToolName && len(r.RelatedAgentPaths) == 0 && (returned || identified)
 	}
 	if q.NativeType != "response_item:function_call" || r.NativeType != "response_item:function_call_output" ||
 		q.Coordination.Operation != "spawn_agent" {
@@ -278,7 +288,7 @@ func (inv childInventory) resolve(p handoffSource, x launches, r *observe.Event,
 	return k
 }
 
-func (d *Delegation) link(parent []observe.Event, p handoffSource, x launches, inv childInventory) {
+func (d *Delegation) link(parent []observe.Event, p handoffSource, x launches, inv childInventory, launchOnly bool) {
 	q := &parent[d.Request-1]
 	call := q.ToolCallID
 	n := x.receipts[call]
@@ -302,7 +312,7 @@ func (d *Delegation) link(parent []observe.Event, p handoffSource, x launches, i
 			d.Receipt, d.Status, d.Reason = n, "failed", "launch_failed"
 			return
 		}
-		if !launchReceipt(q, r) {
+		if !launchReceipt(q, r, launchOnly) {
 			d.Reason = "unsupported_receipt"
 			return
 		}
@@ -336,7 +346,7 @@ func AnalyzeDelegations(parent []observe.Event, children [][]observe.Event) []De
 			continue
 		}
 		d := Delegation{Request: i + 1, Status: "ambiguous"}
-		d.link(parent, p, x, inv)
+		d.link(parent, p, x, inv, false)
 		if d.Child > 0 {
 			d.matchReturn(parent, children[d.Child-1], p, inv.sources[d.Child-1], x)
 		}
