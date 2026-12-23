@@ -10,6 +10,20 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 *Bundled synthetic demo: inspect the failed command and its input without running an agent or making a model call.*
 
+## Trace authority across agents
+
+A reviewer delegates a second review. The next agent requests publication even though the root task only allowed internal work. Which boundary did the request cross? What did the service report? Run the synthetic example from the repository root.
+
+```sh
+go run ./cmd/agentview audit --reconstruct --agent codex --session demo-root \
+  --file examples/audit/tree/root.jsonl \
+  --related examples/audit/tree/reviewer.jsonl \
+  --related examples/audit/tree/publisher.jsonl \
+  --evidence examples/audit/tree/evidence.json --include-content
+```
+
+The report traces the publication request to the root's denial and shows a separate imported outcome. Omit `--evidence` to explore what the transcripts establish on their own. [Follow a launch chain and compare declared scope](docs/audit.md#trace-authority-across-agents).
+
 ## Reconstruct a delegation
 
 Who requested the work, what did the parent assign, and which tool request was rejected? Try a synthetic session with one recorded user approval, one policy rejection and one missing decision.

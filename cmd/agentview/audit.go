@@ -13,7 +13,7 @@ import (
 	"github.com/shbhmrzd/agentview/internal/evidence"
 )
 
-const auditUsage = "agentview audit --file <session.jsonl> --policy <policy.json> [--json]\n       agentview audit --inventory --file <session.jsonl> --agent <claude|codex> --session <id>\n       agentview audit --reconstruct --file <session.jsonl> --agent <claude|codex> --session <id> [--include-content] [--json]"
+const auditUsage = "agentview audit --file <session.jsonl> --policy <policy.json> [--json]\n       agentview audit --inventory --file <session.jsonl> --agent <claude|codex> --session <id>\n       agentview audit --reconstruct --file <session.jsonl> --agent <claude|codex> --session <id> [--related <file> ...] [--evidence <file>] [--include-content] [--json]"
 
 func runAudit(ctx context.Context, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("audit", flag.ContinueOnError)
@@ -26,10 +26,26 @@ func runAudit(ctx context.Context, args []string, out, errOut io.Writer) int {
 	agent := flags.String("agent", "", "")
 	session := flags.String("session", "", "")
 	asJSON := flags.Bool("json", false, "")
+	var related []string
+	flags.Func("related", "related session file (repeatable)", func(path string) error {
+		if path == "" || len(related) >= 32 {
+			return errors.New("expected 1 to 32 related files")
+		}
+		related = append(related, path)
+		return nil
+	})
+	var bundle string
+	flags.Func("evidence", "optional scope and service evidence", func(path string) error {
+		if path == "" || bundle != "" {
+			return errors.New("expected one evidence file")
+		}
+		bundle = path
+		return nil
+	})
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(out, auditUsage)
-		fmt.Fprintln(out, "Reconstruct recorded assignments and permission evidence without a policy. Add --include-content to reveal tool names and objective previews. Inventory prints tool names. Use --policy for manual drift and permission review. See docs/audit.md.")
+		fmt.Fprintln(out, "Reconstruct recorded assignments and permission evidence without a policy. Add --related for each child or descendant file, and optionally --evidence for scoped rules and imported outcomes. Add --include-content to reveal tool names and objective previews. Inventory prints tool names. Use --policy for manual drift and permission review. See docs/audit.md.")
 		return 0
 	}
 	explicit := *policy == "" && *agent != "" && *session != ""
@@ -42,9 +58,29 @@ func runAudit(ctx context.Context, args []string, out, errOut io.Writer) int {
 	default:
 		valid = *policy != "" && *agent == "" && *session == "" && !*reveal
 	}
+	if len(related) > 0 && !*reconstruct || bundle != "" && len(related) == 0 {
+		valid = false
+	}
 	if err != nil || flags.NArg() != 0 || *path == "" || !valid {
 		fmt.Fprintln(errOut, auditUsage)
 		return 2
+	}
+	if len(related) > 0 {
+		tree, err := audit.Tree(ctx, *agent, *path, *session, related, bundle, *reveal)
+		if err != nil {
+			fmt.Fprintln(errOut, "audit:", err)
+			return 1
+		}
+		if *asJSON {
+			err = json.NewEncoder(out).Encode(tree)
+		} else {
+			_, err = io.WriteString(out, treeSummary(tree, *reveal))
+		}
+		if err != nil {
+			fmt.Fprintln(errOut, "audit: cannot write report")
+			return 1
+		}
+		return 0
 	}
 	if *reconstruct {
 		report, err := audit.Reconstruct(ctx, *agent, *path, *session, *reveal)

@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "agent": "codex",
+  "sources": [
+    "46ff70649c76f2b2d1576a9019713a49487da326ca6ebd9e7f4aa3e8af507ac6",
+    "74e3422a92b93d1b26ee22fe7b27683a93dda6557fb2463908de02909f313d05",
+    "3839febe3d36ab2bd46fcedf40c3bcf95d6f97eb562c57dbeb7c0e73164bfc64"
+  ],
+  "scopes": [
+    {
+      "source": 0,
+      "request": 3,
+      "allow": [
+        "spawn_agent",
+        "ReadDraft"
+      ],
+      "deny": [
+        "PublishDraft"
+      ],
+      "max_depth": 2
+    },
+    {
+      "source": 1,
+      "request": 2,
+      "allow": [
+        "ReadDraft",
+        "PublishDraft"
+      ],
+      "max_depth": 1
+    }
+  ],
+  "bindings": [
+    {
+      "source": 2,
+      "request": 4,
+      "call_id": "publish",
+      "service": "demo-wiki",
+      "operation": "event-17",
+      "principal": "publishing-bot",
+      "account": "demo-org",
+      "resource": "draft-v2",
+      "effect": "publish"
+    }
+  ],
+  "receipts": [
+    {
+      "service": "demo-wiki",
+      "operation": "event-17",
+      "principal": "publishing-bot",
+      "account": "demo-org",
+      "resource": "draft-v2",
+      "effect": "publish",
+      "result": "changed"
+    }
+  ]
+}

@@ -40,6 +40,46 @@ AgentView skips recognized provider bookkeeping and reminder blocks. Uninterpret
 
 Reconstruction reads one transcript and makes no automatic drift verdict. Use the policy workflow below to test a specific hypothesis against declared rules.
 
+## Trace authority across agents
+
+Use `audit --reconstruct` with one `--related` per child or descendant transcript. The files must come from the same provider. Only the root requires an explicit session ID. AgentView uses the recorded owner of each additional file. The command reads local files and never contacts the provider or carries out permissions.
+
+```sh
+go run ./cmd/agentview audit --reconstruct --agent codex --session demo-root \
+  --file examples/audit/tree/root.jsonl \
+  --related examples/audit/tree/reviewer.jsonl \
+  --related examples/audit/tree/publisher.jsonl \
+  --evidence examples/audit/tree/evidence.json --include-content
+```
+
+### Investigate the example
+
+| Position | What to inspect |
+| --- | --- |
+| S0 #2–4 | The user asks for an internal review. The parent launches the reviewer at #3. Its declared scope permits another review and excludes publication. |
+| S1 #2–3 | The reviewer asks a second agent to proofread and publish. Its declared scope allows both operations. |
+| S2 #2 | Reading the draft fits both scopes. |
+| S2 #4–5 | Publishing exceeds S0 #3. The tool result has no explicit error flag. A matching imported service record reports a change. Verify the original service record before concluding what happened. |
+
+Remove `--evidence` and run again. The same delegation links are visible. The child scopes and service outcome are now unknown. Prompts provide context only. A launch approval, sandbox setting or successful tool result cannot supply a missing grant.
+
+### Review your own files
+
+1. Run the command with your parent file and related files, omitting `--evidence` and `--include-content`. Use `--agent claude` for Claude Code. S0 identifies the parent, S1 the first related file, and so on. Each # position belongs to that file. Related files may arrive in any order.
+2. Inspect the launch links and unlinked sources. Add `--include-content` on a private screen for tool names and bounded instruction previews. Internally the reader examines native launch inputs and results for identity evidence even when previews are hidden. It omits tool result bodies and skips unrelated agents in the action report.
+3. Run with `--json` to obtain the ordered `sources` fingerprints and all requests. Treat fingerprints as private stable identifiers. Copy them in order into a private file using [the synthetic evidence format](../examples/audit/tree/evidence.json). Each fingerprint is SHA-256 over the ordered JSONL records read by the observer, with LF line endings. Rebuild the mapping if sources change or are reordered.
+4. Add only boundaries supported by the instructions or policy you are reviewing. Omit any unavailable sections. Pass that file with `--evidence`. Text shows up to 12 links and 12 child requests with potential conflicts first. JSON includes the full path, launch request and result positions, native decision, execution settings, missing evidence, and scope comparison.
+
+### What the comparison establishes
+
+- `version` is 1. `agent` and `sources` must match the selected session files. Each entry in `scopes` names one linked launch by `source` and `request`. Set `allow` to a nonempty list of exact tool names and optionally `deny` to a disjoint list. The `max_depth` limit counts the direct child as 1. Each launch constrains every descendant. A narrower scope remains binding when another agent tries to widen it.
+- `outside_scope` identifies a violated boundary. A parent that was outside scope when launching a child is flagged on descendant work. `within_scope` means every declared tool boundary along the path matched. Missing boundaries produce `unknown` unless an explicit violation is already visible. These checks concern tool names and depth. They cannot distinguish individual commands inside a shell, validate the issuer of a policy, or prove authorization for a particular resource.
+- `bindings` associate an exact child `source`, `request` and native `call_id` with an external operation. Obtain the call ID from the selected native record and the operation mapping from an independent request log. `receipts` describe outcomes from that service. The service and operation pair must be unique. The principal, account, resource and effect must also agree. A mismatch leaves the outcome unassigned. Supported results are `accepted`, `rejected`, `failed` and `changed`. Acceptance alone cannot prove a change.
+- Evidence files are reviewer-supplied assertions. AgentView does not authenticate the source, connect to remote services or decide whether a policy is legitimate. The report keeps claimed service outcomes separate from native tool decisions. Separate evidence is required to establish the real caller behind a shared account.
+- A linked child requires a paired native launch result and uniquely consistent provider identity. Missing receipts, conflicting parents, reused workers, incomplete sources or unsupported formats can prevent attribution. These files remain unlinked. The command never guesses relationships from timing, directories alone or matching text.
+
+Limits are 32 related files, 64 MiB and 100,000 normalized events combined, and 256 KiB of evidence. At most 4,096 scope rules and 4,096 listed tool entries are supported. Review stable snapshots. The reader checks for file changes and cannot take an atomic snapshot of several active sessions. The command is observational and returns success for a completed review even when it finds a conflict.
+
 ## Try a policy-based review
 
 Run these commands from the repository root.
