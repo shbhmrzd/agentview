@@ -10,6 +10,17 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 *Bundled synthetic demo: inspect the failed command and its input without running an agent or making a model call.*
 
+## Reconstruct a delegation
+
+Who requested the work, what did the parent assign, and which tool request was rejected? Try a synthetic session with one recorded user approval, one policy rejection and one missing decision.
+
+```sh
+go run ./cmd/agentview audit --reconstruct --agent claude \
+  --session handoff-demo --file examples/audit/delegation.jsonl --include-content
+```
+
+[Investigate a Claude Code or Codex transcript](docs/audit.md#reconstruct-a-session-without-writing-a-policy). Omit `--include-content` to hide assignment previews, user text and tool names. The command uses the recorded evidence without requiring a policy file.
+
 ## Review a detour or a permission conflict
 
 Did an agent switch tasks after a failed check? Did it request something the user approved but policy denied? Try the local Claude Code and Codex audit with a synthetic session.

@@ -13,13 +13,15 @@ import (
 	"github.com/shbhmrzd/agentview/internal/evidence"
 )
 
-const auditUsage = "agentview audit --file <session.jsonl> --policy <policy.json> [--json]\n       agentview audit --inventory --file <session.jsonl> --agent <claude|codex> --session <id>"
+const auditUsage = "agentview audit --file <session.jsonl> --policy <policy.json> [--json]\n       agentview audit --inventory --file <session.jsonl> --agent <claude|codex> --session <id>\n       agentview audit --reconstruct --file <session.jsonl> --agent <claude|codex> --session <id> [--include-content] [--json]"
 
 func runAudit(ctx context.Context, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("audit", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	path := flags.String("file", "", "")
 	policy := flags.String("policy", "", "")
+	reconstruct := flags.Bool("reconstruct", false, "")
+	reveal := flags.Bool("include-content", false, "")
 	inventory := flags.Bool("inventory", false, "")
 	agent := flags.String("agent", "", "")
 	session := flags.String("session", "", "")
@@ -27,12 +29,39 @@ func runAudit(ctx context.Context, args []string, out, errOut io.Writer) int {
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(out, auditUsage)
-		fmt.Fprintln(out, "Review one recorded task against your own goal and permission rules. Inventory prints tool names and event positions. See docs/audit.md.")
+		fmt.Fprintln(out, "Reconstruct recorded assignments and permission evidence without a policy. Add --include-content to reveal tool names and objective previews. Inventory prints tool names. Use --policy for manual drift and permission review. See docs/audit.md.")
 		return 0
 	}
-	if err != nil || flags.NArg() != 0 || *path == "" || (*inventory && (*policy != "" || *asJSON || *agent == "" || *session == "")) || (!*inventory && (*policy == "" || *agent != "" || *session != "")) {
+	explicit := *policy == "" && *agent != "" && *session != ""
+	valid := false
+	switch {
+	case *reconstruct:
+		valid = explicit && !*inventory
+	case *inventory:
+		valid = explicit && !*asJSON && !*reveal
+	default:
+		valid = *policy != "" && *agent == "" && *session == "" && !*reveal
+	}
+	if err != nil || flags.NArg() != 0 || *path == "" || !valid {
 		fmt.Fprintln(errOut, auditUsage)
 		return 2
+	}
+	if *reconstruct {
+		report, err := audit.Reconstruct(ctx, *agent, *path, *session, *reveal)
+		if err != nil {
+			fmt.Fprintln(errOut, "audit:", err)
+			return 1
+		}
+		if *asJSON {
+			err = json.NewEncoder(out).Encode(report)
+		} else {
+			_, err = io.WriteString(out, reconstructionSummary(report, *reveal))
+		}
+		if err != nil {
+			fmt.Fprintln(errOut, "audit: cannot write report")
+			return 1
+		}
+		return 0
 	}
 	if *inventory {
 		src, err := audit.ReadSession(ctx, *agent, *path, *session)

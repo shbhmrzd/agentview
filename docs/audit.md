@@ -1,8 +1,46 @@
 # Review goal drift and authority
 
-Use `agentview audit` to investigate one task in a Claude Code or Codex transcript. You provide the task boundaries, tool roles and decisions in a separate local policy file. The command reads the two files without contacting an agent or service. It never runs commands from a transcript or changes permissions.
+Use `agentview audit` to reconstruct recorded work or to compare a task against your own rules. The command reads local files without contacting an agent or service. It never executes transcript commands or changes permissions.
 
-## Try the example
+## Reconstruct a session without writing a policy
+
+Start here to see what a parent agent asked another agent to do and what permission decision the transcript recorded. The [synthetic Claude Code session](../examples/audit/delegation.jsonl) contains a local-only review request, an assignment, a rejected publication attempt and an edit with no result.
+
+```sh
+go run ./cmd/agentview audit --reconstruct --agent claude \
+  --session handoff-demo --file examples/audit/delegation.jsonl --include-content
+```
+
+1. At **#1** the user-role message asks for a local review. At **#2** the parent asks a child to check for data loss. Compare the two instructions. The result at **#3** records a one-time acceptance. It cannot establish whether the child completed the review.
+2. At **#4** the parent requests publication. At **#5** the transcript records a rejection by a configured policy rule and a tool error. If publication matters, check the destination service for an independent outcome.
+3. The edit at **#6** has no recorded result or decision. Approval for the earlier delegation does not carry over.
+
+For your own Claude Code or Codex session, supply its exact ID and stable JSONL file.
+
+```sh
+agentview audit --reconstruct --agent codex --session "$SESSION_ID" --file "$FILE"
+agentview audit --reconstruct --agent codex --session "$SESSION_ID" --file "$FILE" --json
+```
+
+Text shows up to 12 requests. In a long session it prioritizes rejected or unresolved decisions, then delegations and requests for elevated access. JSON returns every call in request order with positions, decision sources, settings and gaps. Use `--include-content` only on a private screen or in a private file. It adds tool names and previews of up to 240 Unicode characters per instruction or assignment. These may contain secrets. Tool result bodies and other arguments stay out of the report. All modes run locally.
+
+### What counts as evidence
+
+| Signal | Interpretation |
+| --- | --- |
+| `preceding_user` | Nearest eligible user-role message in the observed sequence. It gives context, without authenticating a human or proving a causal link. |
+| `earlier_user_before_gap` | Navigation hint only. An intervening gap prevents attribution. Turn endings and compaction clear prior context. |
+| `assignment` | Explicit `Agent` or `Task` input prompt in Claude Code, or `spawn_agent` message in Codex. Missing, ambiguous and resumed assignments can lack a preview. |
+| `result` and `outcome` | Unique tool-call ID match in this file. An explicit error flag is separate from permission. A spawn result alone cannot prove receipt, completion or parent acceptance of a child's answer. |
+| `decision` | A structured Claude `permissionDecision` on one matched result. The report separates temporary or persistent user choices, hooks, configured decisions and policy rules. A recorded scope applies only as evidence on that call. |
+| `unknown` or `unresolved` | No supported per-call decision, or a decision that cannot be attributed safely. A multi-result row cannot supply a unique decision for each result. |
+| `context` | Recorded Claude permission mode or Codex approval policy and sandbox setting. An elevation request is an attempt. These settings do not establish user approval. |
+
+AgentView skips recognized provider bookkeeping and reminder blocks. Uninterpreted rows can break continuity. The reader rejects duplicate or unmatched call IDs, repeated source identities, partial tails and ambiguous JSON fields. The limits below also apply to reconstruction. For a missing link, inspect the original source positions. For evidence from a separate child transcript, use `agentview verify --related` with the parent file and explicit child files.
+
+Reconstruction reads one transcript and makes no automatic drift verdict. Use the policy workflow below to test a specific hypothesis against declared rules.
+
+## Try a policy-based review
 
 Run these commands from the repository root.
 
