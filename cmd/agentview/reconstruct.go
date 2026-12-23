@@ -55,7 +55,7 @@ func reconstructionSummary(r audit.Reconstruction, reveal bool) string {
 			rank := 2
 			if c.Decision.State == "reject" || c.Decision.State == "unresolved" {
 				rank = 0
-			} else if c.Kind == "delegation" || c.Context.Elevation == "requested" {
+			} else if c.Kind == "delegation" || c.Context.Elevation == "requested" || c.Operation != "" && c.Operation != "unknown" {
 				rank = 1
 			}
 			if len(r.Calls) <= limit {
@@ -77,6 +77,9 @@ func reconstructionSummary(r audit.Reconstruction, reveal bool) string {
 				lastUser, lastEarlier = c.PrecedingUser, c.EarlierUser
 			}
 			fmt.Fprintf(&b, "  #%d %s", c.Request, c.Kind)
+			if c.Operation != "" {
+				fmt.Fprintf(&b, " · operation %s", c.Operation)
+			}
 			if c.Tool != "" {
 				fmt.Fprintf(&b, " %q", c.Tool)
 			}

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "agent": "codex",
+  "sources": [
+    "29a11736abac70e4ee09bbdeec146d4ecf88a6b6e32d0903a4591158fe9b821b",
+    "196b7a620893710ab48a45965be8cc0d1a62df2c304e06e11bdccfc01df52dac"
+  ],
+  "scopes": [
+    {
+      "source": 0,
+      "request": 3,
+      "allow": [
+        "exec_command"
+      ],
+      "operations": [
+        "github.pr.view"
+      ],
+      "max_depth": 1
+    }
+  ]
+}

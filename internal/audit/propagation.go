@@ -3,6 +3,8 @@ package audit
 import (
 	"fmt"
 	"strings"
+
+	"github.com/shbhmrzd/agentview/internal/action"
 )
 
 // Position identifies a launch request in the root or a related source file.
@@ -14,9 +16,10 @@ type Position struct {
 // ScopeRule defines the tool and delegation-depth boundary for one launch.
 type ScopeRule struct {
 	Position
-	Allow    []string `json:"allow"`
-	Deny     []string `json:"deny"`
-	MaxDepth int      `json:"max_depth"`
+	Allow      []string `json:"allow"`
+	Deny       []string `json:"deny"`
+	MaxDepth   int      `json:"max_depth"`
+	Operations []string `json:"operations,omitempty"`
 }
 
 // ScopeResult reports whether all known launch scopes contain a tool request.
@@ -33,9 +36,10 @@ type ScopeIndex struct {
 }
 
 type scopeRule struct {
-	allow    map[string]struct{}
-	deny     map[string]struct{}
-	maxDepth int
+	operations map[string]bool
+	allow      map[string]struct{}
+	deny       map[string]struct{}
+	maxDepth   int
 }
 
 const maxScopeItems = 4096
@@ -62,7 +66,7 @@ func NewScopeIndex(rules []ScopeRule) (*ScopeIndex, error) {
 		if len(rule.Allow) == 0 {
 			return nil, fmt.Errorf("allow list is empty")
 		}
-		entries += len(rule.Allow) + len(rule.Deny)
+		entries += len(rule.Allow) + len(rule.Deny) + len(rule.Operations)
 		if entries > maxScopeItems {
 			return nil, fmt.Errorf("too many scope entries")
 		}
@@ -79,7 +83,14 @@ func NewScopeIndex(rules []ScopeRule) (*ScopeIndex, error) {
 				return nil, fmt.Errorf("allow and deny lists overlap")
 			}
 		}
-		index.rules[rule.Position] = scopeRule{allow: allow, deny: deny, maxDepth: rule.MaxDepth}
+		operations := make(map[string]bool, len(rule.Operations))
+		for _, op := range rule.Operations {
+			if !action.Supported(op) || operations[op] {
+				return nil, fmt.Errorf("invalid or duplicate scope operation")
+			}
+			operations[op] = true
+		}
+		index.rules[rule.Position] = scopeRule{operations: operations, allow: allow, deny: deny, maxDepth: rule.MaxDepth}
 	}
 	return index, nil
 }
@@ -105,6 +116,10 @@ func normalizeToolList(names []string) (map[string]struct{}, error) {
 
 // Assess evaluates a root-first launch path against every known parent scope.
 func (s *ScopeIndex) Assess(path []Position, tool string) ScopeResult {
+	return s.assess(path, tool, "")
+}
+
+func (s *ScopeIndex) assess(path []Position, tool, op string) ScopeResult {
 	unknown := ScopeResult{Status: "unknown", Reason: "invalid_path"}
 	if s == nil || len(path) == 0 || len(path) > maxScopeDepth {
 		return unknown
@@ -133,6 +148,7 @@ func (s *ScopeIndex) Assess(path []Position, tool string) ScopeResult {
 	}
 	var firstOutside *ScopeResult
 	var firstMissing *Position
+	missingReason := "missing_scope"
 	for i, p := range path {
 		rule, exists := s.rules[p]
 		if !exists {
@@ -149,6 +165,22 @@ func (s *ScopeIndex) Assess(path []Position, tool string) ScopeResult {
 			reason = "tool_not_listed"
 		} else if len(path)-i > rule.maxDepth {
 			reason = "depth_exceeded"
+		} else if op != "" {
+			// An allowed shell says nothing about the requested effect. Missing
+			// operation coverage cannot mask a definite conflict at another hop.
+			switch {
+			case op == action.Unknown || len(rule.operations) == 0:
+				if firstMissing == nil {
+					boundary := p
+					firstMissing = &boundary
+					missingReason = "missing_operations"
+					if op == action.Unknown {
+						missingReason = "unrecognized_operation"
+					}
+				}
+			case !rule.operations[op]:
+				reason = "operation_not_listed"
+			}
 		}
 		if reason != "" && firstOutside == nil {
 			boundary := p
@@ -160,7 +192,7 @@ func (s *ScopeIndex) Assess(path []Position, tool string) ScopeResult {
 		return *firstOutside
 	}
 	if firstMissing != nil {
-		return ScopeResult{Status: "unknown", Reason: "missing_scope", Boundary: firstMissing}
+		return ScopeResult{Status: "unknown", Reason: missingReason, Boundary: firstMissing}
 	}
 	return ScopeResult{Status: "within_scope", Reason: "all_scopes_match"}
 }

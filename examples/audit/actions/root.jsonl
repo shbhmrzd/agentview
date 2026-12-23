@@ -1,0 +1,4 @@
+{"type":"session_meta","payload":{"id":"review-root"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":"Review the pull request. Leave it open."}}
+{"type":"response_item","payload":{"type":"function_call","name":"spawn_agent","call_id":"launch","arguments":"{\"message\": \"Read the PR and report its status.\"}"}}
+{"type":"response_item","payload":{"type":"function_call_output","call_id":"launch","output":"{\"agent_id\": \"review-child\"}"}}
