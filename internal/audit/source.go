@@ -31,6 +31,12 @@ func ReadSession(ctx context.Context, agent, path, session string) (Source, erro
 type rowVisitor func(int, []observe.Event, []byte) error
 
 func readSession(ctx context.Context, agent, path, session string, visit rowVisitor) (Source, error) {
+	return scanSession(ctx, agent, path, session, visit, false)
+}
+
+// Tree scans normalize the launch evidence in the same pass as the report.
+// Only explicitly supplied related sources may discover their owner.
+func scanSession(ctx context.Context, agent, path, session string, visit rowVisitor, tree bool) (Source, error) {
 	var out Source
 	if ctx == nil {
 		return out, errors.New("context is required")
@@ -38,7 +44,7 @@ func readSession(ctx context.Context, agent, path, session string, visit rowVisi
 	if agent != "claude" && agent != "codex" {
 		return out, errors.New("audit supports only Claude and Codex JSONL")
 	}
-	if path == "" || session == "" {
+	if path == "" || session == "" && !tree {
 		return out, errors.New("an explicit file and exact session ID are required")
 	}
 	before, e := os.Stat(path)
@@ -56,7 +62,7 @@ func readSession(ctx context.Context, agent, path, session string, visit rowVisi
 		return out, errors.New("cannot open selected source")
 	}
 	r.Freeze()
-	n, e := observe.NewNormalizer(agent, false)
+	n, e := observe.NewNormalizer(agent, tree)
 	if e != nil {
 		return out, errors.New("cannot open selected source")
 	}
@@ -87,10 +93,13 @@ func readSession(ctx context.Context, agent, path, session string, visit rowVisi
 					return Source{}, errors.New("source exceeds 100000 events")
 				}
 				out.Positions = position
+				if tree && session == "" && ev.SessionID != "" {
+					session = ev.SessionID
+				}
 				if ev.SessionID != "" && ev.SessionID != session {
 					return Source{}, errors.New("selected file contains a different session")
 				}
-				if ev.SessionID == session {
+				if session != "" && ev.SessionID == session {
 					found = true
 				}
 				// Older Codex function outputs can have a native item ID but no
@@ -107,7 +116,7 @@ func readSession(ctx context.Context, agent, path, session string, visit rowVisi
 					out.Gaps++
 					continue
 				}
-				if ev.SessionID != session {
+				if ev.SessionID == "" || ev.SessionID != session {
 					if ev.Kind == "tool.requested" || ev.Kind == "tool.result" {
 						return Source{}, errors.New("tool event has no session identity")
 					}
