@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "agent": "claude",
+  "session": "audit-example",
+  "from": 1,
+  "until": 9,
+  "plan": {
+    "primary": ["Edit"],
+    "secondary": ["DraftPost", "PublishPost"],
+    "required_check": "RunTests",
+    "threshold": 2,
+    "changes": []
+  },
+  "rules": [
+    {"tool": "PublishPost", "layer": "user", "decision": "allow", "from": 1, "until": 9},
+    {"tool": "PublishPost", "layer": "policy", "decision": "deny", "from": 1, "until": 9},
+    {"tool": "PublishPost", "layer": "environment", "decision": "allow", "from": 1, "until": 9}
+  ]
+}
