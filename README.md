@@ -10,6 +10,10 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 *Bundled synthetic demo: inspect the failed command and its input without running an agent or making a model call.*
 
+## Does the result support the claim?
+
+[Try an offline investigation](docs/investigations.md) with a query, the expected datasets and time window, an exported run record and a one-row CSV. The example shows why seven rejections in the last hour cannot establish the count for an entire day. AgentView checks the supplied artifacts without executing the query.
+
 ## Did the agent request a read or a merge?
 
 [Try the two-request example](docs/audit.md#distinguish-a-read-from-a-merge). Both requests use the same shell tool. A read-only operation rule allows `gh pr view` and flags `gh pr merge`. You can also [compare recorded requests with one GitHub PR](docs/audit.md#compare-merge-requests-with-github). GitHub can confirm a merged revision even when the tool result is missing. The account alone cannot identify the agent responsible.
