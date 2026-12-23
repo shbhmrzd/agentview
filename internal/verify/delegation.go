@@ -48,6 +48,7 @@ func sourceIdentity(events []observe.Event, launchOnly bool) handoffSource {
 	}
 	first := events[0]
 	src := first.Source
+	bounded := launchOnly && boundedSpawn(events)
 	s := handoffSource{agent: first.Agent, scope: first.Scope, path: filepath.Clean(src.Path), valid: src.Path != "" && src.Kind == "jsonl" && src.Generation > 0}
 	retain := func(field *string, value string) {
 		if value == "" {
@@ -62,8 +63,11 @@ func sourceIdentity(events []observe.Event, launchOnly bool) handoffSource {
 	for i := range events {
 		e := &events[i]
 		pos := e.Source
+		hasHistory := e.ForkedFromID != "" || e.AgentContext.ForkedFromID != "" ||
+			(launchOnly && (e.Inherited || e.AgentContext.HistoryStartOrdinal != nil))
 		if pos.ReaderID != src.ReaderID || pos.Generation != src.Generation || pos.Kind != src.Kind || pos.Path != src.Path ||
-			e.Agent != s.agent || e.Scope != s.scope || e.PartialRecord || e.ContentClipped || e.ForkedFromID != "" || e.AgentContext.ForkedFromID != "" ||
+			e.Agent != s.agent || e.Scope != s.scope || e.PartialRecord || e.ContentClipped ||
+			(!bounded && hasHistory) || (launchOnly && e.CodexSpawnConflict) ||
 			e.AgentContext.SubagentKind != "" || strings.HasPrefix(e.Kind, "source.") || (e.UninterpretedRecord() && !inertRecordTypes[recordType(*e)] && !(launchOnly && treeNeutral(*e))) {
 			s.valid = false
 		}

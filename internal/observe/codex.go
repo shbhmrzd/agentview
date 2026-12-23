@@ -98,6 +98,9 @@ func (n *codexDecoder) payload(base Event, typ string, raw json.RawMessage) []Ev
 				n.debug.SubagentKind = kind
 			}
 			spawn := source.Subagent.ThreadSpawn
+			base.CodexSpawnConflict = (spawn.Parent != "" && payload.ParentThreadID != "" && spawn.Parent != payload.ParentThreadID) ||
+				(spawn.Path != "" && payload.AgentPath != "" && spawn.Path != payload.AgentPath)
+			base.CodexSpawnParentMatched = !base.CodexSpawnConflict && spawn.Parent != "" && spawn.Parent == payload.ParentThreadID
 			if n.debug.ParentThreadID == "" {
 				n.debug.ParentThreadID = spawn.Parent
 			}

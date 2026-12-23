@@ -133,5 +133,35 @@ func treePairs(events []observe.Event) []observe.Event {
 }
 
 func treeNeutral(e observe.Event) bool {
+	// A native item without a call ID cannot identify a launch. Leave its
+	// gap in the audit and never re-pair Codex calls across such a gap.
+	if e.Kind == "record.unsupported" && e.Agent == "codex" {
+		return e.NativeType == "response_item:function_call_output" && e.NativeID != "" && e.ToolCallID == ""
+	}
 	return pairingNeutral(e) || e.Kind == "record.unsupported" && e.Agent == "claude" && e.NativeType == "system:informational"
+}
+
+// Only a native thread spawn can explain a copied prefix. One ordinal can
+// cover several message blocks. Require the complete prefix and the first local record,
+// with no missing ordinals where inherited work might be counted as local.
+func boundedSpawn(events []observe.Event) bool {
+	first := &events[0]
+	start := first.AgentContext.HistoryStartOrdinal
+	if first.Agent != "codex" || !first.CodexSpawnParentMatched || first.ParentThreadID == "" ||
+		first.ParentThreadID != first.ForkedFromID || start == nil || *start < 2 || *start >= uint64(len(events)) {
+		return false
+	}
+	var ordinal uint64
+	for i := range events {
+		e := &events[i]
+		if i > 0 && events[i-1].Source.Offset != e.Source.Offset {
+			ordinal++
+		}
+		if e.SourceOrdinal == nil || *e.SourceOrdinal != ordinal || e.Inherited != (ordinal > 0 && ordinal < *start) ||
+			e.AgentContext.ForkedFromID != first.ParentThreadID || e.AgentContext.ParentThreadID != first.ParentThreadID ||
+			e.ForkedFromID != "" && e.ForkedFromID != first.ParentThreadID {
+			return false
+		}
+	}
+	return ordinal >= *start
 }
