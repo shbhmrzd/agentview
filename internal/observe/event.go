@@ -27,6 +27,10 @@ type Event struct {
 	// Decoded Claude completion evidence used while scanning history. The
 	// original message/result remains Content; do not export a second payload.
 	AgentReturn *AgentReturn `json:"-"`
+	// CodexSpawnParentMatched records agreement between the top-level
+	// and thread_spawn parent IDs and any duplicated task path.
+	CodexSpawnParentMatched bool `json:"-"`
+	CodexSpawnConflict      bool `json:"-"`
 	// ClaudeLaunchID records a single structured launch identity only. It
 	// cannot establish that a child's answer was returned or received.
 	ClaudeLaunchID string `json:"-"`
