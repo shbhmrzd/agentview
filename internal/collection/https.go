@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/shbhmrzd/agentview/internal/custody"
 )
 
 const (
@@ -59,6 +61,12 @@ func (h *HTTPS) Receipt(ctx context.Context, source Source) ([]byte, error) {
 // Result fetches a run's result CSV, subject to a strict size limit.
 func (h *HTTPS) Result(ctx context.Context, source Source) ([]byte, error) {
 	return h.fetch(ctx, source.ResultURL(), maxResultBytes)
+}
+
+// Custody retrieves the optional history with the same trust and limits
+// as the receipt. The expected checkpoint must come from elsewhere.
+func (h *HTTPS) Custody(ctx context.Context, source Source) ([]byte, error) {
+	return h.fetch(ctx, source.CustodyURL(), custody.MaxChainBytes)
 }
 
 func (h *HTTPS) fetch(ctx context.Context, artifactURL string, limit int64) ([]byte, error) {

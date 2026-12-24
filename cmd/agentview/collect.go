@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/shbhmrzd/agentview/internal/collection"
+	"github.com/shbhmrzd/agentview/internal/custody"
 	"github.com/shbhmrzd/agentview/internal/investigation"
 )
 
@@ -59,30 +60,68 @@ func (o collectionOptions) client() (*collection.HTTPS, error) {
 	return h, nil
 }
 
-func (o investigationOptions) assess(ctx context.Context, p investigation.Plan, q, data []byte) (investigation.Report, *investigation.Receipt, *collection.Metadata, error) {
+type investigationAssessment struct {
+	report  investigation.Report
+	run     *investigation.Receipt
+	meta    *collection.Metadata
+	custody *custodySummary
+}
+
+func (o investigationOptions) assess(ctx context.Context, p investigation.Plan, q, data []byte) (investigationAssessment, error) {
+	var a investigationAssessment
+	policy, err := o.reviewPolicy()
+	if err != nil {
+		return a, err
+	}
 	if o.base != "" {
 		client, err := o.client()
 		if err != nil {
-			return investigation.Report{}, nil, nil, err
+			return a, err
 		}
-		assessment, err := client.Review(ctx, o.source, p, q, o.reveal)
+		remote, err := client.Review(ctx, o.source, p, q, o.reveal)
 		if err != nil {
-			return investigation.Report{}, nil, nil, err
+			return a, err
 		}
-		return assessment.Report, &assessment.Receipt, &assessment.Collection, nil
+		if policy != nil {
+			if !remote.Collection.ResultFetched {
+				return a, errors.New("custody: receipt checks prevented result collection")
+			}
+			history, err := client.Custody(ctx, o.source)
+			if err != nil {
+				return a, errors.New("custody: cannot collect history")
+			}
+			a.custody, err = checkCustody(*policy, history, remote.ReceiptHash, remote.ResultHash, remote.Receipt.ResultSHA256, o.reveal)
+			if err != nil {
+				return a, err
+			}
+		}
+		a.report, a.run, a.meta = remote.Report, &remote.Receipt, &remote.Collection
+		return a, nil
 	}
-	var run *investigation.Receipt
 	if o.receipt != "" {
-		input, err := evidenceFile(o.receipt, "receipt", 256<<10)
+		raw, err := evidenceFile(o.receipt, "receipt", 256<<10)
 		if err != nil {
-			return investigation.Report{}, nil, nil, err
+			return a, err
 		}
-		parsed, err := investigation.ParseReceipt(input)
+		run, err := investigation.ParseReceipt(raw)
 		if err != nil {
-			return investigation.Report{}, nil, nil, err
+			return a, err
 		}
-		run = &parsed
+		if policy != nil {
+			history, err := evidenceFile(o.chain, "custody history", custody.MaxChainBytes)
+			if err != nil {
+				return a, err
+			}
+			a.custody, err = checkCustody(*policy, history, investigation.Digest(raw), investigation.Digest(data), run.ResultSHA256, o.reveal)
+			if err != nil {
+				return a, err
+			}
+		}
+		a.run = &run
 	}
-	report, err := investigation.Review(p, q, run, data, o.reveal)
-	return report, run, nil, err
+	a.report, err = investigation.Review(p, q, a.run, data, o.reveal)
+	if a.custody != nil && err == nil {
+		a.report.Provenance = "supplied_signed"
+	}
+	return a, err
 }

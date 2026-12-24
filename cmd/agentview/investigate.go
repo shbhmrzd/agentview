@@ -16,10 +16,11 @@ import (
 	"github.com/shbhmrzd/agentview/internal/investigation"
 )
 
-const investigateUsage = "agentview investigate --plan <plan.json> --query <statement> [--receipt <run.json>] [--result <result.csv>]\n       or replace local evidence with --collect <https-base> --run-id <id> [--ca-file <pem>] [--use-token]\n       optional: [--agent codex|claude --file <session.jsonl> --session <id> --tool <name> --request <position>] [--include-content] [--json] [--require-match]\n       agentview investigate --fingerprints --query <statement> [--result <result.csv>]"
+const investigateUsage = "agentview investigate --plan <plan.json> --query <statement> [--receipt <run.json>] [--result <result.csv>]\n       or replace local evidence with --collect <https-base> --run-id <id> [--ca-file <pem>] [--use-token]\n       custody: --trust <public.pem> --checkpoint <sha256> [--chain <history.jsonl> for local files]\n       optional: [--agent codex|claude --file <session.jsonl> --session <id> --tool <name> --request <position>] [--include-content] [--json] [--require-match]\n       agentview investigate --fingerprints --query <statement> [--result <result.csv>]"
 
 type investigationOptions struct {
 	collectionOptions
+	trust, checkpoint, chain             string
 	selection                            audit.QuerySelection
 	plan, query, receipt, result         string
 	reveal, asJSON, strict, fingerprints bool
@@ -30,7 +31,8 @@ func (o *investigationOptions) parse(args []string) error {
 	flags.SetOutput(io.Discard)
 	s := &o.selection
 	var position string
-	for name, ptr := range map[string]*string{"collect": &o.base, "run-id": &o.runID, "ca-file": &o.caFile,
+	for name, ptr := range map[string]*string{"trust": &o.trust, "checkpoint": &o.checkpoint, "chain": &o.chain,
+		"collect": &o.base, "run-id": &o.runID, "ca-file": &o.caFile,
 		"agent": &s.Agent, "file": &s.File, "session": &s.Session, "tool": &s.Tool, "request": &position, "plan": &o.plan, "query": &o.query, "receipt": &o.receipt, "result": &o.result} {
 		flags.Func(name, "one value", func(value string) error {
 			if *ptr != "" || value == "" {
@@ -49,6 +51,9 @@ func (o *investigationOptions) parse(args []string) error {
 		return err
 	}
 	if err := o.validateCollection(); err != nil {
+		return err
+	}
+	if err := o.validateCustody(); err != nil {
 		return err
 	}
 	if position != "" || *s != (audit.QuerySelection{}) {
@@ -145,13 +150,14 @@ func (o investigationOptions) review(ctx context.Context, out io.Writer) (int, e
 	if err != nil {
 		return 1, err
 	}
-	r, run, meta, err := o.assess(ctx, p, q, data)
+	a, err := o.assess(ctx, p, q, data)
 	if err != nil {
 		return 1, err
 	}
 	if err := ctx.Err(); err != nil {
 		return 1, err
 	}
+	r, run, meta := a.report, a.run, a.meta
 	var link *audit.QueryRequest
 	if o.selection.Request > 0 {
 		v, e := audit.CompareQuery(ctx, o.selection, q, *run)
@@ -163,11 +169,12 @@ func (o investigationOptions) review(ctx context.Context, out io.Writer) (int, e
 	if o.asJSON {
 		err = json.NewEncoder(out).Encode(struct {
 			investigation.Report
+			Custody    *custodySummary      `json:"custody,omitempty"`
 			Collection *collection.Metadata `json:"collection,omitempty"`
 			Transcript *audit.QueryRequest  `json:"transcript,omitempty"`
-		}{r, meta, link})
+		}{r, a.custody, meta, link})
 	} else {
-		summary := investigationSummary(r)
+		summary := investigationSummary(r, a.custody)
 		if meta != nil {
 			summary += fmt.Sprintf("Collected over HTTPS at %s · result fetched %t\n", meta.CollectedAt, meta.ResultFetched)
 		}
@@ -185,7 +192,7 @@ func (o investigationOptions) review(ctx context.Context, out io.Writer) (int, e
 	return 0, nil
 }
 
-func investigationSummary(r investigation.Report) string {
+func investigationSummary(r investigation.Report, verified *custodySummary) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Numeric claim · %s\n", strings.ReplaceAll(r.Verdict, "_", " "))
 	fmt.Fprintf(&b, "Run %s · %d expected datasets · result %s · %d rows\n", r.RunStatus, r.ExpectedDatasets, strings.ReplaceAll(r.ResultStatus, "_", " "), r.Rows)
@@ -213,7 +220,9 @@ func investigationSummary(r investigation.Report) string {
 	} else {
 		fmt.Fprintln(&b, "Use --include-content privately to compare identities, windows and values.")
 	}
-	if r.Provenance == "collected_https" {
+	if verified != nil {
+		verified.write(&b)
+	} else if r.Provenance == "collected_https" {
 		fmt.Fprintln(&b, "The selected server supplied this evidence. Check who controls the archive and its publisher.")
 	} else {
 		fmt.Fprintln(&b, "Supplied artifacts are unauthenticated.")
