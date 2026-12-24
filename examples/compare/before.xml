@@ -1,0 +1,4 @@
+<testsuite name="api" tests="2" failures="1">
+  <testcase name="TestHealth"/>
+  <testcase name="TestRateLimit"><failure>expected 429</failure></testcase>
+</testsuite>
