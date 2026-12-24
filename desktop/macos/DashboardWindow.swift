@@ -46,6 +46,7 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
     private let openInbox: () -> Void
     private let workspace: WorkspaceBridge
     private var route: DashboardRoute?
+    private var sessionLink: SessionLink?
     private var webView: WKWebView?
     private var reveal: RevealBridge?
     private var store: WKWebsiteDataStore?
@@ -86,9 +87,12 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
     }
 
     @discardableResult
-    func show(_ url: URL, snapshot: Snapshot) -> Bool {
+    func show(_ url: URL, snapshot: Snapshot, session: SessionLink? = nil) -> Bool {
         guard let next = DashboardRoute(url, snapshot: snapshot) else { return false }
-        if !next.canResume(route) || webView == nil { load(next) }
+        if session != nil || !next.canResume(route) || webView == nil {
+            sessionLink = session
+            load(next)
+        }
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -98,6 +102,7 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
     func disconnect() {
         discardDocument()
         route = nil
+        sessionLink = nil
         store = nil
         window.close()
     }
@@ -139,6 +144,13 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
         configuration.websiteDataStore = store ?? .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         workspace.install(configuration.userContentController)
+        if let sessionLink, let data = try? JSONEncoder().encode(sessionLink) {
+            // Carry the selection into this document only. Keep IDs out of
+            // the dashboard URL, browser history and saved workspace tabs.
+            let script = "window.agentViewSession = \(String(decoding: data, as: UTF8.self));"
+            configuration.userContentController.addUserScript(WKUserScript(source: script,
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         if let client = next.revealClient {
             let bridge = RevealBridge(client: client)
             configuration.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "reveal")

@@ -225,3 +225,27 @@ func ServeCompanion(ctx context.Context, roots []Root, parent io.Reader, out io.
 	options := Options{Roots: roots, Poll: 2 * time.Second, MaxRecordBytes: observe.DefaultMaxRecordBytes}
 	return serve(ctx, "127.0.0.1:0", options, out, parent)
 }
+
+// A desktop session link must wait for all folders for its provider. The
+// observer starts a goroutine per root, so even an absent first frame counts.
+func desktopIndexing(configured []Root, snapshot Snapshot) map[string]bool {
+	pending := make(map[string]bool)
+	seen := make(map[[2]string]bool)
+	for _, root := range snapshot.Roots {
+		seen[[2]string{root.Agent, root.Path}] = true
+		if root.Status == "indexing" {
+			pending[root.Agent] = true
+		}
+	}
+	for _, root := range configured {
+		if !seen[[2]string{root.Agent, root.Path}] {
+			pending[root.Agent] = true
+		}
+	}
+	for i := range snapshot.Sessions {
+		if snapshot.Sessions[i].Status == "indexing" {
+			pending[snapshot.Sessions[i].Agent] = true
+		}
+	}
+	return pending
+}

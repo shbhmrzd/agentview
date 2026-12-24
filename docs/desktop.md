@@ -27,6 +27,19 @@ Choose **Open Dashboard** to bring the window forward. Use **Inbox** (⌘I) to r
 
 The window uses WebKit with temporary website data. Choose **Open Dashboard in Browser** from the menu bar for a separate browser tab. The window and the browser use the same local metadata-only observer. Trace Explorer opens separately in your browser.
 
+### Open a session by ID
+
+Choose **Open Session by ID…** in the Mac menu and paste the exact ID or a session link. From Terminal, use either form below. Replace `SESSION_ID` with the complete ID.
+
+```sh
+open 'agentview://session/rovo/SESSION_ID'
+open 'agentview://session/SESSION_ID'
+```
+
+The link launches AgentView or brings its existing window forward. While indexing, the dashboard shows progress. A provider link waits only for that provider’s folders. An ID alone waits for all providers. Selecting another session cancels the lookup. Use `rovo`, `claude`, `codex` or `copilot` to narrow the lookup to a provider the observer watches. IDs are case-sensitive, up to 512 ASCII letters, digits, periods, underscores and hyphens. Links accept no query or fragment. For other IDs use **Commands** (⌘K).
+
+If multiple files match, choose the source in **All sources**. A missing match leaves the detail panel empty. Links open History in metadata mode. **Reveal session content** still needs separate confirmation. Session links contain the ID itself, so keep them out of public tickets and shared shell history.
+
 ### Reveal session content
 
 1. Select a watched Claude Code, Codex or Rovo session in the Mac window. For delegated work, select the specific agent first.

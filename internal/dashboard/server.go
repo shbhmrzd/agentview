@@ -248,7 +248,8 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, struct {
 				Snapshot
 				DesktopReviews map[string]bool `json:"desktop_reviews"`
-			}{snapshot, s.reviews.project(snapshot.Sessions)})
+				Indexing       map[string]bool `json:"desktop_indexing,omitempty"`
+			}{snapshot, s.reviews.project(snapshot.Sessions), desktopIndexing(s.options.Roots, snapshot)})
 			return
 		}
 		writeJSON(w, snapshot)

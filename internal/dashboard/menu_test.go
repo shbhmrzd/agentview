@@ -126,3 +126,26 @@ func TestMenuCountsFailureSourcesAndBoundsRows(t *testing.T) {
 		t.Fatal("undated last failure should supersede a dated failure")
 	}
 }
+
+func TestDesktopIndexingByProvider(t *testing.T) {
+	roots := []Root{{Agent: "rovo", Path: "one"}, {Agent: "rovo", Path: "two"}, {Agent: "codex", Path: "three"}}
+	s := Snapshot{Roots: append([]Root(nil), roots[:1]...)}
+	s.Roots[0].Status = "watching"
+	if !desktopIndexing(roots, s)["rovo"] {
+		t.Fatal("second store has not reported")
+	}
+	s.Roots = append(s.Roots, roots[1:]...)
+	s.Roots[1].Status, s.Roots[2].Status = "indexing", "watching"
+	s.Sessions = []Session{{Agent: "codex", Status: "indexing"}}
+	if !desktopIndexing(roots, s)["rovo"] {
+		t.Fatal("second store still indexing")
+	}
+	s.Roots[1].Status = "missing"
+	if got := desktopIndexing(roots, s); len(got) != 1 || !got["codex"] {
+		t.Fatalf("only Codex pending: %v", got)
+	}
+	s.Sessions[0].Status = "watching"
+	if got := desktopIndexing(roots, s); len(got) != 0 {
+		t.Fatalf("complete: %v", got)
+	}
+}
