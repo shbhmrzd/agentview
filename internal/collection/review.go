@@ -22,6 +22,9 @@ type Assessment struct {
 	investigation.Report
 	Collection Metadata              `json:"collection"`
 	Receipt    investigation.Receipt `json:"-"`
+	// Digests cover the actual downloads, independent of declared hashes and display options.
+	ReceiptHash string `json:"-"`
+	ResultHash  string `json:"-"`
 }
 
 // Review checks an explicit run using only the two fixed HTTPS resources.
@@ -65,6 +68,7 @@ func collect(ctx context.Context, client reader, source Source, plan investigati
 		return Assessment{}, err
 	}
 	var meta Metadata
+	var resultHash string
 	if len(report.Issues) == 1 && report.Issues[0] == "result_missing" {
 		if err := ctx.Err(); err != nil {
 			return Assessment{}, err
@@ -78,14 +82,16 @@ func collect(ctx context.Context, client reader, source Source, plan investigati
 			return Assessment{}, err
 		}
 		meta.ResultFetched = true
+		resultHash = investigation.Digest(data)
 	}
 	if err := ctx.Err(); err != nil {
 		return Assessment{}, err
 	}
 	report.Provenance = "collected_https"
 	meta.CollectedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	receiptHash := investigation.Digest(raw)
 	if reveal {
-		meta.ReceiptSHA256 = investigation.Digest(raw)
+		meta.ReceiptSHA256 = receiptHash
 	}
-	return Assessment{Report: report, Collection: meta, Receipt: run}, nil
+	return Assessment{Report: report, Collection: meta, Receipt: run, ReceiptHash: receiptHash, ResultHash: resultHash}, nil
 }

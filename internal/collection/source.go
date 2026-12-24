@@ -38,6 +38,14 @@ func (s Source) ResultURL() string {
 	return s.base + "/" + s.runID + "/result.csv"
 }
 
+// CustodyURL is fixed by the reviewer's source, never by the receipt.
+func (s Source) CustodyURL() string {
+	if s.base == "" || s.runID == "" {
+		return ""
+	}
+	return s.base + "/" + s.runID + "/custody.jsonl"
+}
+
 // RunID returns the validated run ID, or an empty string for a zero Source.
 func (s Source) RunID() string { return s.runID }
 
