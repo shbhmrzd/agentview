@@ -13,7 +13,7 @@ export const test = base.extend({
     await mkdir(dir, {recursive:true});
     let server;
     try {
-      await use(async (files, content = true, agent = 'codex') => {
+      await use(async (files, content = true, agent = 'codex', startNormally = true) => {
         for (const [name, rows] of Object.entries(files)) {
           await mkdir(dirname(join(dir,name)), {recursive:true});
           await writeFile(join(dir, name), lines(rows));
@@ -24,6 +24,7 @@ export const test = base.extend({
         server.stderr.resume();
         const [banner] = await once(server.stdout, 'data');
         await page.goto(String(banner).match(/http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]+/)[0]);
+        if (!startNormally) return dir;
         await page.locator('#tour-skip').click();
         await page.locator('#window').selectOption('all');
         return dir;

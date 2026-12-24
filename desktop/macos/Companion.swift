@@ -16,6 +16,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         super.init()
     }
 
+    private var pendingSession: SessionLink?
     private var observer: Observer?
     private var feed = Feed(now: 0)
     private var failure: String?
@@ -62,6 +63,33 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         restart()
     }
 
+    // Launch Services can deliver a URL before applicationDidFinishLaunching.
+    // Wait for a complete inventory so a second copy cannot arrive mid-lookup.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard urls.count == 1, let url = urls.first, let target = SessionLink(url: url) else {
+            NSSound.beep()
+            return
+        }
+        requestSession(target)
+    }
+
+    @objc private func enterSessionID() {
+        if let target = SessionLink.prompt() { requestSession(target) }
+    }
+
+    private func requestSession(_ target: SessionLink) {
+        pendingSession = target
+        if failure != nil { restart() }
+        showPendingSession()
+    }
+
+    private func showPendingSession() {
+        guard let target = pendingSession, let snapshot = feed.snapshot,
+              snapshot.status != .indexing, let home = snapshot.dashboard else { return }
+        pendingSession = nil
+        if !dashboard.show(home, snapshot: snapshot, session: target) { NSSound.beep() }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
         dashboard.disconnect()
@@ -89,6 +117,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self, let next, self.observer === next else { return }
                 guard let snapshot else { return self.disconnect("Observer disconnected") }
                 self.feed.accept(snapshot, now: self.now)
+                self.showPendingSession()
                 let fresh = self.inbox.accept(snapshot)
                 guard next.publish(self.inbox.reviewState(snapshot.review)) else {
                     return self.disconnect("Observer disconnected")
@@ -163,6 +192,8 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let pending = inbox.pending.count
         action("Investigation Inbox  ·  \(pending) to review", #selector(showInbox), "i", "tray")
         if inbox.warning != nil { caption("Inbox changes not saved") }
+        action("Open Session by ID…", #selector(enterSessionID), "l", "magnifyingglass")
+        if pendingSession != nil { caption("Waiting for the session inventory…") }
         if let snapshot = feed.snapshot {
             let unit = snapshot.sources == 1 ? "source" : "sources"
             caption("\(snapshot.sources) \(unit)  ·  Metadata only")

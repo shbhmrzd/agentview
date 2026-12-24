@@ -3,6 +3,15 @@ import AppKit
 import WebKit
 
 func checkDashboardRoutes(_ snapshot: Snapshot, failure: URL, replacement: Snapshot) {
+    func link(_ raw: String) -> SessionLink? { URL(string: raw).flatMap { SessionLink(url: $0) } }
+    precondition(link("agentview://session/rovo/demo-42") == SessionLink(id: "demo-42", agent: "rovo"))
+    precondition(link("agentview://session/test_1.2") == SessionLink(id: "test_1.2"))
+    for bad in ["", "unknown/id", "codex/", "a/b/c", "a%2Fb", "..", "a?id=b", "a#reveal",
+                "a%00", "a%20b", String(repeating: "x", count: 513)] {
+        precondition(link("agentview://session/" + bad) == nil)
+    }
+    precondition(link("agentview://other/session/foo") == nil)
+    precondition(link("https://session/rovo/demo") == nil)
     let start = DashboardRoute(snapshot.dashboard!, snapshot: snapshot)!
     let detail = DashboardRoute(failure, snapshot: snapshot)!
     precondition(start.canResume(detail))
@@ -64,6 +73,13 @@ func checkWebKit(_ snapshot: Snapshot) {
     let window = view.window!
     window.performClose(nil)
     precondition(dashboard.show(home, snapshot: snapshot) && dashboard.testView === view)
+    precondition(dashboard.show(home, snapshot: snapshot, session: SessionLink(id: "synthetic", agent: "rovo")))
+    let missing = dashboard.testView!
+    verify(missing, "document.querySelector('#notice').textContent.includes('No exact session ID') && document.querySelector('#selected-detail').hidden")
+    precondition(dashboard.show(home, snapshot: snapshot, session: SessionLink(id: "synthetic", agent: "claude")))
+    let linked = dashboard.testView!
+    precondition(linked !== missing && linked.window === window)
+    verify(linked, "document.querySelector('#detail-id').textContent === 'synthetic' && !document.querySelector('#reveal-dialog').open && !window.agentViewSession && location.hash === ''")
     precondition(dashboard.show(target, snapshot: snapshot))
     let detail = dashboard.testView!
     precondition(detail !== view && detail.window === window)

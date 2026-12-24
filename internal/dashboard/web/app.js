@@ -19,7 +19,10 @@ let token = fragment.get('token') || '';
 try { token ||= sessionStorage.getItem('agentview-token') || ''; if (fragment.has('token')) sessionStorage.setItem('agentview-token', token); } catch { /* The current URL token still works when storage is disabled. */ }
 const menuLink = fragment.has('failure');
 // Never substitute the most recent conversation for a missing menu target.
-let allowDefaultSelection = !menuLink;
+const sessionLink = window.agentViewSession;
+delete window.agentViewSession;
+const explicitTarget = menuLink || !!sessionLink;
+let allowDefaultSelection = !explicitTarget;
 if (fragment.has('token') || menuLink) history.replaceState(null, '', location.pathname);
 let snapshot = {sessions: [], roots: [], diagnostics: {}}, provider = 'all', selected = '', mode = 'history';
 let historyController, historyVersion = 0, currentHistory = null, currentLive = [], lastTimeline = '', lastRows = '', connected = false;
@@ -726,6 +729,23 @@ async function loadHistory(cursor = '', outlineAnchor = '') {
 
 // Resolve only against the first successful inventory. Subsequent polls must
 // leave navigation to the user, including after an expired or ambiguous link.
+function openSessionLink({agent, id}) {
+  provider = agent || 'all';
+  $('window').value = 'all';
+  $('search').value = '';
+  const matches = snapshot.sessions.filter(s => s.session_id === id && (!agent || agent === s.agent));
+  if (matches.length === 1) {
+    selectSession(matches[0].id, 'history');
+    return;
+  }
+  // Keep all copies visible, including same-ID files in both Rovo stores.
+  // A fuzzy search hit is never a reason to open a different transcript.
+  listMode = $('inventory-view').value = 'sources';
+  $('search').value = id;
+  notice(matches.length ? 'Multiple sources have this exact session ID. Choose the intended source from All sources.' :
+    'No exact session ID found in the local inventory. Check the provider, ID and watched folders.');
+}
+
 function openMenuFailure() {
   provider = 'all'; $('window').value = 'all'; $('search').value = '';
   const targets = fragment.getAll('failure');
@@ -990,9 +1010,10 @@ async function refreshInventory() {
     notice('', 'connection');
     notice(snapshot.include_content ? '' : reveal.available ? 'Metadata only. Choose Reveal session content to inspect one available source privately.' : 'Metadata-only view. Start AgentView with --include-content to read messages and tool payloads.', 'metadata');
     if (firstConnection && menuLink) openMenuFailure();
-    workspace.restore(menuLink);
+    else if (firstConnection && sessionLink) openSessionLink(sessionLink);
+    workspace.restore(explicitTarget);
     renderList(); renderHeading(); renderDiagnostics();
-    if (!menuLink) tour.maybeStart();
+    if (!explicitTarget) tour.maybeStart();
   } catch (error) {
     if (version === inventoryVersion) throw error;
   }

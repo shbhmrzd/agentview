@@ -65,6 +65,8 @@ The report points to the detour, the conflicting request and the return to editi
 
 Choose **Open Dashboard** from the Mac menu, then **+ Keep tab** to remember an investigation. Press ⌘K to find a source or command and ⌘1–9 to switch kept tabs. [Workspace controls and saved data](docs/desktop.md#keep-investigations-open).
 
+Choose **Open Session by ID…** in the Mac menu, or run `open 'agentview://session/rovo/SESSION_ID'` with the full ID. [Session links and duplicate IDs](docs/desktop.md#open-a-session-by-id).
+
 Choose **Inspect** on a tool call to compare the request and result alongside its trace. Use ← and → to step between calls and Escape to close. For messages and payloads, select a source, choose **Reveal session content** and confirm on your Mac. Press Escape to hide it. [How temporary access works](docs/desktop.md#reveal-session-content). [Tool inspector and evidence limits](docs/desktop.md#inspect-a-tool-alongside-its-trace).
 
 Keep an eye on recorded Claude Code and Codex failures while you work. Click an entry to open its failure history in a dedicated Mac window. Use **Open Dashboard in Browser** to compare sessions in tabs. The count covers the past 24 hours and can include failures that later recovered. Use **Investigation Inbox** to review or reopen the latest finding per source across app restarts. The local inbox holds up to 200 sources over seven days. Choose **Enable Failure Notifications…** to inspect or mark fresh failures reviewed from a private macOS alert. Alerts are off by default.
