@@ -16,6 +16,8 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 [Collect evidence independently](docs/collection.md) when the agent can edit its own results. Use `agentview investigate --collect` to read a specific run from a separate HTTPS archive. The walkthrough reproduces a case where three edited local files agree and the original export contradicts the claim. Collection is opt-in.
 
+[Verify a signed chain of custody](docs/custody.md) to check the exact receipt and CSV against trusted public keys and an independently held checkpoint. The walkthrough shows how a reviewer can detect a missing handoff even when all remaining signatures are valid.
+
 ## Did the agent request a read or a merge?
 
 [Try the two-request example](docs/audit.md#distinguish-a-read-from-a-merge). Both requests use the same shell tool. A read-only operation rule allows `gh pr view` and flags `gh pr merge`. You can also [compare recorded requests with one GitHub PR](docs/audit.md#compare-merge-requests-with-github). GitHub can confirm a merged revision even when the tool result is missing. The account alone cannot identify the agent responsible.

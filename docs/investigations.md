@@ -48,6 +48,10 @@ Use `--ca-file` for a private PEM trust bundle. To use a bearer credential, set 
 
 `collected_https` records how AgentView obtained the evidence. Protect the archive and publisher from writes by the agent. The server can still supply inaccurate or stale records. Review the selected run independently.
 
+## Verify signed evidence
+
+For [custody verification](custody.md), use `--trust` and `--checkpoint` together. With local files also pass `--chain`. With HTTPS AgentView requests `custody.jsonl` from the selected run. Invalid custody evidence stops the command before reporting a numeric verdict. The original unsigned workflow remains available when all custody options are omitted.
+
 ## Prepare a review
 
 1. A reviewer pins the intended query, dataset versions, metric, unit and coverage before accepting a result. Keep that policy separate from the agent's output. Enter the number the agent actually reported into the `claim` field of a review copy. Only that number is evaluated.

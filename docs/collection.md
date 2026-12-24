@@ -60,6 +60,10 @@ Use the [optional transcript selection](investigations.md#which-agent-requested-
 - `--include-content` adds the exact receipt digest and private investigation details. The raw statement, CSV rows, credentials and endpoint are omitted.
 - With `--require-match`, contradictions, insufficient evidence and requested transcript mismatches exit 3. Invalid arguments exit 2. Retrieval and processing failures exit 1. A CI job should require exit 0, the expected provenance and the expected review inputs. Run the job from protected code.
 
+## Optional signed custody
+
+Publish a [signed history](custody.md) at `/runs/demo-17/custody.jsonl` for this example. With `--trust` and `--checkpoint`, the collector uses the same HTTPS controls for the history and verifies it against the actual downloaded bytes. Keep the trust bundle and expected checkpoint separate from the archive. Check `custody.status` alongside `provenance`.
+
 ## What remains unproven
 
-HTTPS authenticates the selected server under the configured roots. AgentView cannot establish whether its publisher was independent, whether the records are honest or fresh, or whether the reviewer chose the right run. A compromised archive can supply a mutually consistent receipt and result. This review checks one scalar claim against one selected run. It does not discover omitted runs, verify the meaning of SQL, attest to authorization or block actions.
+HTTPS authenticates the selected server under the configured roots. AgentView cannot establish whether its publisher was independent, whether the records are honest or fresh, or whether the reviewer chose the right run. A compromised archive can supply a mutually consistent receipt and result. Signed custody checks those bytes against the independently pinned history. This review checks one scalar claim against one selected run. It does not discover omitted runs, verify the meaning of SQL, attest to authorization or block actions.
