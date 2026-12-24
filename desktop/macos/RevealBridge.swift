@@ -19,6 +19,9 @@ struct RevealRequest {
               session.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { return nil }
         if action == "earlier" {
             guard fields.count == 5, let cursor = fields["previous"], Self.validCursor(cursor) else { return nil }
+        } else if let focus = fields["focus"] {
+            guard fields.count == 5, agent != "rovo", !focus.isEmpty, focus.utf8.count <= 512,
+                  focus.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         } else if fields.count != 4 { return nil }
         self.fields = fields
         self.provider = provider
@@ -47,6 +50,18 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+enum RevealFailure: String, Error {
+    case changed, limit, busy, unavailable
+    init(status: Int) {
+        switch status {
+        case 409: self = .changed
+        case 413: self = .limit
+        case 429: self = .busy
+        default: self = .unavailable
+        }
+    }
+}
+
 // Bind the private launch key to one observer. It never enters the page,
 // a browser URL, saved tabs or any web storage.
 struct RevealClient {
@@ -63,7 +78,7 @@ struct RevealClient {
     }
 
     func request(_ action: RevealRequest) throws -> URLRequest {
-        var request = URLRequest(url: URL(string: origin + "/api/reveal")!, timeoutInterval: 20)
+        var request = URLRequest(url: URL(string: origin + "/api/reveal")!, timeoutInterval: 50)
         request.httpMethod = "POST"
         request.setValue(origin, forHTTPHeaderField: "Origin")
         request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
@@ -80,14 +95,15 @@ struct RevealClient {
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.connectionProxyDictionary = [:]
-        config.timeoutIntervalForResource = 25
+        config.timeoutIntervalForResource = 55
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let request = try request(action)
         let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect())
         let limit = 2 * 1024 * 1024
-        guard response.url == request.url, (response as? HTTPURLResponse)?.statusCode == 200,
-              response.mimeType == "application/json", response.expectedContentLength <= limit else {
+        guard response.url == request.url, let http = response as? HTTPURLResponse else { throw StreamError.invalid }
+        guard http.statusCode == 200 else { throw RevealFailure(status: http.statusCode) }
+        guard response.mimeType == "application/json", response.expectedContentLength <= limit else {
             throw StreamError.invalid
         }
         var data = Data()
@@ -192,8 +208,10 @@ final class RevealBridge: NSObject, WKScriptMessageHandlerWithReply {
                 window.subtitle = "Local · Session content visible"
                 replyHandler(page, nil)
             } catch {
-                if epoch == ticket { revoke() }
-                replyHandler(nil, "Unavailable")
+                guard epoch == ticket else { return replyHandler(["cancelled": true], nil) }
+                revoke()
+                // No raw response, path or native error crosses this boundary.
+                replyHandler(["unavailable": (error as? RevealFailure ?? .unavailable).rawValue], nil)
             }
         }
     }

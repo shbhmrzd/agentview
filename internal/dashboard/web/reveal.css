@@ -10,7 +10,7 @@
 #reveal-dialog #reveal-hide { background:var(--primary); color:var(--on-primary); border:0; white-space:nowrap; }
 #reveal-dialog #reveal-hide:hover { background:var(--primary-hover); }
 #reveal-dialog[open] {
-  width:min(820px,94vw); padding:0; max-height:90dvh; display:flex; flex-direction:column;
+  width:min(820px,94vw); padding:0; height:min(760px,90vh); max-height:90dvh; display:flex; flex-direction:column;
   border-radius:14px; color:var(--ink); overflow:hidden; overflow-wrap:anywhere;
 }
 #reveal-dialog > header, #reveal-dialog footer {
@@ -23,7 +23,7 @@
   padding:10px 22px; font-size:12px; color:var(--warning); background:var(--warning-bg);
   border-block:1px solid var(--warning-line);
 }
-#reveal-events { min-height:0; overflow:auto; padding:0 22px; background:var(--wash); overscroll-behavior:contain; }
+#reveal-events { flex:1 1 0; min-height:0; overflow:auto; padding:0 22px; background:var(--wash); overscroll-behavior:contain; }
 #reveal-events article {
   margin:14px 0; padding:15px; border-radius:10px; border:1px solid var(--line);
   background:var(--surface); font-size:13px; line-height:1.6;

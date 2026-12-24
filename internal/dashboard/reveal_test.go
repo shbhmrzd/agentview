@@ -122,10 +122,56 @@ func TestRevealPaginationAndLimits(t *testing.T) {
 	sel.Previous += "x"
 	readReveal(t, s, sel, 409)
 	sel.Previous = ""
-	if err := os.Truncate(v.Path, 64<<20+1); err != nil {
+	if err := os.Truncate(v.Path, revealMaxBytes+1); err != nil {
 		t.Fatal(err)
 	}
 	readReveal(t, s, sel, 413)
+}
+
+func TestRevealLargeTranscript(t *testing.T) {
+	// Cross the former 64 MiB cutoff. Oversized records are omitted and
+	// must not displace or expose the supported content that follows.
+	pad := strings.Repeat("x", (1<<20)+1) + "\n"
+	s, _, sel := revealFixture(t, "codex", lookupMeta+strings.Repeat(pad, 64)+lookupRequest)
+	page := readReveal(t, s, sel, 200)
+	if len(page.Events) != 1 || !page.Events[0].Captured || !strings.Contains(page.Events[0].Content, "SECRET_REQUEST") {
+		t.Fatal("missing recent payload after oversized records")
+	}
+}
+
+func TestRevealFocusedOlderCall(t *testing.T) {
+	const sample = `{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"unrelated"}]}}` + "\n"
+	s, _, sel := revealFixture(t, "codex", lookupCodex+strings.Repeat(sample, 134))
+	sel.Focus = "call-1"
+	page := readReveal(t, s, sel, 200)
+	if len(page.Events) != 2 || !strings.Contains(page.Events[0].Content, "SECRET_REQUEST") || !strings.Contains(page.Events[1].Content, "SECRET_RESPONSE") {
+		t.Fatal("missing inspected pair")
+	}
+	sel.Focus = "other"
+	if len(readReveal(t, s, sel, 200).Events) != 0 {
+		t.Fatal("unrelated content")
+	}
+	s, _, sel = revealFixture(t, "codex", lookupCodex+lookupRequest)
+	sel.Focus = "call-1"
+	if len(readReveal(t, s, sel, 200).Events) != 0 {
+		t.Fatal("duplicate call id")
+	}
+}
+
+func TestRevealApprovedPrefix(t *testing.T) {
+	s, v, sel := revealFixture(t, "codex", lookupCodex)
+	appendage := `{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"LATER"}]}}` + "\n"
+	if err := os.WriteFile(v.Path, []byte(lookupCodex+appendage), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := readReveal(t, s, sel, 200)
+	if len(p.Events) != 2 || !strings.Contains(p.Coverage, "Frozen") {
+		t.Fatal("read beyond approved records")
+	}
+	if err := os.WriteFile(v.Path, []byte(strings.ReplaceAll(lookupCodex, "SECRET", "EDITED")+appendage), 0600); err != nil {
+		t.Fatal(err)
+	}
+	readReveal(t, s, sel, 409)
 }
 
 func TestRevealRejectsMixedOwner(t *testing.T) {
