@@ -49,6 +49,16 @@ func TestMain(m *testing.M) {
 	args := []string{"build"}
 	if os.Getenv("AGENTVIEW_QA_RACE") == "1" {
 		args = append(args, "-race")
+		// The suite waits for every fixture writer and CLI subprocess. Avoid
+		// paying the race runtime's exit sleep on every child invocation.
+		// Leave explicit caller settings and the detector itself unchanged.
+		if opts := os.Getenv("GORACE"); !strings.Contains(opts, "atexit_sleep_ms=") {
+			if err := os.Setenv("GORACE", strings.TrimSpace(opts+" atexit_sleep_ms=0")); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				_ = os.RemoveAll(buildDir)
+				os.Exit(1)
+			}
+		}
 	}
 	args = append(args, "-o", agentviewBinary, "./cmd/agentview")
 	buildContext, cancelBuild := context.WithTimeout(context.Background(), time.Minute)
