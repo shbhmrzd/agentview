@@ -36,3 +36,36 @@ test('duplicate session links leave the choice to the user',async({page,dashboar
   await expect(page.locator('#detail-id')).toHaveText('first');
   await expect(page.locator('#selected-detail')).toBeVisible();
 });
+
+async function delayedInventory(page) {
+  let waiting = true;
+  await page.route('**/api/sessions', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.desktop_indexing = waiting ? {rovo:true, codex:true} : {codex:true};
+    await route.fulfill({response,json});
+  });
+  return () => { waiting = false; };
+}
+
+test('links wait for both stores but can open while another provider is indexing',async({page,dashboard})=>{
+  const finishRovo = await delayedInventory(page);
+  await openLink(page,dashboard,{agent:'rovo',id:'first'});
+  await expect(page.locator('#notice')).toContainText('Looking for your session');
+  await expect(page.locator('#selected-detail')).toBeHidden();
+  finishRovo();
+  await expect(page.locator('#detail-id')).toHaveText('first');
+  await expect(page.locator('#notice')).not.toContainText('Looking for your session');
+});
+
+test('manual selection cancels a pending link across inventory refreshes',async({page,dashboard})=>{
+  const finishRovo = await delayedInventory(page);
+  await openLink(page,dashboard,{agent:'rovo',id:'first'});
+  await expect(page.locator('#notice')).toContainText('Looking for your session');
+  await page.locator('#window').selectOption('all');
+  await page.locator('.session-row').filter({hasText:'first-longer'}).click();
+  finishRovo();
+  await page.waitForResponse(response=>response.url().endsWith('/api/sessions'));
+  await expect(page.locator('#detail-id')).toHaveText('first-longer');
+  await expect(page.locator('#notice')).not.toContainText('Looking for your session');
+});

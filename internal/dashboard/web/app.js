@@ -19,7 +19,7 @@ let token = fragment.get('token') || '';
 try { token ||= sessionStorage.getItem('agentview-token') || ''; if (fragment.has('token')) sessionStorage.setItem('agentview-token', token); } catch { /* The current URL token still works when storage is disabled. */ }
 const menuLink = fragment.has('failure');
 // Never substitute the most recent conversation for a missing menu target.
-const sessionLink = window.agentViewSession;
+let sessionLink = menuLink ? null : window.agentViewSession;
 delete window.agentViewSession;
 const explicitTarget = menuLink || !!sessionLink;
 let allowDefaultSelection = !explicitTarget;
@@ -727,9 +727,15 @@ async function loadHistory(cursor = '', outlineAnchor = '') {
   }
 }
 
-// Resolve only against the first successful inventory. Subsequent polls must
-// leave navigation to the user, including after an expired or ambiguous link.
+// Resolve once, after all relevant roots have reported. A second Rovo store
+// may still be loading even when the first has already produced a match.
 function openSessionLink({agent, id}) {
+  const indexing = snapshot.desktop_indexing || {};
+  if (agent ? indexing[agent] : Object.keys(indexing).length) {
+    notice(`Looking for your session. Indexing ${agent ? providerName(agent) : 'all providers'}… ${snapshot.sessions.length} sources found so far. Select a session to stop waiting.`);
+    return;
+  }
+  sessionLink = null;
   provider = agent || 'all';
   $('window').value = 'all';
   $('search').value = '';
@@ -760,6 +766,7 @@ function openMenuFailure() {
 }
 
 function selectSession(id, view, recordedFailures = false) {
+  sessionLink = null;
   if (id !== selected) reveal.hide();
   inspector.close();
   allowDefaultSelection = true;
@@ -1010,7 +1017,10 @@ async function refreshInventory() {
     notice('', 'connection');
     notice(snapshot.include_content ? '' : reveal.available ? 'Metadata only. Choose Reveal session content to inspect one available source privately.' : 'Metadata-only view. Start AgentView with --include-content to read messages and tool payloads.', 'metadata');
     if (firstConnection && menuLink) openMenuFailure();
-    else if (firstConnection && sessionLink) openSessionLink(sessionLink);
+    else if (sessionLink) {
+      if (firstConnection) $('window').value = 'all';
+      openSessionLink(sessionLink);
+    }
     workspace.restore(explicitTarget);
     renderList(); renderHeading(); renderDiagnostics();
     if (!explicitTarget) tour.maybeStart();

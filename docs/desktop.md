@@ -36,7 +36,7 @@ open 'agentview://session/rovo/SESSION_ID'
 open 'agentview://session/SESSION_ID'
 ```
 
-The link launches AgentView or brings its existing window forward. On first launch the app waits for indexing. Use `rovo`, `claude`, `codex` or `copilot` to narrow the lookup to a provider the observer watches. IDs are case-sensitive, up to 512 ASCII letters, digits, periods, underscores and hyphens. Links accept no query or fragment. For other IDs use **Commands** (⌘K).
+The link launches AgentView or brings its existing window forward. While indexing, the dashboard shows progress. A provider link waits only for that provider’s folders. An ID alone waits for all providers. Selecting another session cancels the lookup. Use `rovo`, `claude`, `codex` or `copilot` to narrow the lookup to a provider the observer watches. IDs are case-sensitive, up to 512 ASCII letters, digits, periods, underscores and hyphens. Links accept no query or fragment. For other IDs use **Commands** (⌘K).
 
 If multiple files match, choose the source in **All sources**. A missing match leaves the detail panel empty. Links open History in metadata mode. **Reveal session content** still needs separate confirmation. Session links contain the ID itself, so keep them out of public tickets and shared shell history.
 

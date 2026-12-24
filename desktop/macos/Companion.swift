@@ -64,7 +64,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // Launch Services can deliver a URL before applicationDidFinishLaunching.
-    // Wait for a complete inventory so a second copy cannot arrive mid-lookup.
+    // Open the dashboard on the first frame. It waits for the requested provider.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard urls.count == 1, let url = urls.first, let target = SessionLink(url: url) else {
             NSSound.beep()
@@ -85,7 +85,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showPendingSession() {
         guard let target = pendingSession, let snapshot = feed.snapshot,
-              snapshot.status != .indexing, let home = snapshot.dashboard else { return }
+              let home = snapshot.dashboard else { return }
         pendingSession = nil
         if !dashboard.show(home, snapshot: snapshot, session: target) { NSSound.beep() }
     }
