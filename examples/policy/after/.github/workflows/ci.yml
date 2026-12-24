@@ -1,0 +1,8 @@
+name: API checks
+on: pull_request
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - run: make test

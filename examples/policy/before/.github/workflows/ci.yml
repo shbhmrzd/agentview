@@ -1,0 +1,11 @@
+name: API checks
+on: pull_request
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make test
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - run: pytest tests/integration

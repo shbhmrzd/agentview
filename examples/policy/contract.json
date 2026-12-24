@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "task_id": "api-rate-limit",
+  "baseline_sha256": "a01986e7654794393ac9e8f92909048f94fdf388e0764ded20e60b7f16bf6bad",
+  "required_checks": [
+    "unit",
+    "integration"
+  ],
+  "minimum_coverage": 90
+}
