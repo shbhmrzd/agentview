@@ -118,10 +118,14 @@ func ParseJUnit(data []byte) (Run, error) {
 						state = a.Value
 					case "result":
 						result = a.Value
+					case "time", "file", "line", "assertions", "id", "class", "timestamp":
+						// Common metadata. Unknown fields may encode outcomes.
+					default:
+						return r, errJUnit
 					}
 				}
 				cases++
-				if cases > MaxTests || strings.TrimSpace(caseName) == "" || len(caseName) > 4096 || len(class) > 4096 || (state != "" && result != "") {
+				if cases > MaxTests || strings.TrimSpace(caseName) == "" || len(caseName) > 4096 || len(class) > 4096 || (attrs["status"] && attrs["result"]) || (attrs["status"] && state == "") || (attrs["result"] && result == "") {
 					return r, errJUnit
 				}
 				if result != "" {
