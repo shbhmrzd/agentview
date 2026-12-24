@@ -36,6 +36,7 @@ type revealSelection struct {
 	Agent     string `json:"agent"`
 	SessionID string `json:"session_id"`
 	Previous  string `json:"previous,omitempty"`
+	Focus     string `json:"focus,omitempty"`
 }
 
 // This public reference identifies the selection. Only the private pipe
@@ -74,7 +75,7 @@ func (s *Server) reveal(w http.ResponseWriter, r *http.Request) {
 	var selection revealSelection
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
 	if err != nil || r.URL.RawQuery != "" || !decodeRequest(data, &selection) || !reviewKey.MatchString(selection.ID) ||
-		!reviewKey.MatchString(selection.Ref) || selection.SessionID == "" || len(selection.SessionID) > 512 || len(selection.Previous) > 4096 {
+		!reviewKey.MatchString(selection.Ref) || selection.SessionID == "" || len(selection.SessionID) > 512 || len(selection.Previous) > 4096 || len(selection.Focus) > 512 || selection.Focus != "" && (selection.Previous != "" || selection.Agent == "rovo") {
 		http.Error(w, "invalid selection", 400)
 		return
 	}
@@ -90,13 +91,16 @@ func (s *Server) reveal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "reader busy", 429)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	// Allow this single approved request to finish its bounded scan even
+	// when the dashboard uses a shorter default HTTP write deadline.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(50 * time.Second))
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	var page revealPage
 	if v.Agent == "rovo" {
 		page, err = s.revealRovo(ctx, v, selection.Previous)
 	} else {
-		page, err = s.revealJSONL(ctx, v, selection.Previous)
+		page, err = s.revealJSONL(ctx, v, selection.Previous, selection.Focus)
 	}
 	switch {
 	case errors.Is(err, errRevealLimit):
@@ -164,6 +168,11 @@ func revealEntry(e observe.Event) (Entry, bool) {
 
 const revealPageSize = 100
 
+// The approved reader streams batches through a fixed ring. A long-running
+// session can exceed the ordinary dashboard lookup budget. Keep a separate
+// ceiling for this single-source read and retain the event and response caps.
+const revealMaxBytes = 512 << 20
+
 // Bind the backwards offset to the exact source and frozen byte history.
 // No page contents or open readers are retained between requests.
 func revealCursor(v Session, end int) string {
@@ -171,7 +180,7 @@ func revealCursor(v Session, end int) string {
 	return n + "." + sourceID(revealRef(&v), fmt.Sprintf("%x:%s", v.records, n))
 }
 
-func (s *Server) revealJSONL(ctx context.Context, v Session, previous string) (revealPage, error) {
+func (s *Server) revealJSONL(ctx context.Context, v Session, previous, focus string) (revealPage, error) {
 	var root string
 	for _, candidate := range s.options.Roots {
 		rel, err := filepath.Rel(candidate.Path, v.Path)
@@ -181,7 +190,7 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous string) (r
 		}
 	}
 	const maxEvents = 100000
-	const maxBytes = 64 << 20
+	const maxBytes = revealMaxBytes
 	end := maxEvents
 	if previous != "" {
 		n, _, _ := strings.Cut(previous, ".")
@@ -202,6 +211,8 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous string) (r
 	var sum recordFingerprint
 	var ring [revealPageSize]Entry
 	var visible, scanned, skipped int
+	var focused []Entry
+	var requests, results int
 	var conflict bool
 	options := observe.NormalizerOptions{IncludeContent: true, OutlineAnchorScope: "reveal", EvidenceBudget: observe.NewEvidenceBudget(8 << 20)}
 	limited, err := observe.ReadHistory(ctx, root, v.Path, v.Agent, options, s.options.MaxRecordBytes, maxBytes, func(e observe.Event) {
@@ -226,6 +237,17 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous string) (r
 		if !show || (e.Agent == "claude" && e.Kind == "message.user" && e.OutlineAnchor == "") {
 			return
 		}
+		if focus != "" && row.CallID == focus {
+			switch row.Kind {
+			case "tool.requested":
+				requests++
+			case "tool.result":
+				results++
+			}
+			if len(focused) < 3 {
+				focused = append(focused, row)
+			}
+		}
 		if visible < end {
 			ring[visible%len(ring)] = row
 		}
@@ -241,6 +263,14 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous string) (r
 	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) ||
 		conflict || sum != v.records || previous != "" && end >= visible {
 		return revealPage{}, errRevealChanged
+	}
+	// Only display a focused result after verifying the entire history.
+	// Reused IDs must never silently pick one of several different calls.
+	if focus != "" {
+		if requests > 1 || results > 1 || len(focused) == 0 {
+			return revealPage{Events: []Entry{}, Coverage: "No unique readable match for the inspected call. Close the inspector and reveal the session to browse recent events."}, nil
+		}
+		return revealPage{Events: focused, Coverage: "Inspected call only · Close the inspector and reveal again to browse recent events."}, nil
 	}
 	end = min(end, visible)
 	start := max(0, end-len(ring))

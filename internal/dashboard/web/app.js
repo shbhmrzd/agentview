@@ -55,7 +55,7 @@ const investigation = createInvestigation({
   navigate: id => { mode = 'history'; navigateAgent(id); }, provenance
 });
 
-const reveal = createReveal({element, notice, read: () => ({inventory:connected ? snapshot : null, selected})});
+const reveal = createReveal({element, notice, read: () => ({inventory:connected ? snapshot : null, selected}), focusedCall: () => inspector.callID()});
 const inspector = createInspector({element,provenance,canReveal:() => !$('reveal-open').hidden});
 const workspace = createWorkspace({
   element, notice,

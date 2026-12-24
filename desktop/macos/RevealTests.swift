@@ -27,6 +27,8 @@ func checkRevealProtocol(frame: String, token: String) {
     let open = ["action":"open", "id":id, "ref":ref, "agent":"codex", "session_id":"synthetic"]
     let cursor = "opaque-cursor"
     let first = RevealRequest(open)!
+    precondition(RevealRequest(open.merging(["focus":"call-1"]) { _,new in new }) != nil)
+    precondition(RevealRequest(open.merging(["focus":""]) { _,new in new }) == nil)
     let earlier = open.merging(["action":"earlier","previous":cursor]) { _,new in new }
     precondition(RevealRequest(earlier)!.follows(first, cursor: cursor))
     precondition(!RevealRequest(earlier)!.follows(nil, cursor: cursor))
@@ -42,6 +44,10 @@ func checkRevealProtocol(frame: String, token: String) {
         precondition(RevealRequest(earlier.merging(["previous":bad]) { _,new in new }) == nil)
     }
 
+    precondition(RevealFailure(status: 409) == .changed)
+    precondition(RevealFailure(status: 413) == .limit)
+    precondition(RevealFailure(status: 429) == .busy)
+    precondition(RevealFailure(status: 503) == .unavailable)
     let client = RevealClient(snapshot)!
     let request = try! client.request(first)
     precondition(request.url?.absoluteString == "http://127.0.0.1:51483/api/reveal")
@@ -75,6 +81,7 @@ func checkRevealWindow(_ view: WKWebView, window: NSWindow, verify: (WKWebView, 
     verify(view, "!document.querySelector('#reveal-dialog').open && !document.querySelector('#reveal-events').textContent")
     answer(.alertSecondButtonReturn)
     verify(view, "document.querySelector('#reveal-dialog').open && document.querySelector('#reveal-events').textContent.includes('example')")
+    verify(view, "document.querySelector('#reveal-events').clientHeight > 60 && document.querySelector('#reveal-events pre').getBoundingClientRect().height > 0")
     view.evaluateJavaScript("document.querySelector('#reveal-hide').click()")
     verify(view, "!document.querySelector('#reveal-dialog').open && !document.querySelector('#reveal-events').textContent")
     answer(.alertSecondButtonReturn)

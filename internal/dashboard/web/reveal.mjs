@@ -16,13 +16,13 @@ export function revealTarget(snapshot, selected) {
   return {id:row.id, ref:row.reveal_ref, agent:row.agent, session_id:row.session_id};
 }
 
-export function createReveal({element, notice, read}) {
+export function createReveal({element, notice, read, focusedCall}) {
   const bridge = window.webkit?.messageHandlers?.reveal;
   if (!bridge?.postMessage) return {available:false, refresh(){}, hide(){}};
   const $ = id => document.getElementById(id);
   const trigger = $('reveal-open'), dialog = $('reveal-dialog'), body = $('reveal-events');
   const earlier = $('reveal-earlier'), status = $('reveal-status'), filter = $('reveal-filter');
-  let active, previous, busy = false;
+  let active, previous, inspected, busy = false;
 
   function current() {
     const {inventory,selected} = read();
@@ -36,7 +36,7 @@ export function createReveal({element, notice, read}) {
 
   function hide(send = true) {
     if (!active) return;
-    active = previous = undefined;
+    active = previous = inspected = undefined;
     busy = false;
     body.replaceChildren();
     status.textContent = $('reveal-source').textContent = '';
@@ -65,6 +65,8 @@ export function createReveal({element, notice, read}) {
   function display(page) {
     const rows = page.events.filter(e => labels.has(e.kind));
     const {byEvent} = inspectTools(rows);
+    const matches = inspected ? rows.filter(e => e.call_id === inspected && e.kind === 'tool.result') : [];
+    let anchor;
     for (const event of rows) {
       const article = element('article',event.kind === 'message.user' ? 'reveal-user' : '');
       article.dataset.kind = event.kind;
@@ -86,6 +88,12 @@ export function createReveal({element, notice, read}) {
         } else article.append(element('small','reveal-warning','No confirmed input link in this read.'));
       }
       payload(article,event);
+      if (matches.length === 1 && matches[0] === event) {
+        anchor = article;
+        heading.prepend(element('strong','', 'Inspected call'));
+        const input = article.querySelector('details');
+        if (input) input.open = true;
+      }
       body.append(article);
     }
     status.textContent = page.coverage || 'Only the events in this read are shown.';
@@ -93,11 +101,16 @@ export function createReveal({element, notice, read}) {
     earlier.hidden = !previous;
     filter.disabled = false;
     filter.onchange();
+    if (anchor && !anchor.hidden) anchor.scrollIntoView({block:'start'});
+    else if (inspected && !anchor && previous) status.textContent += ' · Inspected result not on this page. Try Earlier events.';
   }
 
   filter.onchange = () => {
     const rows = [...body.querySelectorAll('article')];
     for (const row of rows) row.hidden = !row.dataset.kind.startsWith(filter.value);
+    $('reveal-empty').textContent = filter.value ? 'No matches on this page. Choose All events or try an earlier page.' :
+      previous ? 'No readable messages or tool data on this page. Try Earlier events.' :
+      'This read contained no supported message or tool text. Check the selected agent and the coverage below.';
     $('reveal-empty').hidden = rows.some(row => !row.hidden);
     body.scrollTop = 0;
   };
@@ -113,6 +126,16 @@ export function createReveal({element, notice, read}) {
       // A late native reply must never populate a closed or reopened dialog.
       if (active !== target) return;
       if (page?.cancelled || !dialog.open || !sameSource(current())) return hide();
+      if (page?.unavailable) {
+        const reason = new Map([
+          ['changed', 'The selected source changed. Wait for the session list to refresh, then reveal it again.'],
+          ['limit', 'This source exceeds a private read limit. Claude Code and Codex allow up to 512 MiB and 100,000 events. Each response is limited to 2 MiB.'],
+          ['busy', 'The history reader is busy. Wait a moment, then try Reveal again.']
+        ]).get(page.unavailable);
+        hide(false);
+        notice(reason || 'The source could not be read. Check that the file is still available and try Reveal again.', 'reveal');
+        return;
+      }
       display(page);
       busy = false;
     } catch {
@@ -126,6 +149,11 @@ export function createReveal({element, notice, read}) {
     const target = current();
     if (active || !target || document.hidden) return;
     notice('', 'reveal');
+    const focus = focusedCall?.();
+    inspected = focus;
+    if (target.agent !== 'rovo' && typeof focus === 'string' && focus &&
+        !/[\x00-\x1f\x7f-\x9f]/.test(focus) && new TextEncoder().encode(focus).length <= 512)
+      target.focus = focus;
     active = target;
     $('reveal-source').textContent = providerName(target.agent) + ' · ' + target.session_id;
     dialog.showModal();

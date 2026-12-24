@@ -131,6 +131,7 @@ export function createInspector({element, provenance, canReveal}) {
     }
   });
   return {close,
+    callID: () => panel.open ? active?.result?.call_id || active?.request?.call_id : undefined,
     reset(events,id,mode) {
       const scope = id + ':' + mode;
       if (scope !== context || !['live','history'].includes(mode)) close();

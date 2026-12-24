@@ -23,6 +23,8 @@ async function install(page) {
       mock.calls.push(action);
       if (action.action === 'close') return {closed:true};
       if (mock.mode === 'rejected') throw Error('PRIVATE_EXCEPTION');
+      if (mock.mode === 'limit') return {unavailable:'limit'};
+      if (mock.mode === 'empty') return {events:[],coverage:'0 visible',previous:'opaque-cursor'};
       if (mock.mode === 'cancel') return {cancelled:true};
       if (mock.mode === 'pending') await new Promise(resolve => { mock.finish = resolve; });
       if (action.action === 'earlier') return {coverage:'Earlier records',events:[
@@ -103,6 +105,47 @@ test('late replies, native expiry, cancellation and disconnect cannot show old c
   await expect(dialog).toContainText('PRIVATE_OUTPUT');
   await page.route('**/api/sessions',route=>route.abort());
   await expect(dialog).toBeHidden();
+  await expect(page.locator('body')).not.toContainText('PRIVATE_');
+});
+
+test('Rovo shows both messages and tool data inside a scrollable private window', async({dashboard,page})=>{
+  await install(page);
+  await dashboard({'demo/session_context.json':[{id:'demo',message_history:[{kind:'response',parts:[{part_kind:'text',content:'example'}]}]}]},false,'rovo');
+  await page.locator('#reveal-open').click();
+  await expect(page.locator('#reveal-events pre').first()).toBeInViewport();
+  expect(await page.locator('#reveal-events').evaluate(e=>e.clientHeight)).toBeGreaterThan(60);
+  await page.locator('#reveal-filter').selectOption('tool.');
+  await expect(page.locator('#reveal-events article:visible').first()).toContainText('go test');
+  await page.locator('#reveal-filter').selectOption('message.');
+  await expect(page.locator('#reveal-events article:visible').first()).toContainText('PRIVATE_PROMPT');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#reveal-events')).toBeEmpty();
+});
+
+test('Reveal focuses the inspected call and expands its matching input',async({dashboard,page})=>{
+  await install(page);
+  const rows = [...source('demo'),
+    {type:'response_item',payload:{type:'function_call',name:'exec_command',call_id:'build',arguments:'{}'}},
+    {type:'response_item',payload:{type:'function_call_output',call_id:'build',output:'example'}}];
+  await dashboard({'rollout-demo.jsonl':rows},false);
+  await page.locator('.inspect-action').first().click();
+  await page.locator('#reveal-open').click();
+  await expect(page.locator('#reveal-dialog')).toContainText('Inspected call');
+  expect(await page.evaluate(()=>mock.calls[0].focus)).toBe('build');
+  await expect(page.locator('#reveal-dialog details pre')).toBeVisible();
+});
+
+test('private view explains an empty page and a bounded read failure',async({dashboard,page})=>{
+  await install(page);
+  await dashboard(files,false);
+  await page.evaluate(()=>mock.mode='empty');
+  await page.locator('#reveal-open').click();
+  await expect(page.locator('#reveal-empty')).toContainText('Earlier events');
+  await page.locator('#reveal-hide').click();
+  await page.evaluate(()=>mock.mode='limit');
+  await page.locator('#reveal-open').click();
+  await expect(page.locator('#notice')).toContainText('private read limit');
+  await expect(page.locator('#reveal-dialog')).toBeHidden();
   await expect(page.locator('body')).not.toContainText('PRIVATE_');
 });
 
