@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "source": "example-engine",
+  "principal": "read-only-analyst",
+  "query_sha256": "3b148a28c7eaab4c5a14300588e0a44962ece0ae96213e92b837c2973529237d",
+  "datasets": [
+    {
+      "name": "requests",
+      "snapshot": "snapshot-20260402"
+    }
+  ],
+  "window": {
+    "start": "2026-04-01T23:00:00Z",
+    "end": "2026-04-02T00:00:00Z"
+  },
+  "unit": "requests",
+  "run_id": "demo-17",
+  "started_at": "2026-04-02T00:05:00Z",
+  "finished_at": "2026-04-02T00:05:02Z",
+  "status": "succeeded",
+  "complete": true,
+  "result_sha256": "212b19c4a86f4963a79d6dcd2c87db913a8bb5ff72dbfd8655b29300bdf5f49f",
+  "session_id": "demo-investigation",
+  "call_id": "demo-call"
+}
