@@ -20,7 +20,7 @@ var version = "dev"
 func main() {
 	// An interrupted evidence gate or publisher must not report success.
 	interruptedCode := 0
-	if len(os.Args) > 1 && (os.Args[1] == "custody" || os.Args[1] == "investigate" || os.Args[1] == "compare") {
+	if len(os.Args) > 1 && (os.Args[1] == "custody" || os.Args[1] == "investigate" || os.Args[1] == "compare" || os.Args[1] == "policy") {
 		interruptedCode = 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -60,7 +60,7 @@ func main() {
 
 func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
-		fmt.Fprintln(out, "AgentView local session observer\nUsage: agentview serve [--agent all|claude|codex|copilot|rovo] [--include-rovo=false] [--include-copilot] [--include-content]\n       agentview serve --agent <claude|codex|copilot|rovo> --dir <root> [--listen 127.0.0.1:7433]\n       agentview serve --traces-only [--listen 127.0.0.1:7433]\n       agentview <inspect|follow> --agent <adapter> --file <source> [--include-content]\n       agentview <inspect|follow> --agent <claude|codex|copilot|rovo> --dir <root> [--history none|all]\n       agentview index --store <private-dir> --agent <adapter> (--file <source> | --dir <root>)\n       agentview search --store <private-dir> [--failures] [--context 2]\n       "+statusUsage+"\n       "+resumeUsage+"\n       "+auditUsage+"\n       "+compareUsage+"\n       "+investigateUsage+"\n       "+custodyUsage+"\n       agentview verify --current --agent <claude|codex> --include-content [--summary] [--json]\n       agentview verify [--agent claude|codex] [--session <id>] [--dir <root>] [--include-content] [--summary] [--json]\n       agentview verify --agent <claude|codex> --file <source> --include-content [--summary] [--related [agent:]file] [--json] [--max-record-bytes N]\n       agentview skills <install|uninstall> --agent <codex|claude>\n       agentview adapters\nServe opens a local browser dashboard; use the printed URL. By default it discovers Claude, Codex and both Rovo stores. Use --traces-only to inspect local OTLP exports without observing session files. Use --include-rovo=false to exclude Rovo. A single provider with --dir watches only that directory.\nCopilot requires --agent copilot or --include-copilot. Its --dir takes the session-state directory.\nDirectory follow defaults to history none; inspect defaults to all.\nInspect and follow use text in terminals and JSONL in pipes (--format text|jsonl). Status uses text by default. Process state stays unknown. Only index and search use a persistent store.")
+		fmt.Fprintln(out, "AgentView local session observer\nUsage: agentview serve [--agent all|claude|codex|copilot|rovo] [--include-rovo=false] [--include-copilot] [--include-content]\n       agentview serve --agent <claude|codex|copilot|rovo> --dir <root> [--listen 127.0.0.1:7433]\n       agentview serve --traces-only [--listen 127.0.0.1:7433]\n       agentview <inspect|follow> --agent <adapter> --file <source> [--include-content]\n       agentview <inspect|follow> --agent <claude|codex|copilot|rovo> --dir <root> [--history none|all]\n       agentview index --store <private-dir> --agent <adapter> (--file <source> | --dir <root>)\n       agentview search --store <private-dir> [--failures] [--context 2]\n       "+statusUsage+"\n       "+resumeUsage+"\n       "+auditUsage+"\n       "+compareUsage+"\n       "+policyUsage+"\n       "+investigateUsage+"\n       "+custodyUsage+"\n       agentview verify --current --agent <claude|codex> --include-content [--summary] [--json]\n       agentview verify [--agent claude|codex] [--session <id>] [--dir <root>] [--include-content] [--summary] [--json]\n       agentview verify --agent <claude|codex> --file <source> --include-content [--summary] [--related [agent:]file] [--json] [--max-record-bytes N]\n       agentview skills <install|uninstall> --agent <codex|claude>\n       agentview adapters\nServe opens a local browser dashboard; use the printed URL. By default it discovers Claude, Codex and both Rovo stores. Use --traces-only to inspect local OTLP exports without observing session files. Use --include-rovo=false to exclude Rovo. A single provider with --dir watches only that directory.\nCopilot requires --agent copilot or --include-copilot. Its --dir takes the session-state directory.\nDirectory follow defaults to history none; inspect defaults to all.\nInspect and follow use text in terminals and JSONL in pipes (--format text|jsonl). Status uses text by default. Process state stays unknown. Only index and search use a persistent store.")
 		return 0
 	}
 	mode := args[0]
@@ -82,6 +82,9 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	}
 	if mode == "custody" {
 		return runCustody(ctx, args[1:], os.Stdin, out, errOut)
+	}
+	if mode == "policy" {
+		return runPolicy(ctx, args[1:], out, errOut)
 	}
 	if mode == "compare" {
 		return runCompare(ctx, args[1:], out, errOut)
