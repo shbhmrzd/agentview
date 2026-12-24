@@ -8,14 +8,17 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
+	"github.com/shbhmrzd/agentview/internal/audit"
 	"github.com/shbhmrzd/agentview/internal/investigation"
 )
 
-const investigateUsage = "agentview investigate --plan <plan.json> --query <statement> [--receipt <run.json>] [--result <result.csv>] [--include-content] [--json] [--require-match]\n       agentview investigate --fingerprints --query <statement> [--result <result.csv>]"
+const investigateUsage = "agentview investigate --plan <plan.json> --query <statement> [--receipt <run.json>] [--result <result.csv>] [--agent codex|claude --file <session.jsonl> --session <id> --tool <name> --request <position>] [--include-content] [--json] [--require-match]\n       agentview investigate --fingerprints --query <statement> [--result <result.csv>]"
 
 type investigationOptions struct {
+	selection                            audit.QuerySelection
 	plan, query, receipt, result         string
 	reveal, asJSON, strict, fingerprints bool
 }
@@ -23,8 +26,10 @@ type investigationOptions struct {
 func (o *investigationOptions) parse(args []string) error {
 	flags := flag.NewFlagSet("investigate", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	for name, ptr := range map[string]*string{"plan": &o.plan, "query": &o.query, "receipt": &o.receipt, "result": &o.result} {
-		flags.Func(name, "one local file", func(value string) error {
+	s := &o.selection
+	var position string
+	for name, ptr := range map[string]*string{"agent": &s.Agent, "file": &s.File, "session": &s.Session, "tool": &s.Tool, "request": &position, "plan": &o.plan, "query": &o.query, "receipt": &o.receipt, "result": &o.result} {
+		flags.Func(name, "one value", func(value string) error {
 			if *ptr != "" || value == "" {
 				return errors.New("expected one file")
 			}
@@ -38,6 +43,13 @@ func (o *investigationOptions) parse(args []string) error {
 	flags.BoolVar(&o.fingerprints, "fingerprints", false, "print file digests only")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if position != "" || *s != (audit.QuerySelection{}) {
+		n, err := strconv.Atoi(position)
+		if err != nil || n < 1 || s.Agent != "codex" && s.Agent != "claude" || s.File == "" || strings.TrimSpace(s.Session) == "" || strings.TrimSpace(s.Tool) == "" || o.receipt == "" || o.fingerprints {
+			return errors.New("incomplete transcript selection")
+		}
+		s.Request = n
 	}
 	if flags.NArg() != 0 || o.query == "" || (!o.fingerprints && o.plan == "") || o.fingerprints && (o.plan != "" || o.receipt != "" || o.reveal || o.strict || o.asJSON) {
 		return errors.New("invalid options")
@@ -145,15 +157,30 @@ func (o investigationOptions) review(ctx context.Context, out io.Writer) (int, e
 	if err := ctx.Err(); err != nil {
 		return 1, err
 	}
+	var link *audit.QueryRequest
+	if o.selection.Request > 0 {
+		v, e := audit.CompareQuery(ctx, o.selection, q, *run)
+		if e != nil {
+			return 1, e
+		}
+		link = &v
+	}
 	if o.asJSON {
-		err = json.NewEncoder(out).Encode(r)
+		err = json.NewEncoder(out).Encode(struct {
+			investigation.Report
+			Transcript *audit.QueryRequest `json:"transcript,omitempty"`
+		}{r, link})
 	} else {
-		_, err = io.WriteString(out, investigationSummary(r))
+		summary := investigationSummary(r)
+		if link != nil {
+			summary += fmt.Sprintf("Transcript request %d · %s · tool outcome %s · decision %s\n", link.Request, strings.ReplaceAll(link.Status, "_", " "), link.Outcome, link.Decision)
+		}
+		_, err = io.WriteString(out, summary)
 	}
 	if err != nil {
 		return 1, errors.New("cannot write report")
 	}
-	if o.strict && r.Verdict != "consistent" {
+	if o.strict && (r.Verdict != "consistent" || link != nil && link.Status != "matched") {
 		return 3, nil
 	}
 	return 0, nil
