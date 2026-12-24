@@ -12,12 +12,14 @@ import (
 	"strings"
 
 	"github.com/shbhmrzd/agentview/internal/audit"
+	"github.com/shbhmrzd/agentview/internal/collection"
 	"github.com/shbhmrzd/agentview/internal/investigation"
 )
 
-const investigateUsage = "agentview investigate --plan <plan.json> --query <statement> [--receipt <run.json>] [--result <result.csv>] [--agent codex|claude --file <session.jsonl> --session <id> --tool <name> --request <position>] [--include-content] [--json] [--require-match]\n       agentview investigate --fingerprints --query <statement> [--result <result.csv>]"
+const investigateUsage = "agentview investigate --plan <plan.json> --query <statement> [--receipt <run.json>] [--result <result.csv>]\n       or replace local evidence with --collect <https-base> --run-id <id> [--ca-file <pem>] [--use-token]\n       optional: [--agent codex|claude --file <session.jsonl> --session <id> --tool <name> --request <position>] [--include-content] [--json] [--require-match]\n       agentview investigate --fingerprints --query <statement> [--result <result.csv>]"
 
 type investigationOptions struct {
+	collectionOptions
 	selection                            audit.QuerySelection
 	plan, query, receipt, result         string
 	reveal, asJSON, strict, fingerprints bool
@@ -28,7 +30,8 @@ func (o *investigationOptions) parse(args []string) error {
 	flags.SetOutput(io.Discard)
 	s := &o.selection
 	var position string
-	for name, ptr := range map[string]*string{"agent": &s.Agent, "file": &s.File, "session": &s.Session, "tool": &s.Tool, "request": &position, "plan": &o.plan, "query": &o.query, "receipt": &o.receipt, "result": &o.result} {
+	for name, ptr := range map[string]*string{"collect": &o.base, "run-id": &o.runID, "ca-file": &o.caFile,
+		"agent": &s.Agent, "file": &s.File, "session": &s.Session, "tool": &s.Tool, "request": &position, "plan": &o.plan, "query": &o.query, "receipt": &o.receipt, "result": &o.result} {
 		flags.Func(name, "one value", func(value string) error {
 			if *ptr != "" || value == "" {
 				return errors.New("expected one file")
@@ -37,6 +40,7 @@ func (o *investigationOptions) parse(args []string) error {
 			return nil
 		})
 	}
+	flags.BoolVar(&o.useToken, "use-token", false, "use a destination-bound bearer token")
 	flags.BoolVar(&o.reveal, "include-content", false, "show private metadata and metric values")
 	flags.BoolVar(&o.asJSON, "json", false, "structured output")
 	flags.BoolVar(&o.strict, "require-match", false, "exit 3 unless consistent")
@@ -44,9 +48,12 @@ func (o *investigationOptions) parse(args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	if err := o.validateCollection(); err != nil {
+		return err
+	}
 	if position != "" || *s != (audit.QuerySelection{}) {
 		n, err := strconv.Atoi(position)
-		if err != nil || n < 1 || s.Agent != "codex" && s.Agent != "claude" || s.File == "" || strings.TrimSpace(s.Session) == "" || strings.TrimSpace(s.Tool) == "" || o.receipt == "" || o.fingerprints {
+		if err != nil || n < 1 || s.Agent != "codex" && s.Agent != "claude" || s.File == "" || strings.TrimSpace(s.Session) == "" || strings.TrimSpace(s.Tool) == "" || (o.receipt == "" && o.base == "") || o.fingerprints {
 			return errors.New("incomplete transcript selection")
 		}
 		s.Request = n
@@ -93,7 +100,7 @@ func runInvestigate(ctx context.Context, args []string, out, errOut io.Writer) i
 	if err := o.parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintln(out, investigateUsage)
-			fmt.Fprintln(out, "Review an exact numeric claim against supplied files. No network requests or query execution. Details can include private identifiers and values. See docs/investigations.md.")
+			fmt.Fprintln(out, "Review a numeric claim. Only --collect contacts an HTTPS evidence archive. No query execution. Details can include private identifiers and values. See docs/investigations.md.")
 			return 0
 		}
 		fmt.Fprintln(errOut, investigateUsage)
@@ -138,19 +145,7 @@ func (o investigationOptions) review(ctx context.Context, out io.Writer) (int, e
 	if err != nil {
 		return 1, err
 	}
-	var run *investigation.Receipt
-	if o.receipt != "" {
-		input, err = evidenceFile(o.receipt, "receipt", 256<<10)
-		if err != nil {
-			return 1, err
-		}
-		parsed, e := investigation.ParseReceipt(input)
-		if e != nil {
-			return 1, e
-		}
-		run = &parsed
-	}
-	r, err := investigation.Review(p, q, run, data, o.reveal)
+	r, run, meta, err := o.assess(ctx, p, q, data)
 	if err != nil {
 		return 1, err
 	}
@@ -168,10 +163,14 @@ func (o investigationOptions) review(ctx context.Context, out io.Writer) (int, e
 	if o.asJSON {
 		err = json.NewEncoder(out).Encode(struct {
 			investigation.Report
-			Transcript *audit.QueryRequest `json:"transcript,omitempty"`
-		}{r, link})
+			Collection *collection.Metadata `json:"collection,omitempty"`
+			Transcript *audit.QueryRequest  `json:"transcript,omitempty"`
+		}{r, meta, link})
 	} else {
 		summary := investigationSummary(r)
+		if meta != nil {
+			summary += fmt.Sprintf("Collected over HTTPS at %s · result fetched %t\n", meta.CollectedAt, meta.ResultFetched)
+		}
 		if link != nil {
 			summary += fmt.Sprintf("Transcript request %d · %s · tool outcome %s · decision %s\n", link.Request, strings.ReplaceAll(link.Status, "_", " "), link.Outcome, link.Decision)
 		}
@@ -214,6 +213,11 @@ func investigationSummary(r investigation.Report) string {
 	} else {
 		fmt.Fprintln(&b, "Use --include-content privately to compare identities, windows and values.")
 	}
-	fmt.Fprintln(&b, "Supplied artifacts are unauthenticated. This comparison cannot prove who ran the query or whether it answers the right question.")
+	if r.Provenance == "collected_https" {
+		fmt.Fprintln(&b, "The selected server supplied this evidence. Check who controls the archive and its publisher.")
+	} else {
+		fmt.Fprintln(&b, "Supplied artifacts are unauthenticated.")
+	}
+	fmt.Fprintln(&b, "This comparison cannot prove who ran the query or whether it answers the right question.")
 	return b.String()
 }

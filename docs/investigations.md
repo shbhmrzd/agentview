@@ -1,6 +1,6 @@
 # Check the evidence behind a numeric claim
 
-An agent reports seven rejected requests in a day. Did the query cover the full day? Did it use the intended dataset version? Does the exported result contain seven? Use `agentview investigate` to compare local artifacts from any query engine. The command never runs the query or contacts a service.
+An agent reports seven rejected requests in a day. Did the query cover the full day? Did it use the intended dataset version? Does the exported result contain seven? Use `agentview investigate` to compare local artifacts from any query engine. The command never runs the query. It stays offline unless you explicitly select an HTTPS archive with `--collect`.
 
 ## Try the example
 
@@ -36,9 +36,17 @@ Find the request position using [audit reconstruction](audit.md). The position c
 
 The example links request 2 to result 3. Change `--tool` to `other`. The number remains `consistent`, while `transcript.status` becomes `tool_mismatch` and strict mode exits 3.
 
-Supply all five transcript options together with a receipt. AgentView checks a local, newline-terminated snapshot of up to 64 MiB. Choose `codex` for a function call or `claude` for an assistant tool-use block. Only structured input with exactly one string field, `{"query":"..."}`, is supported. The decoded query must match the query file byte for byte, including any final newline. Shell commands, additional parameters and inherited requests cannot match. Missing receipt session or call IDs prevent linkage. A reused call ID makes the source ambiguous and stops the review.
+Supply all five transcript options together with a local receipt or a collected run. AgentView checks a local, newline-terminated snapshot of up to 64 MiB. Choose `codex` for a function call or `claude` for an assistant tool-use block. Only structured input with exactly one string field, `{"query":"..."}`, is supported. The decoded query must match the query file byte for byte, including any final newline. Shell commands, additional parameters and inherited requests cannot match. Missing receipt session or call IDs prevent linkage. A reused call ID makes the source ambiguous and stops the review.
 
 `matched` means the session, call ID, tool selection, statement and receipt digest agree. A recorded tool error, rejected or unresolved decision yields `conflicting_result`. A missing tool response remains `unobserved` and does not disprove the request. Strict mode additionally requires `matched` when a transcript was selected. It does not require a recorded response or grant. A client ID can be reused outside this file. A match cannot prove which agent caused the run or that a human authorized it.
+
+## Collect from a separate archive
+
+Use `agentview investigate --plan plan.json --query query.sql --collect https://evidence.example.org/runs --run-id demo-17 --require-match --json`. A reviewer must select the base URL, run ID, plan and query independently. The plan must pin both `source` and `principal`. The server must expose `<base>/<id>/receipt.json` and `<base>/<id>/result.csv`. A receipt that fails the plan checks stops collection before downloading the export. Retrieval errors, invalid receipts and wrong run IDs exit 1. Local `--receipt` and `--result` are incompatible with collection.
+
+Use `--ca-file` for a private PEM trust bundle. To use a bearer credential, set `AGENTVIEW_EVIDENCE_BASE` to the exact base URL and `AGENTVIEW_EVIDENCE_TOKEN` to a read-only token, then pass `--use-token`. With private roots also set `AGENTVIEW_EVIDENCE_CA_SHA256` to the lowercase SHA-256 of the approved bundle bytes. Leave that variable unset for system trust. Never accept these values or command arguments from an untrusted agent.
+
+`collected_https` records how AgentView obtained the evidence. Protect the archive and publisher from writes by the agent. The server can still supply inaccurate or stale records. Review the selected run independently.
 
 ## Prepare a review
 
