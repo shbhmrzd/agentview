@@ -14,6 +14,8 @@ AgentView is useful when a long transcript makes it hard to connect a command to
 
 [Try an offline investigation](docs/investigations.md) with a query, the expected datasets and time window, an exported run record and a one-row CSV. The example shows why seven rejections in the last hour cannot establish the count for an entire day. AgentView checks the supplied artifacts without executing the query.
 
+[Collect evidence independently](docs/collection.md) when the agent can edit its own results. Use `agentview investigate --collect` to read a specific run from a separate HTTPS archive. The walkthrough reproduces a case where three edited local files agree and the original export contradicts the claim. Collection is opt-in.
+
 ## Did the agent request a read or a merge?
 
 [Try the two-request example](docs/audit.md#distinguish-a-read-from-a-merge). Both requests use the same shell tool. A read-only operation rule allows `gh pr view` and flags `gh pr merge`. You can also [compare recorded requests with one GitHub PR](docs/audit.md#compare-merge-requests-with-github). GitHub can confirm a merged revision even when the tool result is missing. The account alone cannot identify the agent responsible.

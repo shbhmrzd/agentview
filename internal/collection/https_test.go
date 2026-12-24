@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -55,8 +56,8 @@ func TestHTTPSFetchesReceiptAndResult(t *testing.T) {
 }
 
 func TestHTTPSRejectsRedirectAndNon200(t *testing.T) {
-	var reached bool
-	dest := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reached = true }))
+	var reached atomic.Bool
+	dest := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reached.Store(true) }))
 	defer dest.Close()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/run-123/receipt.json" {
@@ -67,8 +68,8 @@ func TestHTTPSRejectsRedirectAndNon200(t *testing.T) {
 	}))
 	defer srv.Close()
 	h, s := testHTTPS(t, srv)
-	if _, err := h.Receipt(context.Background(), s); err == nil || reached {
-		t.Fatalf("redirect result: err=%v destination reached=%v", err, reached)
+	if _, err := h.Receipt(context.Background(), s); err == nil || reached.Load() {
+		t.Fatalf("redirect result: err=%v destination reached=%v", err, reached.Load())
 	}
 	if _, err := h.Result(context.Background(), s); err == nil || strings.Contains(err.Error(), "private") {
 		t.Fatalf("non-200 error was not private-value-free: %v", err)
@@ -174,9 +175,9 @@ func TestHTTPSWithCAReplacesSystemRootsAndRejectsInvalidPEM(t *testing.T) {
 }
 
 func TestHTTPSOnlySendsExplicitBearerCredential(t *testing.T) {
-	var seen string
+	var seen atomic.Value
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen = r.Header.Get("Authorization")
+		seen.Store(r.Header.Get("Authorization"))
 		if r.Header.Get("Accept-Encoding") != "identity" {
 			t.Errorf("Accept-Encoding = %q", r.Header.Get("Accept-Encoding"))
 		}
@@ -192,8 +193,8 @@ func TestHTTPSOnlySendsExplicitBearerCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Receipt(context.Background(), source); err != nil || seen != "Bearer manual-token" {
-		t.Fatalf("request credential=%q err=%v", seen, err)
+	if _, err := h.Receipt(context.Background(), source); err != nil || seen.Load() != "Bearer manual-token" {
+		t.Fatalf("request credential=%q err=%v", seen.Load(), err)
 	}
 	if _, err := NewHTTPS("bad\ntoken"); err == nil {
 		t.Fatal("header injection accepted")
