@@ -77,6 +77,7 @@ type Session struct {
 	ParticipantsLimited bool          `json:"participants_limited,omitempty"`
 
 	records            recordFingerprint
+	recordEnd          int64 // end of the last JSONL record in the fingerprint
 	inboxID            string
 	inboxUpdate        bool
 	inboxReady         bool
@@ -254,6 +255,7 @@ func (s *Store) apply(e observe.Event) {
 	}
 	if e.Source.ReaderID != item.ReaderID || e.Source.Generation != item.Generation {
 		item.records = recordFingerprint{}
+		item.recordEnd = 0
 		item.inboxID, item.inboxUpdate, item.inboxReady = "", false, false
 	}
 	// source.available restores access, not necessarily a complete replay.
@@ -261,6 +263,9 @@ func (s *Store) apply(e observe.Event) {
 		item.inboxReady = true
 	}
 	item.records.add(&e)
+	if e.RecordDigest != [sha256.Size]byte{} {
+		item.recordEnd = e.Source.EndOffset
+	}
 	item.CaptureMode = e.CaptureMode
 	if e.Kind == "snapshot.updated" {
 		item.events = nil

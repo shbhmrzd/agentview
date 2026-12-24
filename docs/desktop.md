@@ -36,9 +36,9 @@ The window uses WebKit with temporary website data. Choose **Open Dashboard in B
 
 The private view lasts up to five minutes from approval. Paging does not extend the timer. Closing the window, changing sources or losing the observer clears the view. Kept tabs, exports, notifications and the inbox do not receive the revealed text. A browser tab opened from the menu cannot use this feature.
 
-This is a snapshot of one source. Claude Code and Codex show up to 100 messages and tool events per page. Approved reads stream up to 512 MiB and 100,000 normalized events per file. The private view reports when a read exceeds a limit, the source changes or the history reader is busy. Records over 1 MiB are skipped, so context and matches may be incomplete. Rovo uses windows of up to 120 parts in one saved revision. Results can only match inputs within that Rovo window. Each displayed excerpt is limited to 8 KiB and the entire response to 2 MiB. An input from outside the page may have a shorter excerpt.
+This is a snapshot of one source. Claude Code and Codex show up to 100 messages and tool events per page. Approved reads stream up to 512 MiB and 250,000 normalized events per file. The private view reports when a read exceeds a limit, the source changes or the history reader is busy. Records over 1 MiB are skipped, so context and matches may be incomplete. Rovo uses windows of up to 120 parts in one saved revision. Results can only match inputs within that Rovo window. Each displayed excerpt is limited to 8 KiB and the entire response to 2 MiB. An input from outside the page may have a shorter excerpt.
 
-If the file changes during a read, wait for the observer to catch up and reopen the view. For larger histories, use a separate local dashboard with `agentview serve --include-content`. That option allows access across its configured sources.
+For a growing JSONL file the initial view stops at the last observed record. Newly appended data stays outside that view. Reopen for the latest records. If the file is rewritten or changes between pages, wait for the observer to catch up and reopen. For larger histories, use a separate local dashboard with `agentview serve --include-content`. That option allows access across its configured sources.
 
 ### Keep investigations open
 

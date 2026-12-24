@@ -158,6 +158,22 @@ func TestRevealFocusedOlderCall(t *testing.T) {
 	}
 }
 
+func TestRevealApprovedPrefix(t *testing.T) {
+	s, v, sel := revealFixture(t, "codex", lookupCodex)
+	appendage := `{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"LATER"}]}}` + "\n"
+	if err := os.WriteFile(v.Path, []byte(lookupCodex+appendage), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := readReveal(t, s, sel, 200)
+	if len(p.Events) != 2 || !strings.Contains(p.Coverage, "Frozen") {
+		t.Fatal("read beyond approved records")
+	}
+	if err := os.WriteFile(v.Path, []byte(strings.ReplaceAll(lookupCodex, "SECRET", "EDITED")+appendage), 0600); err != nil {
+		t.Fatal(err)
+	}
+	readReveal(t, s, sel, 409)
+}
+
 func TestRevealRejectsMixedOwner(t *testing.T) {
 	s, _, sel := revealFixture(t, "codex", lookupCodex+strings.ReplaceAll(lookupMeta, "native-session", "different")+lookupRequest)
 	readReveal(t, s, sel, 409)

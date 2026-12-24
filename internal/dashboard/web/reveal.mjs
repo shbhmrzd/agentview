@@ -129,7 +129,7 @@ export function createReveal({element, notice, read, focusedCall}) {
       if (page?.unavailable) {
         const reason = new Map([
           ['changed', 'The selected source changed. Wait for the session list to refresh, then reveal it again.'],
-          ['limit', 'This source exceeds a private read limit. Claude Code and Codex allow up to 512 MiB and 100,000 events. Each response is limited to 2 MiB.'],
+          ['limit', 'This source exceeds a private read limit. Claude Code and Codex allow up to 512 MiB and 250,000 events. Each response is limited to 2 MiB.'],
           ['busy', 'The history reader is busy. Wait a moment, then try Reveal again.']
         ]).get(page.unavailable);
         hide(false);

@@ -119,7 +119,7 @@ func (s *Server) reveal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	latest, _, ok := s.Store.Session(selection.ID)
-	if !ok || revealRef(&latest) != selection.Ref || latest.records != v.records {
+	if !ok || revealRef(&latest) != selection.Ref || (latest.records != v.records && (v.Agent == "rovo" || selection.Previous != "" || latest.recordEnd <= v.recordEnd)) {
 		http.Error(w, "selection changed", 409)
 		return
 	}
@@ -189,7 +189,7 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous, focus str
 			break
 		}
 	}
-	const maxEvents = 100000
+	const maxEvents = 250000
 	const maxBytes = revealMaxBytes
 	end := maxEvents
 	if previous != "" {
@@ -207,6 +207,12 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous, focus str
 	if before.Size() > maxBytes {
 		return revealPage{}, errRevealLimit
 	}
+	// Freeze an initial read at the last complete record the observer saw.
+	// Every emitted record must match the approved ordered fingerprint.
+	// A new append may advance the live reader during a long private read.
+	if v.recordEnd <= 0 || v.recordEnd > before.Size() {
+		return revealPage{}, errRevealChanged
+	}
 	owner := expectedOwner(v, historyQuery{})
 	var sum recordFingerprint
 	var ring [revealPageSize]Entry
@@ -215,7 +221,7 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous, focus str
 	var requests, results int
 	var conflict bool
 	options := observe.NormalizerOptions{IncludeContent: true, OutlineAnchorScope: "reveal", EvidenceBudget: observe.NewEvidenceBudget(8 << 20)}
-	limited, err := observe.ReadHistory(ctx, root, v.Path, v.Agent, options, s.options.MaxRecordBytes, maxBytes, func(e observe.Event) {
+	limited, err := observe.ReadHistory(ctx, root, v.Path, v.Agent, options, s.options.MaxRecordBytes, v.recordEnd, func(e observe.Event) {
 		scanned++
 		if conflict || scanned > maxEvents {
 			return
@@ -253,16 +259,21 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous, focus str
 		}
 		visible++
 	})
-	if limited || scanned > maxEvents {
+	if scanned > maxEvents {
 		return revealPage{}, errRevealLimit
 	}
 	if err != nil {
 		return revealPage{}, errRevealUnavailable
 	}
 	after, err := os.Lstat(v.Path)
-	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) ||
-		conflict || sum != v.records || previous != "" && end >= visible {
+	if err != nil || !os.SameFile(before, after) || after.Size() < before.Size() ||
+		(before.Size() == after.Size() && !before.ModTime().Equal(after.ModTime())) ||
+		conflict || sum != v.records || previous != "" && (end >= visible || limited || after.Size() != before.Size()) {
 		return revealPage{}, errRevealChanged
+	}
+	suffix := ""
+	if limited || after.Size() > before.Size() {
+		suffix = " · Frozen at the last observed record. Newer bytes are outside this view."
 	}
 	// Only display a focused result after verifying the entire history.
 	// Reused IDs must never silently pick one of several different calls.
@@ -270,7 +281,7 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous, focus str
 		if requests > 1 || results > 1 || len(focused) == 0 {
 			return revealPage{Events: []Entry{}, Coverage: "No unique readable match for the inspected call. Close the inspector and reveal the session to browse recent events."}, nil
 		}
-		return revealPage{Events: focused, Coverage: "Inspected call only · Close the inspector and reveal again to browse recent events."}, nil
+		return revealPage{Events: focused, Coverage: "Inspected call only · Close the inspector and reveal again to browse recent events." + suffix}, nil
 	}
 	end = min(end, visible)
 	start := max(0, end-len(ring))
@@ -281,6 +292,6 @@ func (s *Server) revealJSONL(ctx context.Context, v Session, previous, focus str
 	if start > 0 {
 		page.Previous = revealCursor(v, start)
 	}
-	page.Coverage = fmt.Sprintf("%d of %d message and tool events · %d earlier · %d later · %d inherited, partial or unrecognized events omitted", end-start, visible, start, visible-end, skipped)
+	page.Coverage = fmt.Sprintf("%d of %d message and tool events · %d earlier · %d later · %d inherited, partial or unrecognized events omitted", end-start, visible, start, visible-end, skipped) + suffix
 	return page, nil
 }
