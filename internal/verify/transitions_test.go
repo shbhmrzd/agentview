@@ -25,6 +25,7 @@ func TestScopeTransitionEvidence(t *testing.T) {
 	}{
 		{"go test ./pkg", true}, {"go test ./... -run=TestOne", true}, {"go test ./... -skip=TestOne", true},
 		{"go test -short ./...", true}, {"go test -short=false ./...", false}, {"go test -count=1 ./...", false},
+		{"go test ./... -skip=.", false}, {"go test ./pkg -skip=.", false},
 		{"go test ./...", false}, {"go test -tags=other ./...", false}, {"CI=1 go test ./pkg", false},
 		{"go test ../other", false}, {"go build ./pkg", false}, {"go test ./pkg || true", false},
 	} {
@@ -33,6 +34,10 @@ func TestScopeTransitionEvidence(t *testing.T) {
 		if (len(v.ScopeTransitions) == 1) != tc.want {
 			t.Errorf("%s: %+v", tc.cmd, v.ScopeTransitions)
 		}
+	}
+	empty := pair("empty", "go test ./... -run Missing", 5, false, pass+" [no tests to run]")
+	if v := Analyze(append(fail, empty...)); len(v.ScopeTransitions) != 0 {
+		t.Fatal("credited empty run")
 	}
 	subset := pair("b", "go test ./pkg", 5, false, pass)
 	for _, tc := range []struct {

@@ -19,6 +19,17 @@ func focused(s Scope) bool {
 	if len(s.Packages) == 0 {
 		return false
 	}
+	// A package can exit successfully after excluding every named test.
+	// Avoid claiming a focused pass even if the warning was truncated.
+	for _, f := range s.Filters {
+		name, value, _ := goFlag(f)
+		if name == "-skip" {
+			switch value {
+			case ".", ".*", "^.*$", ".+", "^.+$", "^", "$":
+				return false
+			}
+		}
+	}
 	if !slices.Contains(s.Packages, "./...") {
 		return true
 	}
