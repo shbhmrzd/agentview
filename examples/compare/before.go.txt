@@ -1,0 +1,9 @@
+package api
+
+import "testing"
+
+func TestRateLimit(t *testing.T) {
+	if status := requestOverLimit(); status != 429 {
+		t.Fatalf("unexpected status %d", status)
+	}
+}
