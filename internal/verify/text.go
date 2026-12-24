@@ -49,6 +49,14 @@ func WriteText(w io.Writer, r Report) error {
 	if r.NoCheckAfterLastEdit {
 		line("No recognized check with an established outcome after the last edit.")
 	}
+	for _, change := range r.ScopeTransitions {
+		line("Focused pass at %s after wider failure at %s.", span(change.FocusedPass), span(change.Failure))
+		if change.MatchingPass != nil {
+			line("  A later uncached pass matched the wider scope at %s. Check edit timing below.", span(*change.MatchingPass))
+		} else {
+			line("  This pass alone cannot clear the wider failure. Check the full run and any later edits.")
+		}
+	}
 	if len(r.Scopes) == 0 {
 		line("Checks by scope: no recognized go test, go build or go vet check before the anchor.")
 	} else {

@@ -128,18 +128,19 @@ func recordType(e observe.Event) string {
 }
 
 type Report struct {
-	SchemaVersion        int            `json:"schema_version"`
-	Question             string         `json:"question"`
-	Source               SourceInfo     `json:"source"`
-	Anchor               Anchor         `json:"anchor"`
-	LastEdit             *Edit          `json:"last_edit"`
-	NoCheckAfterLastEdit bool           `json:"no_check_after_last_edit"`
-	Scopes               []ScopeRow     `json:"scopes"`
-	Edits                []Edit         `json:"edits"`
-	Gaps                 []GapGroup     `json:"gaps"`
-	ContextCompactions   []Ref          `json:"context_compactions"`
-	IgnoredRecordTypes   map[string]int `json:"ignored_record_types"`
-	Limits               []string       `json:"limits"`
+	ScopeTransitions     []ScopeTransition `json:"scope_transitions,omitempty"`
+	SchemaVersion        int               `json:"schema_version"`
+	Question             string            `json:"question"`
+	Source               SourceInfo        `json:"source"`
+	Anchor               Anchor            `json:"anchor"`
+	LastEdit             *Edit             `json:"last_edit"`
+	NoCheckAfterLastEdit bool              `json:"no_check_after_last_edit"`
+	Scopes               []ScopeRow        `json:"scopes"`
+	Edits                []Edit            `json:"edits"`
+	Gaps                 []GapGroup        `json:"gaps"`
+	ContextCompactions   []Ref             `json:"context_compactions"`
+	IgnoredRecordTypes   map[string]int    `json:"ignored_record_types"`
+	Limits               []string          `json:"limits"`
 }
 
 type SourceInfo struct {
@@ -925,6 +926,9 @@ func (a *analysis) report() Report {
 		return r
 	}
 	r.Scopes = a.rows()
+	if a.limit == nil {
+		r.ScopeTransitions = a.scopeTransitions()
+	}
 	r.Gaps = a.groups(lastReq)
 	return r
 }
