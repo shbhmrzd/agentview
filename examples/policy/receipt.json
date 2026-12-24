@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "task_id": "api-rate-limit",
+  "revision": "demo-42",
+  "contract_sha256": "cc753a308a06e7d19cf0219f8f6f6868b9e14bea6e3bff789bfaffba11ef139b",
+  "policy_sha256": "273a853af6dc32d14a5dd1362f9baef0965aeca39b97583df98909bf3d027d3e",
+  "required_checks": [
+    "unit"
+  ],
+  "results": {
+    "unit": "passed"
+  },
+  "coverage": 67
+}
