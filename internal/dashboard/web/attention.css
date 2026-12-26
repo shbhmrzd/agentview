@@ -322,3 +322,33 @@
   .trail-rail { max-height: 32dvh; border-right: none; border-bottom: 1px solid var(--line); padding: 14px; }
   #trail-evidence { max-height: none; padding: 14px; }
 }
+
+/* Triage uses summary evidence only; controls remain outside the polling list. */
+.attention-filters {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1.2fr;
+  gap: 10px;
+  margin-top: 15px;
+}
+.attention-filters label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: 11px; font-weight: 600; }
+.attention-filters select {
+  width: 100%; min-width: 0; padding: 8px; border-radius: 6px;
+  background: var(--page); color: var(--ink); border: 1px solid var(--line); font: inherit; font-size: 12px;
+}
+#attention-dialog :is(button, select):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.attention-reason { color: var(--ink); font-size: 12px; line-height: 1.5; }
+.attention-next { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.attention-description { flex: 1; }
+.attention-source { align-items: flex-start; gap: 18px; }
+.attention-actions { max-width: 230px; justify-content: flex-end; }
+#attention-dialog { width: min(860px, 94vw); }
+@media (max-width: 740px) {
+  .attention-filters { grid-template-columns: 1fr 1fr; }
+  .attention-filters label:last-child { grid-column: 1 / -1; }
+  .attention-source { gap: 10px; }
+  .attention-actions { max-width: none; justify-content: flex-start; }
+}
+@media (max-width: 380px) {
+  .attention-filters { grid-template-columns: 1fr; }
+  .attention-filters label:last-child { grid-column: auto; }
+}

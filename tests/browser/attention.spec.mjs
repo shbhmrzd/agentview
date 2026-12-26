@@ -207,3 +207,38 @@ test('a disconnected queue hides stale actions and restores the current inventor
   await expect(page.locator('.attention-view')).toBeEnabled();
   await expect(count).toHaveText('1');
 });
+
+test('triage filters recorded counts, keeps focus across polls and restores reviewed evidence', async ({dashboard, page}) => {
+  const root = await dashboard({
+    'rollout-many.jsonl':lines([session('many'), ...run('a', 1), ...run('b', 2), ...run('c', 1)]),
+    'rollout-once.jsonl':lines([session('once'), ...run('d', 1)]),
+  });
+  await page.locator('#theme-select').selectOption('dark');
+  await page.locator('#attention-open').click();
+  const dialog = page.locator('#attention-dialog');
+  await expect(dialog.locator('.attention-source')).toHaveCount(2);
+  await page.locator('#attention-frequency').selectOption('repeated');
+  await expect(dialog.locator('.attention-source')).toHaveCount(1);
+  await expect(dialog.locator('.attention-reason')).toContainText('3 recorded failures');
+  await expect(dialog.locator('.attention-reason')).toContainText('may be unrelated');
+  await page.locator('#attention-kind').selectOption('api.error');
+  await expect(dialog.locator('.attention-source')).toHaveCount(0);
+  await expect(dialog.locator('.attention-empty')).toContainText('triage filters');
+  await page.locator('#attention-kind').selectOption('tool.result');
+  await page.locator('#attention-order').selectOption('records');
+  const view = dialog.locator('.attention-view');
+  await view.focus();
+  await appendFile(join(root, 'rollout-many.jsonl'), lines(run('another-failure', 2)));
+  await expect(dialog.locator('.attention-reason')).toContainText('4 recorded failures');
+  await expect(view).toBeFocused();
+  await expect(dialog).not.toContainText(/private-input|PRIVATE_OUTPUT/);
+  await dialog.locator('.attention-mark').click();
+  await expect(dialog.locator('.attention-source')).toHaveCount(0);
+  await page.locator('#attention-reviewed').click();
+  await expect(dialog.locator('.attention-source')).toHaveCount(1);
+  await dialog.getByRole('button', {name:'Undo review'}).click();
+  await page.locator('#attention-pending').click();
+  await expect(dialog.locator('.attention-source')).toHaveCount(1);
+  await page.setViewportSize({width:375, height:812});
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+});

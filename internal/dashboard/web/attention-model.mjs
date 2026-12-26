@@ -44,6 +44,28 @@ function sortGroups(rows) {
     a.conversation.id.localeCompare(b.conversation.id) || a.sources[0].id.localeCompare(b.sources[0].id));
 }
 
+// Summaries expose only the last failure kind. These filters deliberately do
+// not imply that earlier records had the same kind or belong to one retry.
+export function triageRows(rows, {kind = 'all', repeated = false, order = 'recent'} = {}) {
+  const filtered = rows.map(({conversation, sources}) => ({conversation, sources: sources.filter(source =>
+    (kind === 'all' || (kind === 'other' ? !['tool.result', 'hook.summary', 'api.error'].includes(source.metrics.last_failure_kind) :
+      source.metrics.last_failure_kind === kind)) && (!repeated || source.metrics.failure_evidence > 1))
+  })).filter(row => row.sources.length);
+  const sorted = sortGroups(filtered);
+  if (order === 'records') {
+    // Recent evidence breaks equal-count ties, including within families.
+    for (const row of sorted) row.sources.sort((a, b) => b.metrics.failure_evidence - a.metrics.failure_evidence);
+    sorted.sort((a, b) => b.sources[0].metrics.failure_evidence - a.sources[0].metrics.failure_evidence);
+  }
+  return sorted;
+}
+
+export function attentionReason(source) {
+  const count = source.metrics.failure_evidence;
+  return count > 1 ? `${count} recorded failures in this source. They may be unrelated. A later attempt may have succeeded.` :
+    'One recorded failure in this source. A later attempt may have succeeded.';
+}
+
 // False means the Mac inbox has a pending finding. A missing target has
 // no shared finding and keeps the dashboard's page-local review semantics.
 export function inboxReview(desktop, target) {
@@ -60,6 +82,16 @@ export function createReviews() {
       source.generation, source.snapshot_revision, m.failure_evidence, m.last_failure_kind, m.last_failure_at]);
   }
   return {
+    pendingCount(sessions, desktop) {
+      let count = 0;
+      for (const source of sessions) {
+        if (!(source.metrics?.failure_evidence > 0)) continue;
+        const reviewed = inboxReview(desktop, source.menu_target) ??
+          (seen.has(source.id) && seen.get(source.id) === version(source));
+        if (!reviewed) count++;
+      }
+      return count;
+    },
     mark(source) { seen.set(source.id, version(source)); },
     undo(source) { seen.delete(source.id); },
     refresh(sessions, desktop) {

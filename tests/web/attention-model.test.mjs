@@ -162,3 +162,49 @@ test('an inbox decision follows one exact target, never a sibling, replacement o
   sibling.menu_target = 'new';
   assert.deepEqual(ids(reviews.split(rows, desktop).reviewed), []);
 });
+
+test('triage applies latest-kind and repeated-record filters within families without revealing siblings', async () => {
+  const {triageRows, attentionReason} = await import('../../internal/dashboard/web/attention-model.mjs');
+  const tool = source('tool', early, {group_id:'family', metrics:{failure_evidence:4, last_failure_kind:'tool.result', last_failure_at:early}});
+  const api = source('api', late, {group_id:'family', metrics:{failure_evidence:1, last_failure_kind:'api.error', last_failure_at:late}});
+  const unknown = source('unknown', early, {metrics:{failure_evidence:2}});
+  const inventory = groupConversations([tool, api, unknown]);
+  const rows = attentionRows(inventory, inventory.conversations, true);
+  assert.deepEqual(ids(triageRows(rows, {kind:'tool.result', repeated:true})), [['tool']]);
+  assert.deepEqual(ids(triageRows(rows, {kind:'api.error', repeated:true})), []);
+  assert.deepEqual(ids(triageRows(rows, {kind:'other'})), [['unknown']]);
+  const filtered = attentionRows(inventory, [api], false);
+  assert.deepEqual(ids(triageRows(filtered, {repeated:true})), []);
+  assert.match(attentionReason(tool), /4 recorded failures/);
+  assert.match(attentionReason(tool), /may be unrelated/);
+  assert.match(attentionReason(api), /One recorded failure/);
+  assert.deepEqual(ids(rows), [['api', 'tool'], ['unknown']], 'triage must not mutate the queue projection');
+});
+
+test('record-count priority uses source evidence and preserves recent ordering for ties', async () => {
+  const {triageRows} = await import('../../internal/dashboard/web/attention-model.mjs');
+  const sessions = [
+    source('recent', late),
+    source('many', early, {metrics:{failure_evidence:5, last_failure_at:early}}),
+    source('tie-older', early, {metrics:{failure_evidence:2, last_failure_at:early}}),
+    source('tie-newer', late, {metrics:{failure_evidence:2, last_failure_at:late}}),
+  ];
+  const inventory = groupConversations(sessions);
+  const rows = attentionRows(inventory, inventory.conversations, true);
+  assert.deepEqual(ids(triageRows(rows, {order:'records'})), [['many'], ['tie-newer'], ['tie-older'], ['recent']]);
+  assert.deepEqual(ids(triageRows(rows, {order:'recent', repeated:true})), [['tie-newer'], ['many'], ['tie-older']]);
+});
+
+test('global pending source count reflects local and shared review versions without conflating families', () => {
+  const one = source('one', early, {group_id:'family'});
+  const two = source('two', late, {group_id:'family', menu_target:'two-target'});
+  const healthy = source('healthy', late, {metrics:{failure_evidence:0}});
+  const reviews = createReviews();
+  assert.equal(reviews.pendingCount([one, two, healthy]), 2);
+  reviews.mark(one);
+  assert.equal(reviews.pendingCount([one, two, healthy]), 1);
+  assert.equal(reviews.pendingCount([one, two], {'two-target':true}), 0);
+  assert.equal(reviews.pendingCount([{...one, generation:2}, two], {'two-target':true}), 1);
+  reviews.undo(one);
+  assert.equal(reviews.pendingCount([one, two], {'two-target':false}), 2);
+});

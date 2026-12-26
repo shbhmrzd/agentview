@@ -1,6 +1,6 @@
 import {providerIcon, providerName} from './helpers.mjs';
 import {shortID} from './conversations.mjs';
-import {attentionRows, createReviews, inboxReview} from './attention-model.mjs';
+import {attentionRows, triageRows, attentionReason, createReviews, inboxReview} from './attention-model.mjs';
 
 const $ = id => document.getElementById(id);
 const pageSize = 30;
@@ -32,7 +32,26 @@ export function createAttention({element, agentName, onView, supportsVerificatio
   const trigger = $('attention-open'), more = $('attention-more');
   const reviews = createReviews();
   const pending = $('attention-pending'), reviewed = $('attention-reviewed');
-  let rows = [], showingReviewed = false, scope = '';
+  let rows = [], allRows = [], globalMode = false, showingReviewed = false, scope = '';
+  let globalPendingCount = 0, latestInventory, latestSessions = [];
+  const triage = {kind:'all', repeated:false, order:'recent'};
+  const filters = element('div', 'attention-filters');
+  function selectFilter(id, label, options, change) {
+    const field = element('label');
+    field.append(element('span', '', label));
+    const select = element('select');
+    select.id = id;
+    for (const [value, text] of options) {
+      const option = element('option', '', text); option.value = value; select.append(option);
+    }
+    select.onchange = () => { change(select.value); limit = pageSize; refresh(); list.scrollTop = 0; };
+    field.append(select); filters.append(field);
+  }
+  selectFilter('attention-kind', 'Latest failure kind', [['all','All kinds'], ['tool.result','Tool failure'],
+    ['hook.summary','Hook failure'], ['api.error','API error'], ['other','Other / unknown']], value => triage.kind = value);
+  selectFilter('attention-frequency', 'Recorded failures', [['all','Any count'], ['repeated','2+ records']], value => triage.repeated = value === 'repeated');
+  selectFilter('attention-order', 'Prioritize', [['recent','Most recent failure'], ['records','Most failure records']], value => triage.order = value);
+  $('attention-scope').after(filters);
   let groups = [], connected = false, limit = pageSize, signature = '';
 
   let desktop, saving = '', error = '', failedTarget = '';
@@ -87,7 +106,7 @@ export function createAttention({element, agentName, onView, supportsVerificatio
 
     // Update only when displayed evidence changes. Keep keyboard focus and
     // scroll position as the observer refreshes the inventory every second.
-    const key = JSON.stringify([connected, showingReviewed, total, saving, !!desktop, visible.map(({conversation:c, sources}) =>
+    const key = JSON.stringify([connected, globalMode, triage, showingReviewed, total, saving, !!desktop, visible.map(({conversation:c, sources}) =>
       [c.id, c.title, c.project, sources.map(s => [s.id, s.session_id, s.reader_id, s.generation, s.snapshot_revision, agentName(s), s.status,
         s.capture_mode, s.metrics.partial, s.metrics.failure_evidence, s.metrics.last_failure_kind, s.metrics.last_failure_at,
         s.menu_target, inboxReview(desktop, s.menu_target)])])]);
@@ -101,7 +120,7 @@ export function createAttention({element, agentName, onView, supportsVerificatio
     if (!connected || !total) {
       list.append(element('p', 'attention-empty', !connected ? 'Observer disconnected. Waiting for an update…' :
         showingReviewed ? 'No reviewed sources in this list.' :
-        'No recorded failures left to review in this list. Try All history or check source diagnostics for coverage gaps.'));
+        'No recorded failures match this queue. Adjust the triage filters or check All history for coverage gaps.'));
     }
     if (connected) for (const {conversation, sources} of visible) {
       const group = element('section', 'attention-group');
@@ -128,13 +147,17 @@ export function createAttention({element, agentName, onView, supportsVerificatio
         name.title = label + ' · Source ' + source.id;
         const status = sourceStatus(source);
         description.append(name, element('span', 'attention-last', (count > 1 ? count + ' records · Last in source order · ' : '') + failureLabel(source.metrics)));
+        description.append(element('span', 'attention-reason', attentionReason(source)));
+        description.append(element('span', 'attention-next', ['unavailable', 'degraded'].includes(source.status)
+          ? 'Next: restore source access, then inspect the recorded evidence.'
+          : 'Next: inspect failures' + (supportsVerification(source) && source.status === 'watching' ? ', then check verification.' : ' and confirm the outcome.')));
         if (status) description.append(element('span', 'attention-coverage', status));
         const view = element('button', 'attention-view', 'View failures');
         view.dataset.attentionId = source.id;
         view.disabled = ['unavailable', 'degraded'].includes(source.status);
         view.onclick = () => {
           dialog.close();
-          onView(source);
+          onView(source, {global:globalMode});
         };
         const actions = element('div', 'attention-actions');
         const shared = inboxReview(desktop, source.menu_target) !== undefined;
@@ -171,7 +194,7 @@ export function createAttention({element, agentName, onView, supportsVerificatio
     }
     more.hidden = !connected || total <= limit;
     $('attention-status').textContent = connected
-      ? Math.min(limit, total) + ' of ' + total + ' affected sources · Ordered by last recorded failure time'
+      ? Math.min(limit, total) + ' of ' + total + ' affected sources · ' + (triage.order === 'records' ? 'Most recorded failures first' : 'Ordered by last recorded failure time')
       : 'Waiting for the local observer';
     list.scrollTop = scroll;
     if (focused) {
@@ -186,17 +209,20 @@ export function createAttention({element, agentName, onView, supportsVerificatio
       'New failures reopen a review. Reloading clears reviews.';
     $('attention-error').textContent = error;
     $('attention-error').hidden = !error;
-    const queues = reviews.split(rows, desktop);
-    groups = showingReviewed ? queues.reviewed : queues.pending;
-    const count = queues.pending.length;
+    const scoped = reviews.split(rows, desktop);
+    const count = scoped.pending.length;
+    globalPendingCount = connected ? reviews.pendingCount(latestSessions, desktop) : 0;
     $('attention-count').textContent = connected ? count : '—';
     trigger.disabled = !connected;
     trigger.classList.toggle('has-failures', count > 0);
+    if (!dialog.open) return;
+    const queues = globalMode && allRows !== rows ? reviews.split(allRows, desktop) : scoped;
+    groups = triageRows(showingReviewed ? queues.reviewed : queues.pending, triage);
     pending.setAttribute('aria-pressed', String(!showingReviewed));
     reviewed.setAttribute('aria-pressed', String(showingReviewed));
     pending.textContent = 'To review · ' + queues.pending.length;
     reviewed.textContent = 'Reviewed · ' + queues.reviewed.length;
-    $('attention-scope').textContent = scope + ' · Counts are conversations. Failures can predate the activity window.';
+    $('attention-scope').textContent = (globalMode ? 'All inventory · All providers · All history · Session filters do not apply' : scope) + ' · Queue counts are conversations. Failures can predate the activity window. Kind uses the latest record only.';
     render();
   }
 
@@ -209,12 +235,15 @@ export function createAttention({element, agentName, onView, supportsVerificatio
   pending.onclick = () => switchView(false);
   reviewed.onclick = () => switchView(true);
   trigger.title = 'Conversations with failures to review in the filtered list';
-  trigger.onclick = () => {
+  function open(global) {
+    globalMode = global;
+    if (global && connected && latestInventory) allRows = attentionRows(latestInventory, latestInventory.conversations, true);
     limit = pageSize;
     signature = '';
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     switchView(false);
-  };
+  }
+  trigger.onclick = () => open(false);
   $('attention-close').onclick = () => dialog.close();
   more.onclick = () => {
     const previous = list.querySelectorAll('.attention-source').length;
@@ -225,6 +254,8 @@ export function createAttention({element, agentName, onView, supportsVerificatio
   };
 
   return {
+    openAll() { open(true); },
+    get pendingCount() { return globalPendingCount; },
     addControl(parent, target) {
       if (!desktop || !target) return;
       const control = element('div', 'inbox-review');
@@ -242,6 +273,11 @@ export function createAttention({element, agentName, onView, supportsVerificatio
       desktop = desktopReviews;
       if (online) reviews.refresh(sessions, desktop);
       rows = online ? attentionRows(inventory, visible, grouped) : [];
+      latestInventory = inventory;
+      latestSessions = sessions;
+      // Full-inventory sorting is only needed while its queue is open.
+      allRows = online && globalMode && dialog.open ? (grouped && visible.length === inventory.conversations.length ? rows :
+        attentionRows(inventory, inventory.conversations, true)) : [];
       refresh();
     }
   };
