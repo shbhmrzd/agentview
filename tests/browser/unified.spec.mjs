@@ -23,6 +23,7 @@ const test = base.extend({
       const url = String(line).match(/http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]+/)[0];
       await page.goto(url);
       await page.locator('#tour-skip').click();
+      await page.locator('[data-provider="all"]').click();
       await page.locator('#window').selectOption('all');
       await expect(page.locator('#session-list button')).toHaveCount(2);
       await page.locator('#inv-open').click();

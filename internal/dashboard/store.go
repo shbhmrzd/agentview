@@ -126,6 +126,7 @@ type Root struct {
 }
 
 type Snapshot struct {
+	MultiProvider  bool              `json:"multi_provider,omitempty"`
 	Sessions       []Session         `json:"sessions"`
 	Roots          []Root            `json:"roots"`
 	Diagnostics    map[string]uint64 `json:"diagnostics"`

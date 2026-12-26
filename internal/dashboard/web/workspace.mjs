@@ -136,7 +136,7 @@ export function createWorkspace({element, read, open, notice}) {
     const {sessions, selected} = read();
     const add = (name, hint, run) => choices.push({name,hint,run});
     for (const [id,name,needsSelection] of [
-      ['keep','Keep current tab',true], ['attention-open','Needs attention'], ['inv-open','Investigation'],
+      ['active-nav','Active work'], ['keep','Keep current tab',true], ['attention-open','Needs attention'], ['inv-open','Investigation'],
       ['history-tab','History',true],['live-tab','Live activity',true],['metrics-tab','Metrics',true],
       ['agents-tab','Agent tree',true],['verification-open','Verification',true],['diagnostics-button','Diagnostics']
     ]) {

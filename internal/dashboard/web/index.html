@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><link rel="stylesheet" href="/comparison.css"><link rel="stylesheet" href="/replay.css"><link rel="stylesheet" href="/timeline.css"><link rel="stylesheet" href="/attention.css"><link rel="stylesheet" href="/verification.css"><link rel="stylesheet" href="/failure-tree.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/inspector.css"><link rel="stylesheet" href="/reveal.css"><script type="module" src="/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><link rel="stylesheet" href="/comparison.css"><link rel="stylesheet" href="/replay.css"><link rel="stylesheet" href="/timeline.css"><link rel="stylesheet" href="/attention.css"><link rel="stylesheet" href="/verification.css"><link rel="stylesheet" href="/failure-tree.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/inspector.css"><link rel="stylesheet" href="/reveal.css"><link rel="stylesheet" href="/active-work.css"><script type="module" src="/app.js"></script></head>
 <body>
 <aside class="sidebar">
   <a class="brand" href="/" aria-label="AgentView home"><span class="logo">a<span>v</span></span>AgentView<span class="preview">preview</span></a>
   <div class="sidebar-label">WORKSPACE</div>
+  <button class="nav" id="active-nav" aria-controls="active-work"><span class="provider-icon" aria-hidden="true">◫</span>Active work</button>
   <button class="nav selected" data-provider="all"><span>▦</span> <span id="all-label">All conversations</span> <b id="total-count">0</b></button>
   <button class="nav" id="inv-open" title="Investigate across sessions and traces" aria-label="Investigation"><span class="provider-icon" aria-hidden="true">◇</span>Investigation</button>
   <a href="/traces.html" class="nav" target="_blank" rel="noopener noreferrer" aria-label="Open trace explorer in a new tab" title="Explore a synthetic example or open a local OTLP file"><span class="provider-icon" aria-hidden="true">↗</span>Trace explorer</a>
@@ -25,6 +26,7 @@
   </button>
   <button id="recent-summary" class="summary" title="Show conversations or sources with new transcript activity observed in the last 2 minutes"><strong id="recent-count">—</strong><span id="recent-label">conversations with new activity · 2 min</span></button></section>
   <div id="notice" class="notice" role="status" hidden></div>
+  <section id="active-work" tabindex="-1" hidden></section>
   <section class="workspace">
     <div class="session-panel">
       <div class="list-toolbar"><label class="inventory-control">List view<select id="inventory-view"><option value="conversations">Conversations</option><option value="sources">All sources</option></select></label><p id="inventory-note" class="inventory-note">Discovering conversations…</p><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search conversations or agents" aria-label="Search conversations or agents"></label><div class="list-filter"><span id="visible-count">Discovering sessions…</span><label><span class="sr-only">Activity window</span><select id="window"><option value="24">Last 24 hours</option><option value="updates">New activity (2 min)</option><option value="1">Last hour</option><option value="all">All history</option></select></label></div><p class="activity-legend"><span class="activity-dot"></span>New activity = recent transcript updates</p></div>

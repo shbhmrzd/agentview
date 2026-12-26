@@ -61,6 +61,10 @@ go run ./cmd/agentview audit --file examples/audit/session.jsonl --policy exampl
 
 The report points to the detour, the conflicting request and the return to editing. You supply the task and permission rules. [Review your own session and understand the evidence limits](docs/audit.md).
 
+## Where should I look first?
+
+Open **Active work** to see which projects changed in the last two minutes. Expand a conversation to find the agent that recorded an update. Select **Needs attention** to review recorded failures across all providers, even when a search hides the affected child in the session list. [Follow a failure from the overview](docs/dashboard.md#active-work).
+
 ## macOS menu bar preview
 
 Choose **Open Dashboard** from the Mac menu, then **+ Keep tab** to remember an investigation. Press ⌘K to find a source or command and ⌘1–9 to switch kept tabs. [Workspace controls and saved data](docs/desktop.md#keep-investigations-open).

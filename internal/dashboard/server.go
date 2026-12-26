@@ -219,7 +219,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		switch r.URL.Path {
-		case "/", "/app.js", "/workspace.mjs", "/workspace.css", "/inspector.mjs", "/inspector.css", "/reveal.mjs", "/reveal.css", "/style.css", "/investigation.mjs", "/investigation.css", "/investigation-links.mjs", "/helpers.mjs", "/tour.mjs", "/conversations.mjs", "/outline.mjs", "/work-findings.mjs", "/work-findings.css", "/repeated-work.mjs", "/session-comparison.mjs", "/comparison-panel.mjs", "/check-evidence.mjs", "/pytest-checks.mjs", "/npm-checks.mjs", "/jvm-checks.mjs", "/comparison.css", "/coordination-replay.mjs", "/timeline-sources.mjs", "/timeline-order.mjs", "/timeline-frame.mjs", "/timeline-details.mjs", "/timeline-analysis.mjs", "/timeline-checks.mjs", "/timeline-panel.mjs", "/timeline.css", "/replay-panel.mjs", "/replay.css", "/attention.css", "/attention-model.mjs", "/attention.mjs", "/verification.mjs", "/verification-claims.mjs", "/tool-retries.mjs", "/failure-recovery.mjs", "/failure-followup.mjs", "/failure-trail.mjs", "/failure-tree-sources.mjs", "/failure-tree-analysis.mjs", "/failure-tree-panel.mjs", "/failure-tree.css", "/verification-panel.mjs", "/revision-panel.mjs", "/revision-comparison.mjs", "/revision-order.mjs", "/revision-git.mjs", "/delegated-verification.mjs", "/verification.css":
+		case "/", "/app.js", "/active-work.mjs", "/active-work-model.mjs", "/active-work.css", "/workspace.mjs", "/workspace.css", "/inspector.mjs", "/inspector.css", "/reveal.mjs", "/reveal.css", "/style.css", "/investigation.mjs", "/investigation.css", "/investigation-links.mjs", "/helpers.mjs", "/tour.mjs", "/conversations.mjs", "/outline.mjs", "/work-findings.mjs", "/work-findings.css", "/repeated-work.mjs", "/session-comparison.mjs", "/comparison-panel.mjs", "/check-evidence.mjs", "/pytest-checks.mjs", "/npm-checks.mjs", "/jvm-checks.mjs", "/comparison.css", "/coordination-replay.mjs", "/timeline-sources.mjs", "/timeline-order.mjs", "/timeline-frame.mjs", "/timeline-details.mjs", "/timeline-analysis.mjs", "/timeline-checks.mjs", "/timeline-panel.mjs", "/timeline.css", "/replay-panel.mjs", "/replay.css", "/attention.css", "/attention-model.mjs", "/attention.mjs", "/verification.mjs", "/verification-claims.mjs", "/tool-retries.mjs", "/failure-recovery.mjs", "/failure-followup.mjs", "/failure-trail.mjs", "/failure-tree-sources.mjs", "/failure-tree-analysis.mjs", "/failure-tree-panel.mjs", "/failure-tree.css", "/verification-panel.mjs", "/revision-panel.mjs", "/revision-comparison.mjs", "/revision-order.mjs", "/revision-git.mjs", "/delegated-verification.mjs", "/verification.css":
 			files.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
@@ -239,6 +239,14 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/sessions" {
 		snapshot := s.Store.Snapshot()
+		// The first inventory can be empty while root observers are starting.
+		// Derive the landing view from configuration, not the first poll's timing.
+		for _, root := range s.options.Roots {
+			if root.Agent != s.options.Roots[0].Agent {
+				snapshot.MultiProvider = true
+				break
+			}
+		}
 		if s.reviews != nil {
 			if s.revealKey != "" {
 				for i := range snapshot.Sessions {

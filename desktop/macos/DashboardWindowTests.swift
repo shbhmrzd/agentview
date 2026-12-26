@@ -67,7 +67,9 @@ func checkWebKit(_ snapshot: Snapshot) {
     precondition(dashboard.show(home, snapshot: snapshot))
     let view = dashboard.testView!
     precondition(!view.configuration.websiteDataStore.isPersistent)
-    verify(view, "location.hash === '' && !!document.querySelector('.session-row')")
+    verify(view, "location.hash === '' && !document.querySelector('#active-work').hidden && !!document.querySelector('.aw-card')")
+    view.evaluateJavaScript("document.querySelector('[data-provider=all]').click()")
+    verify(view, "!!document.querySelector('.session-row') && !document.querySelector('#keep').disabled")
     view.evaluateJavaScript("document.querySelector('#keep').click()")
     verify(view, "document.querySelectorAll('.kept-open').length === 1")
     let window = view.window!

@@ -10,6 +10,7 @@ import {createFailureTrail} from './failure-trail.mjs';
 import {createFailureTree} from './failure-tree-panel.mjs';
 import {createReveal} from './reveal.mjs';
 import {createInspector} from './inspector.mjs';
+import {createActiveWork} from './active-work.mjs';
 import {createWorkspace} from './workspace.mjs';
 import {createOutline} from './outline.mjs';
 
@@ -23,6 +24,7 @@ let sessionLink = menuLink ? null : window.agentViewSession;
 delete window.agentViewSession;
 const explicitTarget = menuLink || !!sessionLink;
 let allowDefaultSelection = !explicitTarget;
+let overview = false;
 if (fragment.has('token') || menuLink) history.replaceState(null, '', location.pathname);
 let snapshot = {sessions: [], roots: [], diagnostics: {}}, provider = 'all', selected = '', mode = 'history';
 let historyController, historyVersion = 0, currentHistory = null, currentLive = [], lastTimeline = '', lastRows = '', connected = false;
@@ -45,7 +47,8 @@ $('failure-tree-open').onclick = () => failureTree.open();
 const trail = createFailureTrail({...failureView, openTree:failureTree.open});
 const attention = createAttention({
   element, agentName, supportsVerification, onVerify: verification.open, saveReview,
-  onView(source) {
+  onView(source, {global} = {}) {
+    if (global) clearListFilters();
     selectSession(source.id, 'history', true);
     $('event-type').focus();
   }
@@ -69,6 +72,83 @@ const workspace = createWorkspace({
   }
 });
 
+const work = createActiveWork({
+  root: $('active-work'),
+  onOpen(source) {
+    clearListFilters();
+    selectSession(source.id, 'history');
+    $('history-tab').focus();
+  },
+  onBrowse() {
+    clearListFilters();
+    browseSessions();
+    $('search').focus();
+  },
+  onAttention: attention.openAll,
+  onFailures(source) {
+    clearListFilters();
+    selectSession(source.id, 'history', true);
+    $('event-type').focus();
+  },
+});
+
+function clearListFilters() {
+  provider = 'all';
+  $('window').value = 'all';
+  $('search').value = '';
+}
+
+function setOverview(show) {
+  if (overview === show) return;
+  overview = show;
+  $('active-work').hidden = !show;
+  $('keep').hidden = show;
+  $('active-nav').classList.toggle('selected', show);
+  $('active-nav').setAttribute('aria-pressed', String(show));
+  document.querySelector('.workspace-heading').hidden = show;
+  document.querySelector('.workspace').hidden = show;
+  document.title = show ? 'AgentView · Active work' : 'AgentView · Conversations';
+  lastRows = '';
+  notice('');
+  if (show) {
+    // Stop detail reads and revoke private content on return to the overview.
+    sessionLink = null;
+    reveal.hide();
+    inspector.close();
+    historyController?.abort();
+    historyVersion++;
+    selected = '';
+    mode = 'history';
+    currentHistory = detailedSession = currentTree = null;
+    currentLive = [];
+    notice('', 'live');
+  }
+}
+
+function browseSessions() {
+  setOverview(false);
+  allowDefaultSelection = true;
+  renderList();
+  renderHeading();
+}
+
+$('active-nav').onclick = () => {
+  setOverview(true);
+  renderList();
+  workspace.refresh();
+  $('active-work').focus();
+};
+// The walkthrough highlights controls in the conversation browser.
+for (const id of ['tour-next', 'tour-payload-shortcut']) {
+  $(id).addEventListener('click', () => { if (overview) browseSessions(); }, true);
+}
+$('attention-open').addEventListener('click', event => {
+  if (overview) {
+    event.stopImmediatePropagation();
+    attention.openAll();
+  }
+}, true);
+
 function element(tag, className, text) { const el = document.createElement(tag); if (className) el.className = className; if (text != null) el.textContent = text; return el; }
 async function api(path, signal) {
   const response = await fetch(path, {headers: {Authorization: `Bearer ${token}`}, cache: 'no-store', signal});
@@ -85,7 +165,7 @@ async function api(path, signal) {
 const notices = {action: '', connection: '', live: '', metadata: ''};
 function notice(text, channel = 'action') {
   notices[channel] = text;
-  $('notice').textContent = Object.values(notices).filter(Boolean).join(' ');
+  $('notice').textContent = Object.entries(notices).filter(([key,value]) => value && (!overview || key !== 'metadata')).map(([,value]) => value).join(' ');
   $('notice').hidden = !$('notice').textContent;
 }
 function session() { return detailedSession?.id === selected ? detailedSession : snapshot.sessions.find(s => s.id === selected); }
@@ -291,7 +371,7 @@ function appendParentFollowup(pane, child, answer) {
 
 function renderSources() {
   const units = listMode === 'conversations' ? inventory.conversations : snapshot.sessions;
-  const sourceData = JSON.stringify([snapshot.roots, units.map(s => s.agent), provider, listMode]);
+  const sourceData = JSON.stringify([snapshot.roots, units.map(s => s.agent), provider, listMode, overview]);
   if ($('sources').dataset.version === sourceData) return;
   $('sources').dataset.version = sourceData;
   $('sources').replaceChildren();
@@ -301,7 +381,7 @@ function renderSources() {
   for (const agent of new Set(snapshot.roots.map(root => root.agent))) {
     const roots = snapshot.roots.filter(root => root.agent === agent);
     const count = units.filter(s => s.agent === agent).length;
-    const button = element('button', `nav ${provider === agent ? 'selected' : ''}`);
+    const button = element('button', `nav ${!overview && provider === agent ? 'selected' : ''}`);
     button.dataset.provider = agent;
     button.title = [count + ' ' + listMode, ...roots.map(root => root.path)].join(' · ');
     button.append(element('span', `provider-icon ${agent}`, providerIcon(agent)), document.createTextNode(providerName(agent)), element('b', '', count));
@@ -316,12 +396,20 @@ function renderSources() {
       if (agent === 'copilot' && root.coverage) $('sources').append(element('div','root-state copilot-coverage',root.coverage));
     }
   }
-  document.querySelector('[data-provider="all"]').classList.toggle('selected', provider === 'all');
+  document.querySelector('[data-provider="all"]').classList.toggle('selected', !overview && provider === 'all');
 }
 
 function countLabel(count, label) { return `${count} ${label}${count === 1 ? '' : 's'}`; }
 function renderList() {
   const grouped = listMode === 'conversations';
+  if (overview) {
+    // No detail fetches or sorting the hidden conversation list on every poll.
+    attention.update(inventory, [], true, connected, '', snapshot.sessions, snapshot.desktop_reviews);
+    work.update(inventory, connected, attention.pendingCount);
+    $('total-count').textContent = grouped ? inventory.conversations.length : snapshot.sessions.length;
+    renderSources();
+    return;
+  }
   const rows = grouped ? visibleConversations(inventory.conversations, provider, $('search').value, $('window').value) : visibleSessions(snapshot.sessions, provider, $('search').value, $('window').value);
   const scope = [provider === 'all' ? 'All providers' : providerName(provider), $('window').selectedOptions[0].textContent];
   if ($('search').value.trim()) scope.push('Search applied');
@@ -766,6 +854,7 @@ function openMenuFailure() {
 }
 
 function selectSession(id, view, recordedFailures = false) {
+  setOverview(false);
   sessionLink = null;
   if (id !== selected) reveal.hide();
   inspector.close();
@@ -925,7 +1014,7 @@ function renderDiagnostics() {
   if (unrecognizedTotal) section(`Unrecognized record types · ${unrecognizedTotal}`, 'Record types this adapter version does not interpret. Expected as agent formats change; they are omitted from the conversation view, not errors.', unrecognized);
 }
 
-document.querySelector('.sidebar').addEventListener('click', event => { const button = event.target.closest('[data-provider]'); if (!button) return; provider = button.dataset.provider; renderList(); });
+document.querySelector('.sidebar').addEventListener('click', event => { const button = event.target.closest('[data-provider]'); if (!button) return; provider = button.dataset.provider; if (overview) browseSessions(); else renderList(); });
 $('session-list').addEventListener('click', event => {
   const row = event.target.closest('[data-session]'); if (!row) return;
   if (row.dataset.conversation) {
@@ -1016,6 +1105,7 @@ async function refreshInventory() {
     $('connection').textContent = 'Connected · local observer'; $('connection').className = 'connected';
     notice('', 'connection');
     notice(snapshot.include_content ? '' : reveal.available ? 'Metadata only. Choose Reveal session content to inspect one available source privately.' : 'Metadata-only view. Start AgentView with --include-content to read messages and tool payloads.', 'metadata');
+    if (firstConnection && !explicitTarget && snapshot.multi_provider) setOverview(true);
     if (firstConnection && menuLink) openMenuFailure();
     else if (sessionLink) {
       if (firstConnection) $('window').value = 'all';
@@ -1032,6 +1122,7 @@ async function refreshInventory() {
 async function poll() {
   try {
     await refreshInventory();
+    if (overview) return;
     await loadLive(); if (mode === 'metrics') renderTimeline(); if (mode === 'agents') await loadAgentTree();
   } catch (error) {
     connected = false;
