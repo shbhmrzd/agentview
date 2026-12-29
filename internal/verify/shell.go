@@ -245,17 +245,27 @@ func (s Scope) key() string {
 	return strings.Join([]string{s.Tool, s.Workdir, strings.Join(s.Packages, "\x01"), strings.Join(s.Filters, "\x01"), strings.Join(s.Env, "\x01"), s.Command}, "\x00")
 }
 
-// Narrow reports whether the scope is anything other than an unfiltered
-// ./... run. Unparsed scopes are never treated as broad.
+// Narrow reports whether the scope is narrowed to a subset of tests/packages.
+// Unparsed scopes are never treated as broad.
 func (s Scope) Narrow() bool {
-	return s.Command != "" || len(s.Filters) > 0 || len(s.Packages) != 1 || s.Packages[0] != "./..."
+	if s.Command != "" || len(s.Filters) > 0 || len(s.Packages) != 1 {
+		return true
+	}
+	switch s.Tool {
+	case "go test", "go build", "go vet":
+		return s.Packages[0] != "./..."
+	case "npm", "pnpm", "yarn":
+		return s.Packages[0] != "test"
+	case "mvn", "gradle":
+		return s.Packages[0] != "test" && s.Packages[0] != "verify"
+	default:
+		return s.Packages[0] != "." && s.Packages[0] != "./..."
+	}
 }
 
-// covers implements the only broader rule: an unfiltered ./... run of the same
-// tool, environment and workdir covers narrower relative package patterns at
-// or below that workdir. Build tags change the compiled files, so a tagged
-// narrow check is not covered; neither is one with -list or an unrecognized
-// flag.
+// covers implements the broader-scope rule: an unfiltered broad run of the same
+// tool, environment and workdir covers narrower relative targets at or below
+// that workdir. For Go, build tags, -list and unrecognized flags are excluded.
 func (s Scope) covers(narrow Scope) bool {
 	if s.Narrow() || narrow.Command != "" || s.Tool != narrow.Tool || s.key() == narrow.key() || !path.IsAbs(s.Workdir) || !path.IsAbs(narrow.Workdir) {
 		return false
@@ -263,19 +273,27 @@ func (s Scope) covers(narrow Scope) bool {
 	if strings.Join(s.Env, "\x00") != strings.Join(narrow.Env, "\x00") {
 		return false
 	}
-	for _, f := range narrow.Filters {
-		switch name, _, _ := goFlag(f); name {
-		case "-run", "-skip", "-short", "-count":
-		default:
-			return false // -tags, -list and unrecognized flags change what runs.
+	switch s.Tool {
+	case "go test", "go build", "go vet":
+		for _, f := range narrow.Filters {
+			switch name, _, _ := goFlag(f); name {
+			case "-run", "-skip", "-short", "-count":
+			default:
+				return false // -tags, -list and unrecognized flags change what runs.
+			}
 		}
-	}
-	for _, dir := range narrow.packageDirs() {
-		if dir.path == "" || !within(dir.path, s.Workdir) {
-			return false
+		for _, dir := range narrow.packageDirs() {
+			if dir.path == "" || !within(dir.path, s.Workdir) {
+				return false
+			}
 		}
+		return true
+	case "pytest", "cargo test", "node --test", "vitest", "jest", "playwright":
+		return within(narrow.Workdir, s.Workdir)
+	case "npm", "pnpm", "yarn", "mvn", "gradle":
+		return narrow.Workdir == s.Workdir && len(narrow.Packages) == 1 && narrow.Packages[0] == s.Packages[0]
 	}
-	return true
+	return false
 }
 
 type packageDir struct {
@@ -486,7 +504,7 @@ func classify(cmd, baseDir string) command {
 		dir = resolve(baseDir, segments[0].words[1].text)
 		cdPrefix = true
 	}
-	// Strict form: [cd DIR &&] [VAR=value ...] go test|build|vet ARGS [2>&1].
+	// Strict form: [cd DIR &&] [VAR=value ...] <recognized check> [2>&1].
 	if !p.invalid && !p.substitution && !p.subshell {
 		var seg *segment
 		switch {
@@ -511,6 +529,20 @@ func classify(cmd, baseDir string) command {
 				c.strict = c.reason == ""
 				return c
 			}
+			if matched, scope, reason := parseRunnerCheck(words, dir, env); matched {
+				c.check = true
+				c.scope, c.reason = scope, reason
+				for _, r := range seg.redirects {
+					if r.op != "2>&1" && c.reason == "" {
+						c.reason = "output redirection"
+					}
+					if writesFile(r) {
+						c.mutator = "output redirection"
+					}
+				}
+				c.strict = c.reason == ""
+				return c
+			}
 		}
 	}
 	checkIndex := -1
@@ -522,6 +554,11 @@ func classify(cmd, baseDir string) command {
 		if isGoCheck(words) {
 			c.check, checkIndex = true, i
 			c.scope, _, _ = goScope(words[1].text, words[2:], dir, env)
+			break
+		}
+		if matched, scope, _ := parseRunnerCheck(words, dir, env); matched {
+			c.check, checkIndex = true, i
+			c.scope = scope
 			break
 		}
 		if name := wrapper(words); name != "" {
@@ -618,10 +655,6 @@ func wrapper(words []word) string {
 		}
 		if targets == 0 {
 			return "make"
-		}
-	case "npm", "pnpm", "yarn":
-		if len(words) > 1 && (words[1].text == "test" || words[1].text == "t" || words[1].text == "run" && len(words) > 2 && testLike(words[2].text)) {
-			return head
 		}
 	}
 	if strings.Contains(head, "/") && testLike(path.Base(head)) {
