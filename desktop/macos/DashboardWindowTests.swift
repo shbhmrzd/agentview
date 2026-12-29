@@ -22,15 +22,13 @@ func checkDashboardRoutes(_ snapshot: Snapshot, failure: URL, replacement: Snaps
     precondition(detail.permitsDocument(failure) && detail.permitsDocument(detail.root))
     precondition(!detail.permitsDocument(replacement.dashboard!))
     let root = detail.root.absoluteString
-    let trace = URL(string: root + "traces.html")!
     let blob = URL(string: "blob:" + root + UUID().uuidString)!
-    precondition(detail.isTraceExplorer(trace) && !detail.permitsDocument(trace))
     precondition(detail.isExport(blob) && !detail.permitsDocument(blob))
     for text in [root + "api/sessions", root + "?outside", root + "traces.html#token=secret",
                  "blob:https://example.org/" + UUID().uuidString, "blob:" + root + "bad",
                  "http://127.0.0.1:80/", "file:///tmp/other", "javascript:alert(1)", "https://example.org/"] {
         let url = URL(string: text)!
-        precondition(!detail.permitsDocument(url) && !detail.isTraceExplorer(url) && !detail.isExport(url))
+        precondition(!detail.permitsDocument(url) && !detail.isExport(url))
         precondition(DashboardRoute(url, snapshot: snapshot) == nil)
     }
     let key = String(repeating: "a", count: 32)

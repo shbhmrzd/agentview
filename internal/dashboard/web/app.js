@@ -1,9 +1,6 @@
 import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, spawnInstruction, toolEvidence, parentFollowupTarget, titleSourceLabel, splitDiagnostics, providerName, providerIcon} from './helpers.mjs';
 import {createTour} from './tour.mjs';
 import {groupConversations, visibleConversations, conversationActivity, shortID} from './conversations.mjs';
-import {createInvestigation} from './investigation.mjs';
-import {createWorkFindings} from './work-findings.mjs';
-import {createReplay} from './replay-panel.mjs';
 import {createVerification, supportsVerification} from './verification-panel.mjs';
 import {createAttention, failureLabel, failureTime} from './attention.mjs';
 import {createFailureTrail} from './failure-trail.mjs';
@@ -39,7 +36,7 @@ const tour = createTour({document, storage: tourStorage, getContext: () => ({ses
 const outline = createOutline({document, api, onJump: anchor => loadHistory('', anchor)});
 
 const verification = createVerification({api, inventory: () => connected ? snapshot : null,
-  selected: () => selected, provenance, replay: source => replay.open(source)});
+  selected: () => selected, provenance});
 const failureView = {api, inventory: () => connected ? snapshot : null,
   selected: () => selected, provenance, navigate: id => { mode = 'history'; navigateAgent(id); }};
 const failureTree = createFailureTree(failureView);
@@ -52,13 +49,6 @@ const attention = createAttention({
     selectSession(source.id, 'history', true);
     $('event-type').focus();
   }
-});
-
-const replay = createReplay({api, inventory: () => connected ? snapshot : null, provenance, navigate: id => { mode = 'history'; navigateAgent(id); }});
-const workFindings = createWorkFindings({api, inventory: () => connected ? snapshot : null, selected: () => selected, provenance});
-const investigation = createInvestigation({
-  api, inventory: () => connected ? snapshot : null, selected: () => selected,
-  navigate: id => { mode = 'history'; navigateAgent(id); }, provenance
 });
 
 const reveal = createReveal({element, notice, read: () => ({inventory:connected ? snapshot : null, selected}), focusedCall: () => inspector.callID()});
@@ -512,7 +502,6 @@ function renderHeading() {
   $('agents-tab').hidden = s.agent === 'rovo' || s.agent === 'copilot';
   $('failure-tree-open').hidden = mode !== 'agents' || !['codex','claude'].includes(s.agent);
   $('verification-open').hidden = !supportsVerification(s);
-  $('work-open').hidden = s.agent === 'copilot';
   $('search-session').hidden = isSnapshot;
   $('export-investigation').textContent = isSnapshot ? 'Export current window (redacted)' : 'Export redacted evidence';
   $('export-investigation').title = isSnapshot ? 'Export the current saved recent window; it may differ from this historical page. Content, metadata and paths are omitted.' : 'Download structural evidence with content removed and identifiers aliased';
@@ -959,11 +948,6 @@ function renderAgentTree(pane, expansion) {
       searchSession({query: '', kind: 'tool.'}, s.id);
     });
     body.append(tools);
-    if (['codex','claude'].includes(s.agent)) {
-      const button = element('button', 'tree-tools replay-open', 'Replay coordination');
-      button.onclick = () => replay.open(s);
-      body.append(button);
-    }
     const open = element('button', 'tree-open', 'Open trace →');
     open.addEventListener('click', () => { mode = 'history'; navigateAgent(s.id); }); body.append(open); details.append(body); item.append(details);
     if (node.children.length) {
@@ -1135,9 +1119,6 @@ async function poll() {
     setTimeout(poll, 1000);
     trail.refresh();
     failureTree.refresh();
-    investigation.refresh();
-    workFindings.refresh();
-    replay.refresh();
   }
 }
 poll();

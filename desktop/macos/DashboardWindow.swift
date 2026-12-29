@@ -24,10 +24,6 @@ struct DashboardRoute {
         url.absoluteString == destination.absoluteString || url.absoluteString == root.absoluteString
     }
 
-    func isTraceExplorer(_ url: URL) -> Bool {
-        url.absoluteString == root.absoluteString + "traces.html"
-    }
-
     func isExport(_ url: URL) -> Bool {
         let prefix = "blob:" + root.absoluteString
         return url.absoluteString.hasPrefix(prefix)
@@ -173,9 +169,6 @@ final class DashboardWindow: NSObject, WKNavigationDelegate, WKDownloadDelegate,
               action.request.httpMethod == "GET" else { return decisionHandler(.cancel) }
         if action.shouldPerformDownload && action.sourceFrame.isMainFrame && route.isExport(url) {
             return decisionHandler(.download)
-        }
-        if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame && route.isTraceExplorer(url) {
-            NSWorkspace.shared.open(url)
         }
         decisionHandler(action.targetFrame?.isMainFrame == true && route.permitsDocument(url) ? .allow : .cancel)
     }

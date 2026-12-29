@@ -3,12 +3,57 @@ package dashboard
 import (
 	"bytes"
 	"encoding/json"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shbhmrzd/agentview/internal/observe"
 )
+
+const (
+	lookupMeta    = `{"type":"session_meta","payload":{"id":"native-session"}}` + "\n"
+	lookupRequest = `{"type":"response_item","payload":{"type":"function_call","call_id":"call-1","name":"exec_command","arguments":"SECRET_REQUEST"}}` + "\n"
+	lookupResult  = `{"type":"response_item","payload":{"type":"function_call_output","call_id":"call-1","output":{"exit_code":1,"output":"SECRET_RESPONSE"}}}` + "\n"
+	lookupCodex   = lookupMeta + lookupRequest + lookupResult
+	lookupClaude  = `{"type":"assistant","sessionId":"native-session","message":{"content":[{"type":"text","text":"other"},{"type":"tool_use","id":"call-1","name":"Read","input":{"path":"SECRET_REQUEST"}}]}}
+{"type":"user","sessionId":"native-session","message":{"content":[{"type":"tool_result","tool_use_id":"call-1","content":"SECRET_RESPONSE","is_error":false}]}}
+`
+)
+
+func lookupFixture(t *testing.T, agent, text string, content bool) (*Server, Session, url.Values) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "rollout-demo.jsonl")
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewServer(Options{Roots: []Root{{Agent: agent, Path: root}}, IncludeContent: content, Poll: time.Second, MaxRecordBytes: observe.DefaultMaxRecordBytes}, "127.0.0.1:7433")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	d, err := observe.NewDirectory(observe.DirectoryOptions{Agent: agent, Root: root, History: "all", Inspect: true, MaxRecordBytes: s.options.MaxRecordBytes, Normalizer: observe.NormalizerOptions{IncludeContent: content}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.RunBatches(t.Context(), time.Second, func(events []observe.Event) error {
+		s.Store.ApplyBatch(events)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	item, _, ok := s.Store.Session(sourceID(agent, path))
+	if !ok {
+		t.Fatal("fixture source missing from store")
+	}
+	return s, item, url.Values{}
+}
 
 func TestFailureHistoryReferences(t *testing.T) {
 	for _, agent := range []string{"codex", "claude"} {

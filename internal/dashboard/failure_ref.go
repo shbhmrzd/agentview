@@ -5,11 +5,29 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 
 	"github.com/shbhmrzd/agentview/internal/observe"
 )
+
+// A history reader has its own generation and occurrence IDs. Compare the
+// ordered record bytes and positions instead, including ignored records. This
+// rejects a same-size rewrite even if the live reader has not polled yet.
+type recordFingerprint [sha256.Size]byte
+
+func (sum *recordFingerprint) add(e *observe.Event) {
+	if e.RecordDigest == [sha256.Size]byte{} {
+		return // source notices, diagnostics and subsequent blocks
+	}
+	var buf [2*sha256.Size + 16]byte
+	copy(buf[:], sum[:])
+	copy(buf[sha256.Size:], e.RecordDigest[:])
+	binary.BigEndian.PutUint64(buf[2*sha256.Size:], uint64(e.Source.Offset))
+	binary.BigEndian.PutUint64(buf[2*sha256.Size+8:], uint64(e.Source.EndOffset))
+	*sum = sha256.Sum256(buf[:])
+}
 
 // The filtered history and the subsequent investigation have different
 // reader IDs. Bind the selected occurrence to the observer generation, the

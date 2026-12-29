@@ -1,4 +1,0 @@
-<testsuite name="api" tests="2" failures="0">
-  <testcase name="TestHealth"/>
-  <testcase name="TestRateLimit"/>
-</testsuite>

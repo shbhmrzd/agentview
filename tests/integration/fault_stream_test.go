@@ -13,6 +13,69 @@ import (
 	"github.com/shbhmrzd/agentview/internal/observe"
 )
 
+type fact struct {
+	at, kind, request, outcome string
+}
+
+func checkFacts(t *testing.T, stage string, want, got []fact) {
+	t.Helper()
+	expected := make(map[string]fact)
+	seen := make(map[string]bool)
+	var lost, duplicate, unexpected, wrong, linked, missed, required, unknown, observed, changed int
+	for _, w := range want {
+		if _, ok := expected[w.at]; ok {
+			t.Fatalf("duplicate expected position %s", w.at)
+		}
+		expected[w.at] = w
+		if w.request != "" {
+			required++
+		}
+		if w.outcome == "unknown" {
+			unknown++
+		}
+	}
+	for _, g := range got {
+		if g.request != "" {
+			linked++
+			if seen[g.at] || g.request != expected[g.at].request {
+				wrong++
+			}
+		}
+		if seen[g.at] {
+			duplicate++
+			continue
+		}
+		seen[g.at] = true
+		w, ok := expected[g.at]
+		if !ok {
+			unexpected++
+			continue
+		}
+		if w.kind != g.kind || w.outcome != g.outcome {
+			changed++
+		}
+		if g.outcome == "unknown" && w.outcome == "unknown" {
+			observed++
+		}
+		if w.request != "" && g.request != w.request {
+			missed++
+		}
+	}
+	for at, w := range expected {
+		if !seen[at] {
+			lost++
+			if w.request != "" {
+				missed++
+			}
+		}
+	}
+	t.Logf("%s lost=%d/%d duplicated=%d/%d unexpected=%d/%d mismatched=%d/%d incorrect_links=%d/%d missed_links=%d/%d explicit_unknowns=%d/%d",
+		stage, lost, len(want), duplicate, len(got), unexpected, len(got), changed, len(want), wrong, linked, missed, required, observed, unknown)
+	if lost+duplicate+unexpected+changed+wrong+missed != 0 {
+		t.Fatalf("%s expected %v, got %v", stage, want, got)
+	}
+}
+
 // The expected request occurrence is taken from the independently witnessed
 // request, never from a result. Only the fixture decides which links may exist.
 func streamFact(t *testing.T, row event, position string, children ...string) fact {

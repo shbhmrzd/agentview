@@ -155,7 +155,7 @@ function renderItems(body, items, history, provenance) {
   filter.onchange();
 }
 
-export function createVerification({api, inventory, selected, provenance, replay}) {
+export function createVerification({api, inventory, selected, provenance}) {
   const dialog = $('verification-dialog'), body = $('verification-body');
   const status = $('verification-status'), reload = $('verification-refresh');
   let sourceID, owner, controller, activeLink;
@@ -250,7 +250,7 @@ export function createVerification({api, inventory, selected, provenance, replay
     body.append(content);
     renderReport(original, parent, provenance);
     const records = (pane,links,history,expand) => appendRecords(pane,links,history.events,provenance,expand);
-    const parentView = addRevisionView(original,parent,null,null,records,replay);
+    const parentView = addRevisionView(original,parent,null,null,records);
     const stamp = history => history.events.length + ' events · Source order · Read at ' +
       new Date(history.readAt).toLocaleTimeString();
 
@@ -304,7 +304,7 @@ export function createVerification({api, inventory, selected, provenance, replay
         status.textContent = 'Child history · ' + child.session_id + ' · ' + stamp(history);
         if (result.gaps.length) report.append(el('p',result.gaps.join(' '),'verification-warning'));
         if (result.items.length) renderItems(report, result.items.reverse(), history, provenance);
-        content.append(addRevisionView(report,parent,childRead,link,records,replay));
+        content.append(addRevisionView(report,parent,childRead,link,records));
       } catch (error) {
         if (signal.aborted) return;
         status.textContent = error instanceof HistoryOwnerError ? error.message :

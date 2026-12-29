@@ -1,14 +1,12 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/investigation.css"><link rel="stylesheet" href="/work-findings.css"><link rel="stylesheet" href="/comparison.css"><link rel="stylesheet" href="/replay.css"><link rel="stylesheet" href="/timeline.css"><link rel="stylesheet" href="/attention.css"><link rel="stylesheet" href="/verification.css"><link rel="stylesheet" href="/failure-tree.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/inspector.css"><link rel="stylesheet" href="/reveal.css"><link rel="stylesheet" href="/active-work.css"><script type="module" src="/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentView · Conversations</title><script src="/theme.js"></script><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/attention.css"><link rel="stylesheet" href="/verification.css"><link rel="stylesheet" href="/failure-tree.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/inspector.css"><link rel="stylesheet" href="/reveal.css"><link rel="stylesheet" href="/active-work.css"><script type="module" src="/app.js"></script></head>
 <body>
 <aside class="sidebar">
   <a class="brand" href="/" aria-label="AgentView home"><span class="logo">a<span>v</span></span>AgentView<span class="preview">preview</span></a>
   <div class="sidebar-label">WORKSPACE</div>
   <button class="nav" id="active-nav" aria-controls="active-work"><span class="provider-icon" aria-hidden="true">◫</span>Active work</button>
   <button class="nav selected" data-provider="all"><span>▦</span> <span id="all-label">All conversations</span> <b id="total-count">0</b></button>
-  <button class="nav" id="inv-open" title="Investigate across sessions and traces" aria-label="Investigation"><span class="provider-icon" aria-hidden="true">◇</span>Investigation</button>
-  <a href="/traces.html" class="nav" target="_blank" rel="noopener noreferrer" aria-label="Open trace explorer in a new tab" title="Explore a synthetic example or open a local OTLP file"><span class="provider-icon" aria-hidden="true">↗</span>Trace explorer</a>
   <div class="sidebar-label sources-label">SOURCES</div>
   <div id="sources"></div>
   <div class="sidebar-bottom"><div class="local-dot"></div><strong>On your machine</strong><p>Reads local session files.<br>Agent processes stay independent.</p><button id="diagnostics-button" class="quiet">View diagnostics <span id="diagnostic-count">0</span></button></div>
@@ -40,7 +38,7 @@
         <div id="activity-hint" class="activity-hint"></div>
         <div id="agent-family" class="agent-family" aria-label="Agents in this session"></div>
         <div id="metric-strip" class="metric-strip"></div>
-        <div class="detail-tabs"><button id="history-tab" class="active">History</button><button id="live-tab"><span id="live-label">Live activity</span> <span id="live-count">0</span></button><button id="agents-tab">Agent tree</button><button id="failure-tree-open" aria-haspopup="dialog" aria-controls="failure-tree" hidden>Failure tree</button><button id="metrics-tab">Metrics</button><button id="verification-open" aria-haspopup="dialog" aria-controls="verification-dialog" hidden>Verification</button><button id="work-open" aria-haspopup="dialog">Repeated work</button><button id="export-investigation" title="Download structural evidence with content removed and identifiers aliased">Export redacted evidence</button><button id="refresh-history" class="refresh">↻ Refresh</button></div>
+        <div class="detail-tabs"><button id="history-tab" class="active">History</button><button id="live-tab"><span id="live-label">Live activity</span> <span id="live-count">0</span></button><button id="agents-tab">Agent tree</button><button id="failure-tree-open" aria-haspopup="dialog" aria-controls="failure-tree" hidden>Failure tree</button><button id="metrics-tab">Metrics</button><button id="verification-open" aria-haspopup="dialog" aria-controls="verification-dialog" hidden>Verification</button><button id="export-investigation" title="Download structural evidence with content removed and identifiers aliased">Export redacted evidence</button><button id="refresh-history" class="refresh">↻ Refresh</button></div>
         <form id="trace-filters" class="trace-filters" role="search" aria-label="Trace search">
           <label><span class="sr-only">Event type</span><select id="event-type"><option value="all">All events</option><option value="message.">Messages</option><option value="tool.">Tools</option><option value="failures">Failures</option><option value="recorded-failures">Counted failures</option><option value="context.">Context changes</option><option value="coordination">Coordination</option><option value="turn.">Turns</option></select></label>
           <input id="trace-search" type="search" placeholder="Find in this trace" aria-label="Find in this trace">
@@ -141,46 +139,6 @@
     <span id="attention-error" role="alert" hidden></span>
     <button id="attention-more" hidden>Show more</button>
   </div>
-</dialog>
-<dialog id="investigation" aria-labelledby="inv-title">
-  <div class="inv-header">
-    <div>
-      <div class="eyebrow">CROSS-PROVIDER WORKFLOW</div>
-      <h2 id="inv-title">Investigation</h2>
-    </div>
-    <button id="inv-clear">Clear</button>
-    <button id="inv-close" aria-label="Close investigation">✕</button>
-  </div>
-  <div class="inv-actions">
-    <button id="inv-pick" class="inv-primary">Open OTLP file</button>
-    <input id="inv-file" type="file" accept=".json,application/json" hidden>
-    <label><input id="inv-content" type="checkbox" autocomplete="off"> Include trace content on next import</label>
-    <select id="inv-trace" aria-label="Investigation trace" hidden></select>
-  </div>
-  <p id="inv-policy"></p>
-  <p id="inv-message" role="status"></p>
-  <div class="inv-pins">
-    <div><strong>Manual pins</strong><button id="inv-pin">Pin selected session</button></div>
-    <p>Group sessions for comparison. A pin does not establish a recorded relationship.</p>
-    <div id="inv-pinned"></div>
-    <p id="inv-participant-note" hidden>Copilot pins open the original session. To compare activity, inspect each participant separately in History.</p>
-    <section id="inv-compare" aria-label="Compare pinned sessions"></section>
-  </div>
-  <section id="inv-intro">
-    <h3>Follow a trace into your local sessions</h3>
-    <p>Open an OTLP JSON export with explicit session references. Select a tool to compare what the trace reports with its local request and result.</p>
-    <details><summary>Which fields connect a session?</summary>
-      <p>Each span needs <code>agentview.source</code> (such as <code>codex</code> or <code>claude</code>) and <code>gen_ai.conversation.id</code>. A tool call also needs <code>gen_ai.tool.call.id</code> for lookup. Model names and shared directories never establish a match.</p>
-    </details>
-  </section>
-  <section id="inv-workflow" hidden>
-    <div id="inv-summary"></div>
-    <details id="inv-coverage" hidden><summary>Coverage notes</summary><ul></ul></details>
-    <div class="inv-layout">
-      <div><h3>Recorded workflow</h3><div id="inv-rows" role="group" aria-label="Recorded workflow"></div></div>
-      <div id="inv-detail" role="region" aria-label="Selected operation" tabindex="-1"></div>
-    </div>
-  </section>
 </dialog>
 <dialog id="diagnostics"><div class="dialog-title"><h2>Observation diagnostics</h2><button id="close-diagnostics" aria-label="Close diagnostics">✕</button></div><p>Source coverage and records omitted from the conversation view.</p><div id="diagnostic-body"></div><p class="muted">Checkpoints are not persisted. Restarting the dashboard starts a new live observation window.</p></dialog>
 <dialog id="tour-dialog" aria-labelledby="tour-title" aria-describedby="tour-description">

@@ -25,7 +25,6 @@ import (
 var assets embed.FS
 
 type Options struct {
-	TracesOnly     bool
 	Roots          []Root
 	IncludeContent bool
 	MaxRecordBytes int
@@ -48,13 +47,6 @@ type Server struct {
 }
 
 func NewServer(options Options, authority string) (*Server, error) {
-	if options.TracesOnly {
-		if len(options.Roots) != 0 || options.IncludeContent || options.Poll != 0 || options.MaxRecordBytes != 0 {
-			return nil, fmt.Errorf("traces-only mode cannot use session observer options")
-		}
-		// Static assets only. No session store, API token or file readers.
-		return &Server{options: options, authority: authority, hosts: acceptedHosts(authority)}, nil
-	}
 	if options.Poll < 100*time.Millisecond {
 		return nil, fmt.Errorf("poll must be at least 100ms")
 	}
@@ -119,9 +111,6 @@ func (s *Server) Close() {
 }
 
 func (s *Server) URL() string {
-	if s.options.TracesOnly {
-		return "http://" + s.authority + "/traces.html"
-	}
 	return "http://" + s.authority + "/#token=" + s.token
 }
 
@@ -188,19 +177,6 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "read-only API", http.StatusMethodNotAllowed)
 			return
 		}
-		switch r.URL.Path {
-		case "/traces.html", "/traces.css", "/traces.mjs", "/efficiency.mjs", "/assessments.mjs", "/trace-checks.mjs", "/trace-bundle.mjs", "/wait-analysis.mjs", "/trace-analysis.mjs", "/trace-demo.mjs", "/sdk-evidence.mjs", "/otlp.mjs", "/themes.css", "/theme.js":
-			files.ServeHTTP(w, r)
-			return
-		}
-		if s.options.TracesOnly {
-			if r.URL.Path == "/" {
-				http.Redirect(w, r, "/traces.html", http.StatusFound)
-			} else {
-				http.NotFound(w, r)
-			}
-			return
-		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if subtle.ConstantTimeCompare([]byte(provided), []byte(s.token)) != 1 {
@@ -219,7 +195,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		switch r.URL.Path {
-		case "/", "/app.js", "/active-work.mjs", "/active-work-model.mjs", "/active-work.css", "/workspace.mjs", "/workspace.css", "/inspector.mjs", "/inspector.css", "/reveal.mjs", "/reveal.css", "/style.css", "/investigation.mjs", "/investigation.css", "/investigation-links.mjs", "/helpers.mjs", "/tour.mjs", "/conversations.mjs", "/outline.mjs", "/work-findings.mjs", "/work-findings.css", "/repeated-work.mjs", "/session-comparison.mjs", "/comparison-panel.mjs", "/check-evidence.mjs", "/pytest-checks.mjs", "/npm-checks.mjs", "/jvm-checks.mjs", "/comparison.css", "/coordination-replay.mjs", "/timeline-sources.mjs", "/timeline-order.mjs", "/timeline-frame.mjs", "/timeline-details.mjs", "/timeline-analysis.mjs", "/timeline-checks.mjs", "/timeline-panel.mjs", "/timeline.css", "/replay-panel.mjs", "/replay.css", "/attention.css", "/attention-model.mjs", "/attention.mjs", "/verification.mjs", "/verification-claims.mjs", "/tool-retries.mjs", "/failure-recovery.mjs", "/failure-followup.mjs", "/failure-trail.mjs", "/failure-tree-sources.mjs", "/failure-tree-analysis.mjs", "/failure-tree-panel.mjs", "/failure-tree.css", "/verification-panel.mjs", "/revision-panel.mjs", "/revision-comparison.mjs", "/revision-order.mjs", "/revision-git.mjs", "/delegated-verification.mjs", "/verification.css":
+		case "/", "/app.js", "/themes.css", "/theme.js", "/active-work.mjs", "/active-work-model.mjs", "/active-work.css", "/workspace.mjs", "/workspace.css", "/inspector.mjs", "/inspector.css", "/reveal.mjs", "/reveal.css", "/style.css", "/helpers.mjs", "/tour.mjs", "/conversations.mjs", "/outline.mjs", "/work-findings.mjs", "/repeated-work.mjs", "/check-evidence.mjs", "/pytest-checks.mjs", "/npm-checks.mjs", "/jvm-checks.mjs", "/timeline-sources.mjs", "/timeline-order.mjs", "/attention.css", "/attention-model.mjs", "/attention.mjs", "/verification.mjs", "/verification-claims.mjs", "/tool-retries.mjs", "/failure-recovery.mjs", "/failure-followup.mjs", "/failure-trail.mjs", "/failure-tree-sources.mjs", "/failure-tree-analysis.mjs", "/failure-tree-panel.mjs", "/failure-tree.css", "/verification-panel.mjs", "/revision-panel.mjs", "/revision-comparison.mjs", "/revision-order.mjs", "/revision-git.mjs", "/delegated-verification.mjs", "/verification.css":
 			files.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
@@ -233,10 +209,6 @@ func writeJSON(w http.ResponseWriter, value any) {
 }
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/api/investigation" {
-		s.investigation(w, r)
-		return
-	}
 	if r.URL.Path == "/api/sessions" {
 		snapshot := s.Store.Snapshot()
 		// The first inventory can be empty while root observers are starting.
@@ -332,9 +304,7 @@ func serve(ctx context.Context, address string, options Options, out io.Writer, 
 		}()
 	}
 	var watchers sync.WaitGroup
-	if !options.TracesOnly {
-		watchers.Go(func() { view.watch(ctx, companion) })
-	}
+	watchers.Go(func() { view.watch(ctx, companion) })
 	httpServer := &http.Server{Handler: view.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024, BaseContext: func(net.Listener) context.Context { return ctx }}
 	shutdownDone := make(chan struct{})
 	go func() {
@@ -359,11 +329,7 @@ func serve(ctx context.Context, address string, options Options, out io.Writer, 
 			}
 		}()
 	} else {
-		notice := "Observing session files only."
-		if options.TracesOnly {
-			notice = "Trace files open in your browser. Session discovery is off."
-		}
-		fmt.Fprintf(out, "AgentView dashboard: %s\n%s Ctrl-C stops AgentView.\n", view.URL(), notice)
+		fmt.Fprintf(out, "AgentView dashboard: %s\nObserving session files only. Ctrl-C stops AgentView.\n", view.URL())
 	}
 	err = httpServer.Serve(listener)
 	cancel()

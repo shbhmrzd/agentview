@@ -1,7 +1,0 @@
-package api
-
-import "testing"
-
-func TestRateLimit(t *testing.T) {
-	t.Log(requestOverLimit())
-}

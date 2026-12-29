@@ -58,7 +58,7 @@ function attempt(row, target, showRecords, linked) {
   return entry;
 }
 
-function display(panel, parent, child, link, records, replay) {
+function display(panel, parent, child, link, records) {
   const model = revisionReview(parent,child,link,{includeContent:true});
   if (model.gaps.length) {
     panel.append(el('p',model.gaps.join(' '),'verification-warning'));
@@ -74,11 +74,6 @@ function display(panel, parent, child, link, records, replay) {
   picker.setAttribute('aria-label','Compare with');
   for (const [index,target] of model.targets.entries()) picker.add(new Option(label(target,link),String(index)));
   if (model.targets.length) controls.append(el('strong','Compare with'),picker);
-  if (link) {
-    const button = el('button','Replay coordination');
-    button.onclick = () => replay(parent.session);
-    controls.append(button);
-  }
   const context = el('div',null,'revision-context');
   const count = el('strong');
   count.setAttribute('aria-live','polite');
@@ -121,7 +116,7 @@ function display(panel, parent, child, link, records, replay) {
 
 // Keep findings mounted so their selection, scroll and filters survive.
 // Comparing an already loaded pair never requests a second transcript read.
-export function addRevisionView(findings, parent, child, link, records, replay) {
+export function addRevisionView(findings, parent, child, link, records) {
   const wrapper = el('div');
   const nav = el('div',null,'revision-nav');
   const overview = el('button','Findings'), compare = el('button','Workspace revisions');
@@ -133,7 +128,7 @@ export function addRevisionView(findings, parent, child, link, records, replay) 
     compare.setAttribute('aria-pressed',String(active));
     findings.hidden = active;
     panel.hidden = !active;
-    if (active && !panel.childElementCount) display(panel,parent,child,link,records,replay);
+    if (active && !panel.childElementCount) display(panel,parent,child,link,records);
   }
   overview.onclick = () => select(false);
   compare.onclick = () => select(true);
