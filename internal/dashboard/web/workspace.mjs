@@ -1,7 +1,7 @@
 import {providerName} from './helpers.mjs';
 import {shortID} from './conversations.mjs';
 
-const modes = ['history', 'agents', 'metrics', 'live'];
+const modes = ['history', 'files', 'agents', 'metrics', 'live'];
 const limit = 9;
 const storageKey = 'agentview.tabs.v1';
 const valid = key => typeof key === 'string' && /^[0-9a-f]{32}$/.test(key);
@@ -137,7 +137,7 @@ export function createWorkspace({element, read, open, notice}) {
     const add = (name, hint, run) => choices.push({name,hint,run});
     for (const [id,name,needsSelection] of [
       ['active-nav','Active work'], ['keep','Keep current tab',true], ['attention-open','Needs attention'],
-      ['history-tab','History',true],['live-tab','Live activity',true],['metrics-tab','Metrics',true],
+      ['history-tab','History',true],['files-tab','Files & diffs',true],['live-tab','Live activity',true],['metrics-tab','Metrics',true],
       ['agents-tab','Agent tree',true],['verification-open','Verification',true],['diagnostics-button','Diagnostics']
     ]) {
       const node = $(id);

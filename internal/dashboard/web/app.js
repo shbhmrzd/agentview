@@ -10,6 +10,8 @@ import {createInspector} from './inspector.mjs';
 import {createActiveWork} from './active-work.mjs';
 import {createWorkspace} from './workspace.mjs';
 import {createOutline} from './outline.mjs';
+import {extractEditedFiles, formatToolRequest, formatToolResult, renderDiffBlock, renderFilesView, renderOutputBlock, resumeCommand} from './files.mjs';
+import {loadWorkHistory, HistoryOwnerError} from './work-findings.mjs';
 
 const $ = id => document.getElementById(id);
 const fragment = new URLSearchParams(location.hash.slice(1));
@@ -29,6 +31,7 @@ let previousPages = [], forwardPages = [], historyLoading = false, historyError 
 let locatingOutlineEntry = false;
 let participant = '';
 let detailedSession = null, currentTree = null;
+let filesController, filesVersion = 0, filesState = {loading: false, error: '', progress: '', noContent: false, result: null, limited: false, sourceID: ''};
 let inventory = groupConversations([]), listMode = 'conversations';
 let tourStorage, everConnected = false;
 try { tourStorage = localStorage; } catch { /* Private browser settings may disable storage. */ }
@@ -107,6 +110,9 @@ function setOverview(show) {
     inspector.close();
     historyController?.abort();
     historyVersion++;
+    filesController?.abort();
+    filesVersion++;
+    filesState = {loading: false, error: '', progress: '', noContent: false, result: null, limited: false, sourceID: ''};
     selected = '';
     mode = 'history';
     currentHistory = detailedSession = currentTree = null;
@@ -502,16 +508,21 @@ function renderHeading() {
   $('agents-tab').hidden = s.agent === 'rovo' || s.agent === 'copilot';
   $('failure-tree-open').hidden = mode !== 'agents' || !['codex','claude'].includes(s.agent);
   $('verification-open').hidden = !supportsVerification(s);
+  const resumeCmd = resumeCommand(s);
+  $('copy-resume').hidden = !resumeCmd;
+  $('copy-resume').dataset.command = resumeCmd;
+  $('copy-resume').title = resumeCmd ? `Copy: ${resumeCmd}` : '';
   $('search-session').hidden = isSnapshot;
   $('export-investigation').textContent = isSnapshot ? 'Export current window (redacted)' : 'Export redacted evidence';
   $('export-investigation').title = isSnapshot ? 'Export the current saved recent window; it may differ from this historical page. Content, metadata and paths are omitted.' : 'Download structural evidence with content removed and identifiers aliased';
   $('trace-search').placeholder = isSnapshot ? 'Filter this snapshot window' : 'Find in this trace';
   $('history-tab').classList.toggle('active', mode === 'history');
+  $('files-tab').classList.toggle('active', mode === 'files');
   $('live-tab').classList.toggle('active', mode === 'live');
-  $('refresh-history').hidden = mode !== 'history';
+  $('refresh-history').hidden = mode !== 'history' && mode !== 'files';
   $('metrics-tab').classList.toggle('active', mode === 'metrics');
   $('agents-tab').classList.toggle('active', mode === 'agents');
-  $('trace-filters').hidden = mode === 'metrics' || mode === 'agents';
+  $('trace-filters').hidden = mode === 'metrics' || mode === 'agents' || mode === 'files';
   outline.update(selected, mode === 'history' && snapshot.include_content && !isSnapshot && s.agent !== 'copilot', s.generation);
   $('clear-session-search').hidden = !Object.keys(historyQuery).length;
   $('clear-session-search').textContent = historyQuery.anchor ? 'Show from beginning' : 'Clear session search';
@@ -571,7 +582,7 @@ function renderTimeline(force = false) {
   const pageFilter = mode === 'history' && text === currentHistory?.submittedText ? '' : text;
   const original = mode === 'history' ? currentHistory?.events || [] : currentLive;
   const entries = filterEvents(participant ? original.filter(e => e.participant === participant) : original, $('event-type').value, pageFilter);
-  const signature = JSON.stringify([selected, mode, entries, currentHistory?.read_at, currentHistory?.error, historyLoading, historyError, searchProgress, historyQuery, session()?.snapshot_revision, session()?.status, mode === 'metrics' ? session()?.metrics : null, mode === 'agents' ? [currentTree, connected, currentTree?.sessions?.map(s => sessionActivity(s, connected).kind)] : null]);
+  const signature = JSON.stringify([selected, mode, entries, currentHistory?.read_at, currentHistory?.error, historyLoading, historyError, searchProgress, historyQuery, session()?.snapshot_revision, session()?.status, mode === 'metrics' ? session()?.metrics : null, mode === 'files' ? filesState : null, mode === 'agents' ? [currentTree, connected, currentTree?.sessions?.map(s => sessionActivity(s, connected).kind)] : null]);
   if (!force && signature === lastTimeline) return;
   lastTimeline = signature;
   const pane = $('timeline');
@@ -592,6 +603,16 @@ function renderTimeline(force = false) {
     return;
   }
   if (mode === 'metrics') { renderMetrics(pane); pane.scrollTop = force ? 0 : scroll; return; }
+  if (mode === 'files') {
+    $('view-note').textContent = 'Edited files extracted from recorded tool calls (Edit, Write, MultiEdit, NotebookEdit, apply_patch) across this source.';
+    renderFilesView(pane, filesState, {
+      provenance,
+      onJumpToCall: call => searchSession({call, kind: 'tool.requested'}),
+    });
+    restoreExpansion();
+    pane.scrollTop = force ? 0 : scroll;
+    return;
+  }
   const failures = mode === 'history' && currentHistory?.failureIndex;
   if (mode === 'history') {
     const omitted = Object.values(currentHistory?.diagnostic_counts || {}).reduce((a,b) => a+b, 0);
@@ -660,14 +681,62 @@ function renderTimeline(force = false) {
       }
       details.open = treeExpansion.get(details.dataset.key) || false;
       if (failures) details.classList.add('failure-card');
-      const summary = failures ? failedToolSummary(e) : element('summary', '', `${e.kind === 'tool.requested' ? '↗ Tool call' : e.kind === 'tool.started' ? 'Tool execution started' : '↙ Tool result'} · ${e.tool || e.call_id || 'tool'}${e.error ? ' · error' : ''}${e.duration_ms != null ? ` · ${e.duration_ms} ms recorded gap` : ''}`);
+      const formattedReq = e.kind === 'tool.requested' ? formatToolRequest(e) : null;
+      const formattedRes = e.kind === 'tool.result' ? formatToolResult(e) : null;
+      const summary = failures ? failedToolSummary(e) : (() => {
+        const sEl = element('summary', '');
+        const prefix = e.kind === 'tool.requested' ? '↗ Tool call' : e.kind === 'tool.started' ? 'Tool execution started' : '↙ Tool result';
+        sEl.append(document.createTextNode(`${prefix} · ${e.tool || e.call_id || 'tool'}`));
+        if (formattedReq?.summaryHint) {
+          sEl.append(element('span', 'tool-summary-hint', `· ${formattedReq.summaryHint}`));
+        }
+        if (formattedRes?.exitCode != null) {
+          sEl.append(document.createTextNode(' '), element('span', `pill ${formattedRes.exitCode === 0 && !e.error ? 'pill-ok' : 'pill-fail'}`, `exit ${formattedRes.exitCode}`));
+        } else if (e.error) {
+          sEl.append(document.createTextNode(' '), element('span', 'pill pill-fail', 'error'));
+        }
+        if (e.duration_ms != null) sEl.append(document.createTextNode(` · ${e.duration_ms} ms`));
+        return sEl;
+      })();
       const hidden = !$('reveal-open').hidden ? 'Payload hidden. Choose Reveal session content to inspect this source.' :
         failures ? 'Payload hidden. Run agentview serve --include-content separately to inspect it.' :
         'Payload hidden. Restart with --include-content to inspect it.';
       details.append(summary);
       if (mode === 'history') trail.addAction(details, e);
-      details.append(element('div', 'payload-label', e.kind === 'tool.requested' ? 'Input payload' : e.kind === 'tool.started' ? 'Execution arguments' : 'Recorded result'),
-        element('pre', '', e.captured ? prettyContent(e.content) : hidden));
+      if (!e.captured) {
+        details.append(element('div', 'payload-label', e.kind === 'tool.requested' ? 'Input payload' : e.kind === 'tool.started' ? 'Execution arguments' : 'Recorded result'),
+          element('pre', '', hidden));
+      } else if (formattedReq?.kind === 'shell') {
+        const bar = element('div', 'tool-cmd-bar');
+        bar.append(element('span', '', 'Command'), element('span', 'mono', formattedReq.workdir || ''));
+        details.append(bar, element('pre', 'tool-cmd-code', formattedReq.command));
+        const rawToggle = element('details', 'tool-raw-toggle');
+        rawToggle.dataset.key = `raw:${details.dataset.key}`;
+        rawToggle.append(element('summary', '', 'Raw JSON'), element('pre', '', prettyContent(formattedReq.raw)));
+        details.append(rawToggle);
+      } else if (formattedReq?.kind === 'edit') {
+        for (const edit of formattedReq.edits) {
+          const bar = element('div', 'tool-cmd-bar');
+          bar.append(element('span', '', `${edit.tool} · ${edit.op}`), element('span', 'mono', edit.displayPath));
+          details.append(bar);
+          if (edit.lines.length) details.append(renderDiffBlock(edit.lines));
+        }
+        const rawToggle = element('details', 'tool-raw-toggle');
+        rawToggle.dataset.key = `raw:${details.dataset.key}`;
+        rawToggle.append(element('summary', '', 'Raw JSON'), element('pre', '', prettyContent(formattedReq.raw)));
+        details.append(rawToggle);
+      } else if (formattedRes) {
+        details.append(element('div', 'payload-label', 'Recorded result'), renderOutputBlock(formattedRes.output));
+        if (formattedRes.isStructuredJSON) {
+          const rawToggle = element('details', 'tool-raw-toggle');
+          rawToggle.dataset.key = `raw:${details.dataset.key}`;
+          rawToggle.append(element('summary', '', 'Raw JSON'), element('pre', '', prettyContent(formattedRes.raw)));
+          details.append(rawToggle);
+        }
+      } else {
+        details.append(element('div', 'payload-label', e.kind === 'tool.requested' ? 'Input payload' : e.kind === 'tool.started' ? 'Execution arguments' : 'Recorded result'),
+          element('pre', '', prettyContent(e.content)));
+      }
       if (e.coordination) {
         const target = resolveTarget(snapshot.sessions, session(), e.coordination.target);
         const row = element('div', 'coordination', `Coordination request · ${e.coordination.operation}${e.coordination.target ? ` → ${e.coordination.target}` : ''}. Delivery is not established by this call.`);
@@ -852,6 +921,8 @@ function selectSession(id, view, recordedFailures = false) {
   previousPages=[];forwardPages=[];historyLoading=false;historyError='';historyRecovery='';historyQuery={};searchProgress='';notice('');notice('','live');
   selected = id; mode = view || (mode === 'live' || $('window').value === 'updates' ? 'live' : 'history'); currentLive = []; lastTimeline = ''; currentHistory = null; detailedSession = null; currentTree = null;
   historyController?.abort(); historyVersion++;
+  filesController?.abort(); filesVersion++;
+  filesState = {loading: false, error: '', progress: '', noContent: false, result: null, limited: false, sourceID: ''};
   $('event-type').value = recordedFailures ? 'failures' : 'all';
   $('trace-search').value = '';
   // Saved snapshots use the visible window. Transcript searches span pages.
@@ -860,7 +931,7 @@ function selectSession(id, view, recordedFailures = false) {
     historyQuery = {kind:'recorded-failures', query:''};
   }
   renderList(); renderTimeline(true);
-  if (mode === 'history') loadHistory(); else if (mode === 'agents') loadAgentTree(); else loadLive().catch(error => notice(error.message, 'live'));
+  if (mode === 'history') loadHistory(); else if (mode === 'files') loadFiles(); else if (mode === 'agents') loadAgentTree(); else loadLive().catch(error => notice(error.message, 'live'));
 }
 
 function renderAgentTree(pane, expansion) {
@@ -963,6 +1034,52 @@ function renderAgentTree(pane, expansion) {
   pane.append(list);
 }
 
+async function loadFiles() {
+  const id = selected;
+  const s = session();
+  if (!id || !s || mode !== 'files') return;
+  filesController?.abort();
+  const version = ++filesVersion;
+  if (!snapshot.include_content) {
+    filesState = {loading: false, error: '', progress: '', noContent: true, result: null, limited: false, sourceID: id};
+    renderTimeline(true);
+    return;
+  }
+  filesController = new AbortController();
+  filesState = {loading: true, error: '', progress: 'Scanning session for edited files…', noContent: false, result: null, limited: false, sourceID: id};
+  renderTimeline(true);
+  try {
+    const history = await loadWorkHistory(api, s, filesController.signal, count => {
+      if (version !== filesVersion || id !== selected) return;
+      filesState = {...filesState, progress: `Scanning session… ${count} events read`};
+      renderTimeline(true);
+    });
+    if (version !== filesVersion || id !== selected) return;
+    filesState = {
+      loading: false,
+      error: '',
+      progress: '',
+      noContent: false,
+      result: extractEditedFiles(history.events, s.directory || ''),
+      limited: history.limited,
+      sourceID: id,
+    };
+  } catch (error) {
+    if (version !== filesVersion || id !== selected || error.name === 'AbortError') return;
+    filesState = {
+      loading: false,
+      error: error instanceof HistoryOwnerError ? error.message : 'Could not scan edited files consistently. Click Refresh to try again.',
+      progress: '',
+      noContent: false,
+      result: null,
+      limited: false,
+      sourceID: id,
+    };
+  } finally {
+    if (version === filesVersion && id === selected && mode === 'files') renderTimeline(true);
+  }
+}
+
 async function loadAgentTree() {
   const id = selected; if (!id || mode !== 'agents') return;
   try {
@@ -1020,8 +1137,22 @@ $('window').addEventListener('change', () => {
 });
 $('recent-summary').addEventListener('click', () => { provider = 'all'; $('search').value = ''; $('window').value = 'updates'; showUpdatedActivity(); });
 $('history-tab').addEventListener('click', () => { mode = 'history'; if (!currentHistory) loadHistory(); else renderTimeline(true); });
+$('files-tab').addEventListener('click', () => { mode = 'files'; if (filesState.sourceID !== selected || filesState.error) loadFiles(); else renderTimeline(true); });
 $('metrics-tab').addEventListener('click', () => { mode = 'metrics'; renderTimeline(true); });
 $('agents-tab').addEventListener('click', () => { mode = 'agents'; renderTimeline(true); loadAgentTree(); });
+$('copy-resume').addEventListener('click', async () => {
+  const btn = $('copy-resume');
+  const cmd = btn.dataset.command;
+  if (!cmd) return;
+  try {
+    await navigator.clipboard.writeText(cmd);
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'Copy resume'; btn.classList.remove('copied'); }, 1500);
+  } catch {
+    notice(`Resume command: ${cmd}`);
+  }
+});
 $('event-type').addEventListener('change', () => renderTimeline(true));
 $('trace-search').addEventListener('input', () => renderTimeline(true));
 $('live-tab').addEventListener('click', () => { mode = 'live'; renderTimeline(true); loadLive().catch(error => notice(error.message, 'live')); });
@@ -1056,6 +1187,10 @@ $('clear-session-search').addEventListener('click', () => searchSession({}));
 $('cancel-history').addEventListener('click', () => { historyController?.abort(); });
 
 $('refresh-history').addEventListener('click', () => {
+  if (mode === 'files') {
+    loadFiles();
+    return;
+  }
   outline.reset();
   loadHistory();
 });

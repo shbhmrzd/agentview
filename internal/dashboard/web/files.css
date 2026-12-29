@@ -1,0 +1,249 @@
+/* Files & diffs tab + structured tool card formatting. Uses theme tokens only. */
+
+.files-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.files-summary strong {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.file-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+.file-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  background: var(--wash);
+  cursor: pointer;
+  list-style: none;
+}
+.file-card-head::-webkit-details-marker { display: none; }
+.file-card-head::before {
+  content: '▸';
+  color: var(--accent);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.file-card[open] > .file-card-head {
+  border-bottom: 1px solid var(--line);
+}
+.file-card[open] > .file-card-head::before {
+  content: '▾';
+}
+.file-path {
+  font: 12px var(--mono);
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.file-meta {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.file-op {
+  font: 10px var(--mono);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--accent-surface);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.file-op-added, .file-op-written {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.file-op-deleted {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.file-card-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.file-edit-step {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--wash);
+  overflow: hidden;
+}
+.file-edit-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.file-edit-bar .agent-node {
+  margin-left: auto;
+}
+.file-edit-step .provenance {
+  margin: 8px 12px;
+}
+
+.diff-block {
+  margin: 0;
+  padding: 10px 0;
+  font: 11.5px/1.6 var(--mono);
+  overflow-x: auto;
+  max-height: 360px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.diff-line {
+  display: block;
+  padding: 0 12px;
+  white-space: pre;
+}
+.diff-add {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.diff-del {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.diff-hunk {
+  background: var(--wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+.diff-ctx {
+  color: var(--muted);
+}
+
+/* Structured tool card elements inside History */
+.tool-cmd-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tool-cmd-code {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tool-output {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: 11.5px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 380px;
+  overflow: auto;
+}
+.output-fail-line {
+  display: inline-block;
+  width: 100%;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-weight: 600;
+}
+.tool-raw-toggle {
+  margin: 4px 12px 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tool-raw-toggle > summary {
+  cursor: pointer;
+  padding: 4px 0;
+  font-size: 11px;
+  color: var(--accent);
+}
+.tool-raw-toggle > summary::after {
+  content: none !important;
+}
+.tool-raw-toggle > pre {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  font: 11px/1.55 var(--mono);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font: 11px var(--mono);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pill-ok {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.pill-fail {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.pill-muted {
+  background: var(--wash);
+  color: var(--muted);
+}
+
+.tool-summary-hint {
+  color: var(--ink);
+  font-weight: 500;
+  margin-left: 4px;
+}
+
+.detail-action-btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 5px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.detail-action-btn:hover {
+  background: var(--hover);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.detail-action-btn.copied {
+  background: var(--success-bg);
+  border-color: var(--accent-border);
+  color: var(--success);
+}
