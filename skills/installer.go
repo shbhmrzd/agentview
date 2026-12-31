@@ -35,6 +35,54 @@ func Uninstall(agent string) (path string, changed bool, err error) {
 	return update(agent, false)
 }
 
+// Status inspects an agent's skill installation without modifying any files.
+// State is one of: "current", "outdated", "not_installed", or "invalid".
+func Status(agent string) (path, state string) {
+	var base string
+	var entries []entry
+	switch agent {
+	case "claude":
+		base = os.Getenv("CLAUDE_CONFIG_DIR")
+	case "codex":
+		entries = []entry{{"agents", ""}, {"agents/openai.yaml", metadata}}
+	default:
+		return "", "invalid"
+	}
+	entries = append(entries, entry{"SKILL.md", instructions})
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", "invalid"
+		}
+		config := ".claude"
+		if agent == "codex" {
+			config = ".agents"
+		}
+		base = filepath.Join(home, config)
+	}
+	if !filepath.IsAbs(base) {
+		return "", "invalid"
+	}
+	base = filepath.Clean(base)
+	path = filepath.Join(base, "skills", name)
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, "not_installed"
+	}
+	if err != nil || !info.IsDir() {
+		return path, "invalid"
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return path, "invalid"
+	}
+	defer root.Close()
+	if matches(root, entries) {
+		return path, "current"
+	}
+	return path, "outdated"
+}
+
 func update(agent string, install bool) (string, bool, error) {
 	var base string
 	var entries []entry

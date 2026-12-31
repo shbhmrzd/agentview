@@ -1,16 +1,52 @@
 # AgentView
 
-A local browser for investigating coding-agent sessions: inspect tool failures, follow delegated work, and trace each observation back to its source. Attach to existing Claude Code and Codex transcripts, including sessions that started before AgentView. No agent-side SDK or instrumentation is required for the supported file formats.
+**Local evidence and debugging cockpit for delegated coding-agent work.**
 
-**Status: local browser preview.** Browse Claude Code and Codex sessions, navigate recorded agent relationships, inspect history or live activity, and examine available token and tool metrics. Saved Rovo snapshots appear automatically from both the current and legacy session folders. [Copilot CLI sessions](docs/dashboard.md) are available with `--include-copilot`, including participant filters for interleaved events. [Grok Build](docs/grok.md) supports explicit CLI files. The optional CLI index saves searchable JSONL metadata locally. AgentView leaves agent processes independent.
-
-AgentView is useful when a long transcript makes it hard to connect a command to its result, a child agent's work, or the parent's next reply. It suits developers debugging their own agent-assisted work and maintainers investigating supported transcript formats. AgentView works offline by default and leaves agent processes independent. An explicit `audit --reconstruct --github-pr` lookup can read one PR from GitHub.com.
+AgentView reads your local **Claude Code**, **Codex**, **Rovo**, and **Copilot CLI** transcripts directly—no SDKs, no cloud uploads, no agent instrumentation—so you can review a checkout before opening a PR, debug tool failures and delegated workers, and check whether tests actually passed after the last edit.
 
 ![AgentView showing a failed test result, its matched input payload, and links to the full request and following reply.](docs/images/debugging-failure.png)
 
-*Bundled synthetic demo: inspect the failed command and its input without running an agent or making a model call.*
+## 60-Second Quickstart (on your own repo)
 
-## Does the result support the claim?
+Requires Go 1.25+ and Git (2.50+ recommended).
+
+```sh
+git clone https://github.com/shbhmrzd/agentview.git
+cd agentview
+make build
+```
+
+1. **Check local session discovery & parse health:**
+   ```sh
+   ./bin/agentview doctor
+   ```
+2. **Run a 1-screen pre-PR review inside any Git repository** (composes Git worktrees + CI/test policy drift against your local base ref + multi-language session checks & delegations):
+   ```sh
+   ./bin/agentview review --include-content --latest
+   ```
+   Recognized check runners: **Go** (`go test/build/vet`), **Python** (`pytest`), **Rust** (`cargo test/check/clippy`), **JS/TS** (`npm`/`pnpm`/`yarn` test, `node --test`, `vitest`, `jest`, `playwright`), and **JVM** (`mvn`, `gradle`). Exit code `0` alone never counts as a pass without a runner summary.
+3. **Open the live browser cockpit** (or macOS menu-bar companion with `make desktop && open bin/AgentView.app`):
+   ```sh
+   ./bin/agentview serve --include-content
+   ```
+4. **Let Claude Code or Codex run verification before a PR:**
+   ```sh
+   ./bin/agentview skills install --agent claude   # use /agentview-verify
+   ./bin/agentview skills install --agent codex    # use $agentview-verify
+   ```
+
+### Daily vs Forensic Commands
+
+- **Daily**: `review` (unified pre-PR verdict) · `serve` (live browser dashboard) · `status` (Git worktrees) · `resume` (copyable handoff brief) · `verify` (session checks after last edit) · `doctor` (store & format-drift check) · `skills` (Claude/Codex skill installer)
+- **Forensic & advanced**: `audit` (delegation & authority reconstruction) · `policy` (standalone tree/CI policy diff) · `compare` (JUnit/Go-JSON rerun diff) · `investigate` (offline claim verification & HTTPS collection) · `custody` (signed evidence chain) · `index` / `search` (local SQLite metadata index) · `inspect` / `follow` (normalized event streams) · `serve --traces-only` (local OTLP trace explorer)
+
+Run `agentview --help` or `agentview <command> --help` for full flags. AgentView is local, read-only, and metadata-only by default (pass `--include-content` explicitly to display prompts, commands, outputs, or file paths).
+
+---
+
+## Forensic Deep Dives & Walkthroughs
+
+### Does the result support the claim?
 
 [Try an offline investigation](docs/investigations.md) with a query, the expected datasets and time window, an exported run record and a one-row CSV. The example shows why seven rejections in the last hour cannot establish the count for an entire day. AgentView checks the supplied artifacts without executing the query.
 
