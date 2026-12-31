@@ -104,3 +104,43 @@ func TestVerifySummaryPreservesMultiLanguageTools(t *testing.T) {
 		t.Fatalf("expected pytest pass in summary (not unclassified), got: %s", raw)
 	}
 }
+
+func TestCargoSummaryRetainsUnmatchedFailure(t *testing.T) {
+	const records = `{"type":"session_meta","payload":{"id":"rust","cwd":"/demo"}}
+{"type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"a","arguments":"{\"cmd\":\"cargo test --manifest-path hidden-worker/Cargo.toml\"}"}}
+{"type":"response_item","payload":{"type":"function_call_output","call_id":"a","output":"{\"exit_code\":101,\"output\":\"test result: FAILED. 0 passed; 1 failed; 0 ignored\"}"}}
+{"type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"b","arguments":"{\"cmd\":\"cargo test --manifest-path hidden-app/Cargo.toml\"}"}}
+{"type":"response_item","payload":{"type":"function_call_output","call_id":"b","output":"{\"exit_code\":0,\"output\":\"test result: ok. 1 passed; 0 failed; 0 ignored\"}"}}
+`
+	for _, same := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "rollout-rust.jsonl")
+		data := records
+		if same {
+			data = strings.Replace(data, "hidden-app", "hidden-worker", 1)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"--agent", "codex", "--include-content", "--summary", "--file", path}
+		raw := runVerifyCase(t, 0, append(args, "--json")...)
+		text := runVerifyCase(t, 0, args...)
+		if strings.Contains(raw+text, "hidden-") || strings.Contains(raw+text, "Cargo.toml") {
+			t.Fatal("summary exposed a manifest path")
+		}
+		var s verifySummary
+		if err := json.Unmarshal([]byte(raw), &s); err != nil {
+			t.Fatal(err)
+		}
+		checks := s.Parent.Checks
+		r := reviewReport{Verification: reviewVerification{Summary: &s}}
+		addVerificationFindings(&r)
+		if same {
+			if len(checks) != 1 || checks[0].Outcome != "pass" || len(r.Findings) != 0 {
+				t.Fatalf("matched retry did not recover: %s %+v", raw, r.Findings)
+			}
+		} else if len(checks) != 2 || checks[0].Outcome != "fail" || checks[1].Outcome != "pass" ||
+			len(r.Findings) != 1 || r.Findings[0].Code != "failing_check" || r.Findings[0].Severity != "hold" {
+			t.Fatalf("different manifest cleared failure: %s %+v", raw, r.Findings)
+		}
+	}
+}
