@@ -50,13 +50,16 @@ test('Claude message counters remain separate from private content in metadata m
       usage:{input_tokens:3,cache_read_input_tokens:40,cache_creation_input_tokens:12,output_tokens:4}}},
     {...row,type:'system',subtype:'compact_boundary',content:'private boundary'},
   ]},false,'claude');
+  const history = page.waitForResponse(response => new URL(response.url()).searchParams.get('usage') === '1');
   await page.locator('#work-open').click();
+  const hidden = /private (question|reply|boundary)/;
+  expect(await (await history).text()).not.toMatch(hidden);
   const dialog = page.locator('#work-findings');
   await dialog.getByRole('button',{name:/^Usage ·/}).click();
   await expect(dialog.locator('article')).toContainText('Claude message (input excludes cache reads and writes)');
   await expect(dialog.locator('article')).toContainText('input 3, cache read 40, cache write 12, output 4');
   await dialog.getByRole('button',{name:/^User message/}).click();
   await expect(dialog.locator('article')).toContainText('Content hidden.');
-  await expect(dialog).not.toContainText('private');
+  await expect(dialog).not.toContainText(hidden);
   await expect(dialog.getByLabel('Repeated request across compaction')).toHaveCount(0);
 });
