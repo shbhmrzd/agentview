@@ -66,6 +66,18 @@ test('content fallback requires explicit capture and literal complete input. Mis
   assert.equal(check().status,'uncertain');
 });
 
+test('a result contradicting either request directory prevents recovery even with identical input groups', () => {
+  for (const index of [1,3]) {
+    const rows = [...call('a',1),...call('b',0)].map(e => ({...e,context_cwd:'/first'}));
+    assert.equal(scan(rows,{includeContent:true}).status,'succeeded');
+    rows[index].context_cwd = '/second';
+    const recovery = scan(rows,{includeContent:true});
+    assert.equal(recovery.status,'uncertain');
+    assert.match(recovery.detail,/directory/);
+    assert.doesNotMatch(JSON.stringify(recovery),/\/first|\/second/);
+  }
+});
+
 test('nonmatching calls, later prompts, agent messages and turn changes cannot establish recovery', () => {
   const initial = call('a',1), retry = call('b',0);
   assert.equal(scan([...initial,...call('b',0,'9'.repeat(32))]).status,'no_retry');

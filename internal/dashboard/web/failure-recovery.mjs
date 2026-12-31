@@ -1,4 +1,4 @@
-import {requestEvidence} from './repeated-work.mjs';
+import {recordedContext, requestEvidence} from './repeated-work.mjs';
 import {nativeOutcome} from './check-evidence.mjs';
 
 const token = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
@@ -120,6 +120,8 @@ export function failureRecovery(history, failureRef, {includeContent = false} = 
   const useGroups = events.some(e => e.input_group != null);
   const key = input(original, useGroups, includeContent);
   if (!key) return uncertain('The complete input is unavailable for comparison.');
+  const directory = recordedContext(original, failed);
+  if (directory === null) return uncertain('The failed call has conflicting or incomplete directory context.');
 
   let previous = -1;
   for (let i = begin; i < end; i++) {
@@ -130,7 +132,9 @@ export function failureRecovery(history, failureRef, {includeContent = false} = 
     const candidate = input(call, useGroups, includeContent);
     if (!candidate) return uncertain('A request to this tool lacks a complete input for comparison.');
     if (candidate !== key) continue;
-    if (call.context_cwd !== original.context_cwd) return uncertain('The recorded working directory changed.');
+    if (recordedContext(call, events[item.result]) !== directory) {
+      return uncertain('The recorded working directory changed or is incomplete.');
+    }
     if (call.source.offset <= previous || item.result == null || events[begin-1]?.source.offset === call.source.offset) {
       if (i > start && call.source.offset > previous) attempts.push(item);
       return uncertain('Matching requests overlap or a unique later result is missing.');
