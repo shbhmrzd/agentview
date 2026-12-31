@@ -33,6 +33,9 @@ function testCommand(event, codex) {
   const input = shellInput(event,codex);
   if (!input) return;
   const {command} = input;
+  if (event.test_evidence?.runner === 'Cargo') {
+    return {...input, runner:'Cargo', target:command.slice('cargo test'.length).trim() || 'Default selection'};
+  }
   const spec = goCommand(command) || pytestCommand(command) || npmCommand(command) || jvmCommand(command);
   if (spec) return {...spec, ...input};
 }
@@ -93,6 +96,10 @@ function testSummary(event, codex, command) {
     if (text == null) return null;
   }
   if (/^(?:Warning: truncated output|[^\n]{0,12}Output truncated\b)|…\d+ tokens truncated…/m.test(text)) return null;
+  if (command.runner === 'Cargo') {
+    const lines = event.test_evidence;
+    return lines?.runner === 'Cargo' ? {lines, failureMarker:lines.conflict} : null;
+  }
   if (command.runner === 'pytest') return pytestSummary(text);
   if (command.runner === 'npm') return npmSummary(text);
   if (command.runner === 'Maven' || command.runner === 'Gradle') return jvmSummary(text, command.runner, command.target);

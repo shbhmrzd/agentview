@@ -241,6 +241,9 @@ func parseCargoArgs(s *Scope, args []word) string {
 			if a.text == "--nocapture" || a.text == "--show-output" || a.text == "--quiet" || a.text == "-q" {
 				continue
 			}
+			if a.text == "--list" || a.text == "--help" || a.text == "-h" {
+				reason = "test harness lists tests or help without running them"
+			}
 			if strings.HasPrefix(a.text, "-") {
 				s.Filters = append(s.Filters, a.text)
 			} else {
@@ -463,7 +466,9 @@ var (
 	pytestSummaryFail  = regexp.MustCompile(`(?m)\b[1-9]\d*\s+(?:failed|errors?)\b|^=+\s*(?:FAILURES|ERRORS)\s*=+$|^FAILED\s+`)
 	pytestNoTests      = regexp.MustCompile(`(?m)no tests ran|collected 0 items`)
 	cargoErrorMarker   = regexp.MustCompile(`(?m)^error(?:\[E\d+\])?:`)
-	cargoTestSummary   = regexp.MustCompile(`(?m)^test result:\s+(ok|FAILED)\.\s+(\d+)\s+passed;\s+(\d+)\s+failed;`)
+	cargoTestStart     = regexp.MustCompile(`^running [0-9]+ tests?$`)
+	cargoTestSummary   = regexp.MustCompile(`^test result: +(ok|FAILED)\. +(0|[1-9][0-9]*) +passed; +(0|[1-9][0-9]*) +failed; +[0-9]+ ignored(?:; [0-9]+ measured; [0-9]+ filtered out)?(?:; finished in [0-9]+(?:\.[0-9]+)?s)?$`)
+	cargoColor         = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 	mavenTestSummary   = regexp.MustCompile(`(?m)Tests run:\s*(\d+),\s*Failures:\s*(\d+),\s*Errors:\s*(\d+)`)
 	gradlePassedEvent  = regexp.MustCompile(`(?m)\bPASSED\b|(\d+)\s+tests?\s+completed,\s*0\s+failed`)
 	gradleFailedEvent  = regexp.MustCompile(`(?m)\bFAILED\b|(\d+)\s+tests?\s+completed,\s*[1-9]\d*\s+failed`)
@@ -486,21 +491,50 @@ func pytestOutcome(text string) (string, string) {
 	return OutcomeNotResult, "no pytest summary line in the output"
 }
 
+// A workspace can have several test binaries and a final empty doctest.
+// Count summary lines, not individual tests. A later error or malformed
+// summary must not be hidden by an earlier passing suite.
+func cargoTestLines(text string) TestEvidence {
+	e := TestEvidence{Runner: "Cargo"}
+	running := false
+	for line := range strings.SplitSeq(cargoColor.ReplaceAllString(text, ""), "\n") {
+		line = strings.TrimRight(line, " \t\r")
+		if cargoTestStart.MatchString(line) {
+			e.Conflict = e.Conflict || running
+			running = true
+		}
+		if cargoErrorMarker.MatchString(line) || strings.HasSuffix(line, " ... FAILED") || line == "failures:" {
+			e.Conflict = true
+		}
+		if !strings.HasPrefix(line, "test result:") {
+			continue
+		}
+		running = false
+		m := cargoTestSummary.FindStringSubmatch(line)
+		switch {
+		case m == nil:
+			e.Conflict = true
+		case m[1] != "ok" || m[3] != "0":
+			e.Failed++
+		case m[2] == "0":
+			e.NoTests++
+		default:
+			e.OK++
+		}
+	}
+	e.Conflict = e.Conflict || running
+	return e
+}
+
 func cargoTestOutcome(text string) (string, string) {
-	matches := cargoTestSummary.FindAllStringSubmatch(text, -1)
-	if len(matches) == 0 {
+	e := cargoTestLines(text)
+	if e.Conflict || e.Failed > 0 {
+		return OutcomeAmbiguous, "cargo test output contradicts the recorded success"
+	}
+	if e.OK == 0 && e.NoTests == 0 {
 		return OutcomeNotResult, "no cargo test result summary in the output"
 	}
-	passed := 0
-	for _, m := range matches {
-		p, _ := strconv.Atoi(m[2])
-		f, _ := strconv.Atoi(m[3])
-		if m[1] != "ok" || f > 0 {
-			return OutcomeAmbiguous, "cargo test output contradicts the recorded success"
-		}
-		passed += p
-	}
-	if passed == 0 {
+	if e.OK == 0 {
 		return OutcomeRanNoTests, "cargo test ran 0 tests"
 	}
 	return OutcomePass, ""
