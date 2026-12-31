@@ -16,6 +16,12 @@ agentview verify --agent codex --session SESSION_ID --include-content --json
 
 A report describes the selected records. It cannot establish that the requested task is complete, that unrelated processes are idle or that the current checkout matches a historical result. No provider, Git, test runner or hosted CI service is invoked.
 
+### Reading pass counts in `agentview review`
+
+`review --include-content` distinguishes checks that passed **after the last recorded edit** from passes **with no edit recorded**. It counts each scope once per source. If a parent edits code and runs a passing check, and a worker runs a passing check without editing, only the parent contributes a post-edit pass. The worker's result does not verify the parent's edit. A pass that predates a later edit counts as stale.
+
+For analyzed sessions, `review --json` exposes both counts under `verification.passing_by_edit` as `after_last_edit` and `no_edit_recorded`. The older `verification.passing_after_edit` field retains their sum for compatibility and is omitted when zero. Use the breakdown when checking whether a run followed an edit.
+
 ## Verify from inside the current agent
 
 Run the matching command in the main agent's own shell, from the directory where its session started. It returns a redacted summary, including direct child candidates where available.
