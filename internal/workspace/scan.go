@@ -12,6 +12,7 @@ type Options struct {
 	Dir          string
 	Base         string
 	IncludePaths bool
+	Fingerprint  bool
 }
 
 func Scan(ctx context.Context, opts Options) (Report, error) {
@@ -72,6 +73,7 @@ func scanWithCurrent(ctx context.Context, opts Options, git gitClient, now func(
 	}
 	wg.Wait()
 	stop()
+	var identity *CurrentIdentity
 	for i, t := range trees {
 		if !t.current {
 			continue
@@ -79,14 +81,27 @@ func scanWithCurrent(ctx context.Context, opts Options, git gitClient, now func(
 		if t.validate(deadline, git, common) != nil {
 			return Report{}, errInventory
 		}
-		if current != nil && results[i].row.Head != "unknown" {
+		if (current != nil || opts.Fingerprint) && results[i].row.Head != "unknown" {
 			if root, err := filepath.EvalSymlinks(t.root); err == nil {
-				*current = &CurrentIdentity{git: git, checkout: t, root: root, common: common}
+				identity = &CurrentIdentity{git: git, checkout: t, root: root, common: common}
 			}
 		}
 	}
 	if err := deadline.Err(); err != nil {
 		return Report{}, err
 	}
-	return assemble(observed, comp.base, results), nil
+	report := assemble(observed, comp.base, results)
+	if opts.Fingerprint {
+		if len(report.Worktrees) == 0 || report.Worktrees[0].Changes == nil {
+			return Report{}, errInputRead
+		}
+		report.InputFingerprint, err = identity.InputFingerprint(ctx)
+		if err != nil {
+			return Report{}, err
+		}
+	}
+	if current != nil {
+		*current = identity
+	}
+	return report, nil
 }

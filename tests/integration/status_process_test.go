@@ -159,6 +159,54 @@ func snapshotStatusGitFiles(t *testing.T, repo string) map[string]statusFileSnap
 	return snapshot
 }
 
+func TestStatusFingerprintProcess(t *testing.T) {
+	t.Parallel()
+	f := newStatusFixture(t, "main")
+	path := filepath.Join(f.repo, "private-lockfile")
+	statusFixtureWrite(t, path, "private-input")
+	before := snapshotStatusGitFiles(t, f.repo)
+	ordinary := invokeStatusProcess(t, f, f.repo, "--json")
+	if bytes.Contains(ordinary, []byte("input_fingerprint")) {
+		t.Fatal("fingerprint must be opt-in")
+	}
+	out := invokeStatusProcess(t, f, f.repo, "--json", "--fingerprint")
+	key := decodeStatusProcess(t, out).InputFingerprint
+	text := invokeStatusProcess(t, f, f.root, "--repo", f.repo, "--fingerprint")
+	if !strings.HasPrefix(key, "v1:") || !bytes.Contains(text, []byte(key)) {
+		t.Fatal("missing or inconsistent text and JSON keys")
+	}
+	for _, private := range []string{f.root, "private-lockfile", "private-input"} {
+		if bytes.Contains(out, []byte(private)) || bytes.Contains(text, []byte(private)) {
+			t.Fatal("fingerprint revealed private inputs")
+		}
+	}
+	statusFixtureWrite(t, path, "changed-input")
+	changed := invokeStatusProcess(t, f, f.repo, "--fingerprint", "--json")
+	if next := decodeStatusProcess(t, changed).InputFingerprint; next == "" || key == next {
+		t.Fatal("untracked same-size edit missed")
+	}
+	if !reflect.DeepEqual(before, snapshotStatusGitFiles(t, f.repo)) {
+		t.Fatal("fingerprinting wrote Git metadata")
+	}
+	if err := os.Symlink(path, path+".link"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), operationDeadline)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, agentviewBinary, "status", "--fingerprint", "--json")
+	cmd.Dir, cmd.Env = f.repo, f.env
+	var diagnostic bytes.Buffer
+	cmd.Stderr = &diagnostic
+	stdout, err := cmd.Output()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || len(stdout) != 0 ||
+		!strings.Contains(diagnostic.String(), "incomplete") || strings.Contains(diagnostic.String(), "private") ||
+		strings.Contains(diagnostic.String(), f.root) {
+		t.Fatalf("expected private failure without partial JSON: %v %q %q", err, stdout, &diagnostic)
+	}
+	decodeStatusProcess(t, invokeStatusProcess(t, f, f.repo, "--json"))
+}
+
 func TestStatusLinkedPartialAndRedacted(t *testing.T) {
 	t.Parallel()
 	f := newStatusFixture(t, "main")

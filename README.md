@@ -218,6 +218,26 @@ clean filter. Exit code 0 means a report was emitted, even with gaps or
 conflicts. Exit code 1 indicates a scan or output failure, and 2 indicates
 invalid input.
 
+### Did the checkout change after tests passed?
+
+Run `agentview status --fingerprint` before a check and again before relying
+on its result. Compare the **current checkout** keys (`input_fingerprint`
+with `--json`). If they differ, rerun the check, even if the commit and
+number of dirty files are unchanged. Keep these keys private.
+
+Only this option reads file contents for fingerprinting. It compares two
+observations of the physical checkout, branch, HEAD, index, tracked files
+and non-ignored untracked files, including paths, permissions and bytes.
+It excludes ignored untracked files, other worktrees, environment variables
+and external dependencies. Matching keys cannot prove that tests ran or
+detect every transient change between reads. AgentView stores no keys.
+
+The command exits 1 without a report if it cannot get a stable key. This
+includes missing HEAD, conflicts, configured clean/process filters, symlinks,
+submodules, unsupported paths or index flags, and exceeded limits. Allow
+up to 10,000 files, 32 MiB per file, 256 MiB per pass and 1 MiB per Git
+file listing. Ordinary `status` does not require a fingerprint.
+
 ## Return to a recorded session
 
 Select a Claude Code or Codex session in the dashboard and choose **Copy resume command** beside the session ID. Paste the command in a terminal in the original project directory. AgentView copies only `claude --resume UUID` or `codex resume UUID`; it never starts the agent. If clipboard access is unavailable, copy the displayed command manually.
