@@ -46,13 +46,17 @@ func (n *codexDecoder) payload(base Event, typ string, raw json.RawMessage) []Ev
 		AgentNickname  string          `json:"agent_nickname"`
 		AgentRole      string          `json:"agent_role"`
 		AgentPath      string          `json:"agent_path"`
-		Model          string          `json:"model"`
-		Effort         string          `json:"effort"`
-		ResponseID     string          `json:"response_id"`
-		ThreadID       string          `json:"thread_id"`
-		HistoryStart   *uint64         `json:"subagent_history_start_ordinal"`
-		ThreadUsage    *TokenUsage     `json:"thread_token_usage"`
-		Info           *struct {
+		CLIVersion     string          `json:"cli_version"`
+		Git            *struct {
+			Branch string `json:"branch"`
+		} `json:"git"`
+		Model        string      `json:"model"`
+		Effort       string      `json:"effort"`
+		ResponseID   string      `json:"response_id"`
+		ThreadID     string      `json:"thread_id"`
+		HistoryStart *uint64     `json:"subagent_history_start_ordinal"`
+		ThreadUsage  *TokenUsage `json:"thread_token_usage"`
+		Info         *struct {
 			Total         *TokenUsage `json:"total_token_usage"`
 			ContextWindow *int64      `json:"model_context_window"`
 		} `json:"info"`
@@ -81,6 +85,12 @@ func (n *codexDecoder) payload(base Event, typ string, raw json.RawMessage) []Ev
 		n.workingDirectory = payload.Cwd
 		n.debug.ParentThreadID, n.debug.ForkedFromID = payload.ParentThreadID, payload.ForkedFromID
 		n.debug.Name, n.debug.Role, n.debug.AgentPath = payload.AgentNickname, payload.AgentRole, payload.AgentPath
+		if payload.CLIVersion != "" {
+			n.debug.CLIVersion = payload.CLIVersion
+		}
+		if payload.Git != nil && payload.Git.Branch != "" {
+			n.debug.GitBranch = payload.Git.Branch
+		}
 		var source struct {
 			Subagent struct {
 				ThreadSpawn struct {
