@@ -4,6 +4,8 @@
 
 AgentView reads your local **Claude Code**, **Codex**, **Rovo**, and **Copilot CLI** transcripts directly—no SDKs, no cloud uploads, no agent instrumentation—so you can review a checkout before opening a PR, debug tool failures and delegated workers, and check whether tests actually passed after the last edit.
 
+**Try it without sharing a session:** run `agentview serve --demo` and open the printed URL. [Trace a failed test](docs/debugging.md#try-the-demo) from the command to the reviewer's answer and see whether anyone reran it.
+
 ![AgentView showing a failed test result, its matched input payload, and links to the full request and following reply.](docs/images/debugging-failure.png)
 
 ## 60-Second Quickstart (on your own repo)
@@ -428,12 +430,10 @@ Select a session and open [Repeated work](docs/repeated-work.md) to inspect recu
 After building, run this instead of the normal `serve` command:
 
 ```sh
-./bin/agentview serve --agent codex \
-  --dir "$PWD/testdata/debugging-demo" \
-  --include-content --listen 127.0.0.1:0
+./bin/agentview serve --demo
 ```
 
-Open the printed URL, choose **All history**, and select **Investigate the failing discount test…**. The bundled example contains a failed test, a delegated reviewer, and the parent's follow-up. It reads only [synthetic files](testdata/debugging-demo/README.md); no commands execute and no model is called. Follow the [demo walkthrough](docs/debugging.md#try-the-demo) to inspect the failure and child task. The first-visit tour and **Payload guide** are also available.
+Open the printed URL and select **Investigate the failing discount test…**. The binary includes both [synthetic sessions](testdata/debugging-demo/README.md). The demo never opens your session directories, runs recorded commands or calls a model. Follow the [demo walkthrough](docs/debugging.md#try-the-demo) to inspect the failure and child task. Stop the demo with Ctrl-C.
 
 ## Search recorded failures across sessions
 

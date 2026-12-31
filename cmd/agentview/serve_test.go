@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -67,6 +68,38 @@ func TestServeTracesOnly(t *testing.T) {
 	out.Reset()
 	if code := runServe(ctx, []string{"--traces-only", "--listen", "0.0.0.0:0"}, &out, &out); code != 1 || !strings.Contains(out.String(), "loopback") {
 		t.Fatalf("expected loopback policy: %d %s", code, out.String())
+	}
+}
+
+func TestServeDemoIsolation(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("HOME", "")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var out bytes.Buffer
+	for _, flag := range []string{"--agent=codex", "--dir=.", "--include-content=false", "--include-rovo=false", "--include-copilot", "--poll=1s", "--max-record-bytes=512", "--traces-only", "--companion"} {
+		out.Reset()
+		if code := runServe(ctx, []string{"--demo", flag}, &out, &out); code != 2 || strings.Contains(out.String(), "token=") {
+			t.Fatalf("demo accepted %s: %d", flag, code)
+		}
+	}
+	for _, tc := range []struct {
+		flags []string
+		code  int
+		want  string
+	}{
+		{[]string{"--demo"}, 0, "Synthetic demo only"},
+		{[]string{"--demo", "--listen", "127.0.0.1:0"}, 0, "/#token="},
+		{[]string{"--demo", "--listen", "0.0.0.0:0"}, 1, "loopback"},
+	} {
+		out.Reset()
+		if code := runServe(ctx, tc.flags, &out, &out); code != tc.code || !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("%v: exit %d, expected %d with %q", tc.flags, code, tc.code, tc.want)
+		}
+		if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
+			t.Fatalf("demo left files after %v: %v %v", tc.flags, entries, err)
+		}
 	}
 }
 

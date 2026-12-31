@@ -422,7 +422,9 @@ function renderList() {
   $('total-count').textContent = grouped ? inventory.conversations.length : snapshot.sessions.length;
   $('all-label').textContent = grouped ? 'All conversations' : 'All sources';
   $('page-title').textContent = grouped ? 'Conversations' : 'All sources';
-  $('page-description').textContent = grouped ? 'Main conversations, with child agents grouped inside.' : 'Individual transcript files, including child agents and duplicate exports.';
+  $('page-description').textContent = snapshot.demo
+    ? 'Why did the discount test fail? Check History, then follow the reviewer’s answer in Agent tree.'
+    : grouped ? 'Main conversations, with child agents grouped inside.' : 'Individual transcript files, including child agents and duplicate exports.';
   $('recent-count').textContent = connected ? (grouped ? visibleConversations(inventory.conversations,'all','','updates').length : visibleSessions(snapshot.sessions,'all','','updates').length) : '—';
   $('recent-label').textContent = `${grouped ? 'conversations' : 'sources'} with recent changes · 2 min`;
   $('visible-count').textContent = `${rows.length} ${grouped ? (rows.length === 1 ? 'conversation' : 'conversations') : (rows.length === 1 ? 'source' : 'sources')}`;
@@ -492,7 +494,7 @@ function renderSessionIdentity(s) {
   $('detail-branch').hidden = !branch;
   $('detail-branch').textContent = branch ? `Recorded branch: ${branch}` : '';
 
-  const command = resumeCommand(s, connected ? snapshot : null);
+  const command = snapshot.demo ? '' : resumeCommand(s, connected ? snapshot : null);
   if (resumeTarget?.command === command && resumeTarget.id === s.id && resumeTarget.generation === s.generation) return;
   resumeTarget = {id:s.id, generation:s.generation, command};
   $('copy-resume').hidden = !command;
@@ -1194,7 +1196,9 @@ async function refreshInventory() {
     const firstConnection = !everConnected;
     snapshot = next; inventory = groupConversations(snapshot.sessions); connected = true; everConnected = true;
     verification.refresh();
-    $('connection').textContent = 'Connected · local observer'; $('connection').className = 'connected';
+    $('connection').textContent = snapshot.demo ? 'Synthetic demo · local only' : 'Connected · local observer';
+    $('connection').className = 'connected';
+    if (firstConnection && snapshot.demo) $('window').value = 'all';
     notice('', 'connection');
     notice(snapshot.include_content ? '' : reveal.available ? 'Metadata only. Choose Reveal session content to inspect one available source privately.' : 'Metadata-only view. Start AgentView with --include-content to read messages and tool payloads.', 'metadata');
     if (firstConnection && !explicitTarget && snapshot.multi_provider) setOverview(true);
@@ -1203,9 +1207,9 @@ async function refreshInventory() {
       if (firstConnection) $('window').value = 'all';
       openSessionLink(sessionLink);
     }
-    workspace.restore(explicitTarget);
+    if (!snapshot.demo) workspace.restore(explicitTarget);
     renderList(); renderHeading(); renderDiagnostics();
-    if (!explicitTarget) tour.maybeStart();
+    if (!explicitTarget && !snapshot.demo) tour.maybeStart();
   } catch (error) {
     if (version === inventoryVersion) throw error;
   }
