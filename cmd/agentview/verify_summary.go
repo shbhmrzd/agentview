@@ -75,8 +75,7 @@ func summarizeSource(agent, relationship string, events, parent []observe.Event)
 		}
 		c := row.Checks[idx]
 		tool := "unclassified"
-		switch row.Scope.Tool {
-		case "go test", "go vet", "go build":
+		if verify.IsRecognizedTool(row.Scope.Tool) {
 			tool = row.Scope.Tool
 		}
 		status := row.Status
@@ -107,7 +106,7 @@ func summarizeVerification(files []verifyFile, sources [][]observe.Event) verify
 	s := verifySummary{Version: 1, Kind: "verification_summary", Related: []sourceSummary{}, Limits: []string{
 		"Recorded evidence only. No task completion verdict.",
 		"Each source stands alone. A child check cannot clear a parent gap.",
-		"Only Go test, build and vet commands are recognized. Missing evidence does not prove failure.",
+		"Recognized checks are Go, Python (pytest), Rust (cargo), JS/TS (npm/pnpm/yarn/node/vitest/jest/playwright), and JVM (mvn/gradle). Missing evidence does not prove failure.",
 	}}
 	s.Parent = summarizeSource(files[0].agent, "parent", sources[0], nil)
 	s.Delegations = verify.AnalyzeDelegations(sources[0], sources[1:])

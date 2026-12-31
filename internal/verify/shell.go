@@ -245,17 +245,23 @@ func (s Scope) key() string {
 	return strings.Join([]string{s.Tool, s.Workdir, strings.Join(s.Packages, "\x01"), strings.Join(s.Filters, "\x01"), strings.Join(s.Env, "\x01"), s.Command}, "\x00")
 }
 
-// Narrow reports whether the scope is anything other than an unfiltered
-// ./... run. Unparsed scopes are never treated as broad.
+// Narrow reports whether the scope is narrowed below a full suite run.
+// For Go, anything other than an unfiltered ./... run is narrow; for other
+// recognized runners, a filter or explicit target path makes it narrow.
+// Unparsed scopes are never treated as broad.
 func (s Scope) Narrow() bool {
-	return s.Command != "" || len(s.Filters) > 0 || len(s.Packages) != 1 || s.Packages[0] != "./..."
+	if s.Command != "" || len(s.Filters) > 0 {
+		return true
+	}
+	if isGoTool(s.Tool) {
+		return len(s.Packages) != 1 || s.Packages[0] != "./..."
+	}
+	return len(s.Packages) > 1 || (len(s.Packages) == 1 && s.Packages[0] != "." && s.Packages[0] != "./...")
 }
 
-// covers implements the only broader rule: an unfiltered ./... run of the same
-// tool, environment and workdir covers narrower relative package patterns at
-// or below that workdir. Build tags change the compiled files, so a tagged
-// narrow check is not covered; neither is one with -list or an unrecognized
-// flag.
+// covers reports whether a broad pass covers a narrower scope of the same
+// tool, environment and workdir. Build tags change compiled files, so tagged
+// or unrecognized-flag narrow checks are not covered.
 func (s Scope) covers(narrow Scope) bool {
 	if s.Narrow() || narrow.Command != "" || s.Tool != narrow.Tool || s.key() == narrow.key() || !path.IsAbs(s.Workdir) || !path.IsAbs(narrow.Workdir) {
 		return false
@@ -263,11 +269,25 @@ func (s Scope) covers(narrow Scope) bool {
 	if strings.Join(s.Env, "\x00") != strings.Join(narrow.Env, "\x00") {
 		return false
 	}
-	for _, f := range narrow.Filters {
-		switch name, _, _ := goFlag(f); name {
-		case "-run", "-skip", "-short", "-count":
-		default:
-			return false // -tags, -list and unrecognized flags change what runs.
+	if isGoTool(s.Tool) {
+		for _, f := range narrow.Filters {
+			switch name, _, _ := goFlag(f); name {
+			case "-run", "-skip", "-short", "-count":
+			default:
+				return false // -tags, -list and unrecognized flags change what runs.
+			}
+		}
+	} else {
+		for _, f := range narrow.Filters {
+			name, _, _ := strings.Cut(f, "=")
+			switch name {
+			case "-k", "-m", "-x", "--exitfirst", "--maxfail", "--lf", "--last-failed", "--ff", "--failed-first",
+				"filter", "-p", "--package", "--bin", "--lib", "--test", "--tests", "--doc", "--example", "--examples",
+				"-t", "--testNamePattern", "--testPathPattern", "--test-name-pattern", "-g", "--grep", "--project", "--shard", "--filter",
+				"-Dtest", "-Dit.test":
+			default:
+				return false
+			}
 		}
 	}
 	for _, dir := range narrow.packageDirs() {
@@ -511,6 +531,20 @@ func classify(cmd, baseDir string) command {
 				c.strict = c.reason == ""
 				return c
 			}
+			if tool, args, ok := matchRunner(words); ok {
+				c.check = true
+				c.scope, c.reason = runnerScope(tool, args, dir, env)
+				for _, r := range seg.redirects {
+					if r.op != "2>&1" && c.reason == "" {
+						c.reason = "output redirection"
+					}
+					if writesFile(r) {
+						c.mutator = "output redirection"
+					}
+				}
+				c.strict = c.reason == ""
+				return c
+			}
 		}
 	}
 	checkIndex := -1
@@ -524,11 +558,18 @@ func classify(cmd, baseDir string) command {
 			c.scope, _, _ = goScope(words[1].text, words[2:], dir, env)
 			break
 		}
+		if tool, args, ok := matchRunner(words); ok {
+			c.check, checkIndex = true, i
+			c.scope, _ = runnerScope(tool, args, dir, env)
+			break
+		}
 		if name := wrapper(words); name != "" {
 			c.check, checkIndex, c.wrapperOf = true, i, name
 			c.scope = Scope{Tool: name, Workdir: dir, Command: strings.Join(texts(words), " ")}
 			if goCheckText.MatchString(cmd) {
 				c.scope.Tool = "go " + goCheckText.FindStringSubmatch(cmd)[1]
+			} else if tool := runnerMentionTool(cmd); tool != "" {
+				c.scope.Tool = tool
 			}
 			break
 		}
@@ -538,6 +579,19 @@ func classify(cmd, baseDir string) command {
 		c.scope = Scope{Tool: "go " + goCheckText.FindStringSubmatch(cmd)[1], Workdir: dir, Command: strings.TrimSpace(cmd)}
 		for i, seg := range segments {
 			if goCheckText.MatchString(strings.Join(texts(seg.words), " ")) {
+				checkIndex = i
+				break
+			}
+		}
+	} else if !c.check && runnerCheckText.MatchString(cmd) {
+		tool := runnerMentionTool(cmd)
+		if tool == "" {
+			tool = "check"
+		}
+		c.check = true
+		c.scope = Scope{Tool: tool, Workdir: dir, Command: strings.TrimSpace(cmd)}
+		for i, seg := range segments {
+			if runnerCheckText.MatchString(strings.Join(texts(seg.words), " ")) {
 				checkIndex = i
 				break
 			}

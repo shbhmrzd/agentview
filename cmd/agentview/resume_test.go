@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,35 +33,12 @@ func TestResumeHelpAndPrivateUsageErrors(t *testing.T) {
 
 func resumeTestRepo(t *testing.T) string {
 	t.Helper()
-	git, err := exec.LookPath("git")
-	if err != nil || !filepath.IsAbs(git) {
-		t.Fatal("need an absolute Git executable")
-	}
-	home := t.TempDir()
-	wrapper := "#!/bin/sh\nexport GIT_CONFIG_NOSYSTEM=1\nexec '" + strings.ReplaceAll(git, "'", "'\\''") + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(home, "git"), []byte(wrapper), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", home+":"+os.Getenv("PATH"))
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home)
+	home := isolatedGitHome(t)
 	repo := filepath.Join(home, "private-checkout")
-	resumeTestGit(t, home, "init", "-q", "-b", "main", repo)
-	resumeTestGit(t, repo, "commit", "--allow-empty", "-qm", "private-commit-message")
-	resumeTestGit(t, repo, "switch", "-qc", "private-branch")
+	fixtureGit(t, home, "init", "-q", "-b", "main", repo)
+	fixtureGit(t, repo, "commit", "--allow-empty", "-qm", "private-commit-message")
+	fixtureGit(t, repo, "switch", "-qc", "private-branch")
 	return repo
-}
-
-func resumeTestGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "core.hooksPath=/dev/null"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LC_ALL=C"}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("fixture Git %q: %v %s", args, err, out)
-	}
-	return strings.TrimSuffix(string(out), "\n")
 }
 
 func resumeTestBrief(t *testing.T, repo string, selectSource resumeSource, args ...string) handoff.Brief {
@@ -90,7 +66,7 @@ func resumeTestBrief(t *testing.T, repo string, selectSource resumeSource, args 
 func TestResumeGitOnlyAndUnsupportedSelectionSkipProvider(t *testing.T) {
 	repo := resumeTestRepo(t)
 	sibling := filepath.Join(filepath.Dir(repo), "sibling")
-	resumeTestGit(t, repo, "worktree", "add", "-qb", "other", sibling)
+	fixtureGit(t, repo, "worktree", "add", "-qb", "other", sibling)
 	if err := os.WriteFile(filepath.Join(sibling, "private-contents"), []byte("private-contents"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -127,10 +103,10 @@ func TestResumeDropsSourceWhenCheckoutDriftsDuringRead(t *testing.T) {
 	}{
 		{"stable", nil},
 		{"branch at same commit", func(t *testing.T, dir string) {
-			resumeTestGit(t, dir, "switch", "-qc", "new-branch")
+			fixtureGit(t, dir, "switch", "-qc", "new-branch")
 		}},
 		{"new head on same branch", func(t *testing.T, dir string) {
-			resumeTestGit(t, dir, "commit", "--allow-empty", "-qm", "new commit")
+			fixtureGit(t, dir, "commit", "--allow-empty", "-qm", "new commit")
 		}},
 		{"checkout directory replacement", func(t *testing.T, dir string) {
 			resumeRename(t, dir, dir+".old")
@@ -157,7 +133,7 @@ func TestResumeDropsSourceWhenCheckoutDriftsDuringRead(t *testing.T) {
 			if err := os.Symlink(repo, link); err != nil {
 				t.Fatal(err)
 			}
-			head := resumeTestGit(t, repo, "rev-parse", "HEAD")
+			head := fixtureGit(t, repo, "rev-parse", "HEAD")
 			providerRoot := filepath.Join(filepath.Dir(repo), "provider-config")
 			t.Setenv("CODEX_HOME", providerRoot)
 			called := false
