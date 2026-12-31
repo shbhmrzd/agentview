@@ -49,6 +49,18 @@ test('only standalone assistant claims after the latest user message qualify', (
   }
 });
 
+test('a pass in another directory cannot support a blanket claim after a failure', () => {
+  for (const agent of ['codex','claude']) {
+    const run = (id, context_cwd, exit) => pair(id,{claude:agent==='claude',exit}).map(e => ({...e,context_cwd}));
+    const task = [prompt,...run('a','/first',1)];
+    const mixed = finding(history([...task,...run('b','/second',0),answer],agent));
+    assert.equal(mixed.status,'uncertain');
+    assert.match(mixed.title,/separate/);
+    assert.doesNotMatch(JSON.stringify(mixed),/\/first|\/second/);
+    assert.equal(finding(history([...task,...run('b','/first',0),answer],agent)).status,'passed');
+  }
+});
+
 test('a prior task cannot provide check evidence for the latest claim', () => {
   const input = history([prompt,...pair('first'),answer,prompt,answer]);
   const item = finding(input);

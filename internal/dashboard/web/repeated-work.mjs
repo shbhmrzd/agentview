@@ -55,6 +55,16 @@ export function requestEvidence(events) {
   return index => evidence(events, calls, index);
 }
 
+// Only compare hints on the original records, never the session's current
+// directory. The result can contradict a request but cannot supply a missing
+// request hint. Empty means no hint; null cannot be matched.
+export function recordedContext(request, result) {
+  const dir = request.context_cwd ?? '';
+  if (result?.context_cwd && result.context_cwd !== dir) return null;
+  if (dir === '') return '';
+  return bounded(dir, 512) && dir.startsWith('/') && !/[\x00-\x1f\x7f]|\/\/|\/\.{1,2}(?:\/|$)/.test(dir) ? dir : null;
+}
+
 function evidence(events, calls, request) {
   const e = events[request], call = calls.get(e.call_id);
   const item = {request, result:null, reply:null, outcome:'unknown', gap:'', retryCandidate:false, between:null};
@@ -113,8 +123,12 @@ export function analyzeRepeatedWork(events, {includeContent = false, partial = f
     const item = evidence(events, calls, index);
     if (previous) {
       item.between = {start:previous.request + 1, end:index};
-      item.retryCandidate = previous.outcome === 'failure' && previous.result < index &&
-        calls.get(e.call_id)?.request === index && e.correlation_status === 'pending';
+      if (previous.outcome === 'failure' && previous.result < index &&
+          calls.get(e.call_id)?.request === index && e.correlation_status === 'pending') {
+        const before = recordedContext(events[previous.request], events[previous.result]);
+        item.retryCandidate = before !== null && before === recordedContext(e, events[item.result]);
+        if (!item.retryCandidate) item.gap = [item.gap, 'Directory context changed or is incomplete.'].filter(Boolean).join(' ');
+      }
     }
     occurrences.push(item);
   });

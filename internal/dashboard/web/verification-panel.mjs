@@ -83,7 +83,7 @@ function renderReport(body, history, provenance) {
   if (notes.length) body.append(el('p', notes.join(' '), 'verification-warning'));
   const limits = el('details', null, 'verification-method');
   limits.append(el('summary', 'What counts as verification?'),
-    el('p', 'This view compares literal Go, pytest, npm, Maven and Gradle test commands and their directory arguments in one source. A passing check needs a successful result and a supported test summary. Cached results and empty runs stay separate. Other tools match on exact recorded input only.'),
+    el('p', 'This view compares literal Go, pytest, npm, Maven and Gradle test commands and their directory arguments in one source. Without a directory argument, different recorded working directories keep attempts separate. Matching hints do not prove workspace identity. A passing check needs a successful result and a supported test summary. Cached results and empty runs stay separate. Other tools require exact recorded input and compatible directory context.'),
     el('p', 'Edit tools report outcomes without proving which revision was tested. Only a standalone completion statement at the end of the latest user task is considered. Each agent is assessed separately. A child’s result cannot certify a parent’s work. Reads stop after 25 pages or 16 MiB of event text.'));
   body.append(limits);
   renderItems(body, items, history, provenance);

@@ -12,9 +12,11 @@ Pick two sources that cover similar work. For example, compare a test failure th
 
 Start the dashboard with `--include-content` for sources you trust. Pin two sessions, compare them and expand **Go checks** in either column. The [cross-provider demo](unified-investigations.md) includes a failed Codex check for `TestRetryDelay`.
 
-1. Read the requested command, package scope, optional name filter and requested directory. Each attempt counts the same command and directory argument within that source. An omitted directory stays unknown.
+1. Read the requested command, package scope, optional name filter and requested directory. Each attempt counts the same command and directory argument within that source. An omitted directory stays unknown. When both requests omit it, different recorded directory hints (including a hint on just one request) keep attempts separate. A result can contradict a request's context but cannot supply a missing request hint.
 2. Check the paired tool outcome and **Record provenance**. Codex can report a process exit code. Claude Code can report a tool error flag. Neither establishes that tests ran. Package summaries are output lines only. A package can have no test files, return a cached result or find no matching tests even when the process exits successfully.
 3. Open **Later edit request** to inspect the next supported edit after the result. **Same command after edit tool returned** links a later identical request when its return is also available. Use **Previous** and **Next** to compare earlier attempts. A narrower filter or different requested directory starts a separate count.
+
+For example, if `go test ./...` fails in `/checkout/a` and passes in `/checkout/b`, **Verification** keeps the failure and pass separate. The second check cannot clear the first failure or refresh a pass in the first checkout. If both requests lack all directory evidence, their literal inputs can still match. This does not prove they ran in the same workspace.
 
 Recognition is deliberately narrow. It accepts direct Claude Code `Bash` calls with only a `command` argument and Codex `exec_command` calls with `cmd` and optional absolute `workdir`. Commands use `go test`, an optional `-run TestName` and at most one relative package pattern such as `.`, `./pkg` or `./...`. Other flags, wrappers, scripts and shell operators are excluded. Package summaries require complete Claude text or a supported Codex JSON result.
 

@@ -1,7 +1,7 @@
 import {jvmCommand, jvmSummary} from './jvm-checks.mjs';
 import {npmCommand, npmSummary} from './npm-checks.mjs';
 import {pytestCommand, pytestSummary} from './pytest-checks.mjs';
-import {requestEvidence} from './repeated-work.mjs';
+import {recordedContext, requestEvidence} from './repeated-work.mjs';
 
 // Accept a small literal subset. In particular, parsing a JSON object alone
 // would silently select the last of two conflicting command fields.
@@ -133,6 +133,19 @@ function ordered(events, path) {
   return true;
 }
 
+// A recorded context can rule out a match, but isn't a workdir argument.
+// Isolate conflicting request/result hints even from other conflicts.
+export function checkScope(check) {
+  const context = check.directory ? '' : check.contextDirectory;
+  return JSON.stringify([check.command, check.directory, check.contextDirectory === null ? check.request : context]);
+}
+
+export function compatibleEdit(check, edit) {
+  if (check.contextDirectory === null || edit.contextDirectory === null) return false;
+  if (check.directory) return !edit.contextDirectory || check.directory === edit.contextDirectory;
+  return check.contextDirectory === edit.contextDirectory;
+}
+
 // Entries are offsets into this frozen read only. Never order different pins,
 // infer an edit from shell text, or promote a requested directory to an ID.
 export function recordedChecks({session, events, partial}, {includeContent = false, evidence} = {}) {
@@ -146,7 +159,6 @@ export function recordedChecks({session, events, partial}, {includeContent = fal
   if (gaps.length) return report;
   const codex = session.agent === 'codex';
   evidence ??= requestEvidence(events);
-  const key = c => JSON.stringify([c.command,c.directory]);
   const counts = new Map();
   events.forEach((e,request) => {
     if (e.kind !== 'tool.requested' || e.inherited || e.checkpoint_replay) return;
@@ -171,10 +183,12 @@ export function recordedChecks({session, events, partial}, {includeContent = fal
     const outcome = nativeOutcome(events[result]);
     const gap = pair.result == null ? pair.gap : 'Result identity or source position unavailable.';
     const item = {request, result, outcome, gap:result == null ? gap : '',
+      contextDirectory:recordedContext(e, events[result]),
       start:e.source.offset, end:outcome ? r.source.offset : Infinity};
     if (edit) { edits.push(item); return; }
-    const attempt = (counts.get(key(command)) || 0) + 1;
-    counts.set(key(command),attempt);
+    const key = checkScope({...item, ...command});
+    const attempt = (counts.get(key) || 0) + 1;
+    counts.set(key,attempt);
     const summary = result == null ? null : testSummary(r,codex,command);
     checks.push({...item, ...command, attempt, lines:summary?.lines ?? null,
       failureMarker:summary?.failureMarker ?? false});
@@ -204,13 +218,14 @@ export function recordedChecks({session, events, partial}, {includeContent = fal
       check.ordered = true;
     }
   }
-  // Link the next identical literal request only after the edit tool's
-  // recorded return. The directory argument can be absent on both requests.
+  // Link only a later request in the same scope after the edit returned.
   const later = new Map();
   for (let i = checks.length - 1; i >= 0; i--) {
-    const check = checks[i], next = later.get(key(check));
-    if (check.after && next?.ordered && next.start > check.after.end) check.repeat = next.request;
-    later.set(key(check),check);
+    const check = checks[i], key = checkScope(check), next = later.get(key);
+    if (check.after && next?.ordered && next.start > check.after.end && compatibleEdit(next, check.after)) {
+      check.repeat = next.request;
+    }
+    later.set(key,check);
   }
   return report;
 }

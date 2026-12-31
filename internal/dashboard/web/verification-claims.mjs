@@ -1,4 +1,5 @@
 import {checkState} from './verification.mjs';
+import {checkScope, compatibleEdit} from './check-evidence.mjs';
 
 // Match a whole, standalone statement. A quote, a question or a substring
 // inside a longer report is too ambiguous to classify.
@@ -94,8 +95,13 @@ export function completionFinding(history, report, {includeContent = false} = {}
     'The last supported check recorded a failure before the reply. Inspect its result and scope.');
   if (edit && edit.start > last.end) return finding('edited', 'Claim after a later edit',
     'An edit was requested after the last passing check. No later supported check was observed before this reply.');
-  if (checks.some(c => c !== last && (!c.ordered ||
-      c.command !== last.command || c.directory !== last.directory))) {
+  const lastScope = checkScope(last);
+  if (checks.some(c => c.command === last.command && c.directory === last.directory && checkScope(c) !== lastScope) ||
+      edits.some(e => !compatibleEdit(last,e))) {
+    return finding('uncertain', 'Claim with separate check evidence',
+      'Directory context changed or is incomplete. A passing check cannot establish recovery in another directory.');
+  }
+  if (checks.some(c => c !== last && (!c.ordered || checkScope(c) !== lastScope))) {
     return finding('uncertain', 'Claim with mixed check evidence',
       'Checks differ in scope, overlap or have incomplete results. A single passing check cannot establish this claim.');
   }
