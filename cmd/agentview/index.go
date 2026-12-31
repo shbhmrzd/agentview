@@ -19,7 +19,16 @@ import (
 func runIndex(ctx context.Context, mode string, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet(mode, flag.ContinueOnError)
 	flags.SetOutput(errOut)
-	dir := flags.String("store", "", "dedicated private index directory (required)")
+	var dir string
+	flags.Func("store", "dedicated private index `directory` (instead of --default-store)", func(value string) error {
+		// Never let an empty path silently redirect --clear to the default store.
+		if value == "" || value == "--default-store" || value == "-default-store" {
+			return errors.New("expected a directory after --store")
+		}
+		dir = value
+		return nil
+	})
+	useDefault := flags.Bool("default-store", false, "use ~/.agentview-index instead of --store")
 	agent := flags.String("agent", "", "claude, codex or copilot")
 	var file, root string
 	var clearStore bool
@@ -37,8 +46,8 @@ func runIndex(ctx context.Context, mode string, args []string, out, errOut io.Wr
 		}
 		return 2
 	}
-	if *dir == "" || flags.NArg() != 0 {
-		fmt.Fprintln(errOut, "provide --store with a dedicated private directory and no positional arguments")
+	if flags.NArg() != 0 || (dir != "") == *useDefault {
+		fmt.Fprintln(errOut, "provide exactly one of --store DIR or --default-store and no positional arguments")
 		return 2
 	}
 	if *agent != "" || (mode == "index" && !clearStore) {
@@ -49,18 +58,34 @@ func runIndex(ctx context.Context, mode string, args []string, out, errOut io.Wr
 	}
 	if mode == "index" {
 		if clearStore && (file != "" || root != "" || *agent != "") || !clearStore && (file == "") == (root == "") {
-			fmt.Fprintln(errOut, "use --agent with one of --file or --dir, or use --clear alone with --store")
+			fmt.Fprintln(errOut, "use --agent with one of --file or --dir, or use --clear alone with the selected store")
 			return 2
 		}
 	} else if err := search.validate(*agent); err != nil {
 		fmt.Fprintln(errOut, err)
 		return 2
 	}
-	path, err := filepath.Abs(*dir)
+	if *useDefault {
+		home, err := os.UserHomeDir()
+		if err != nil || !filepath.IsAbs(home) {
+			fmt.Fprintln(errOut, "cannot locate the default index; provide --store DIR")
+			return 1
+		}
+		if info, err := os.Stat(home); err != nil || !info.IsDir() {
+			fmt.Fprintln(errOut, "cannot locate the default index; provide --store DIR")
+			return 1
+		}
+		dir = filepath.Join(home, ".agentview-index")
+	}
+	path, err := filepath.Abs(dir)
 	if err == nil && (mode == "search" || clearStore) {
 		_, err = os.Lstat(filepath.Join(path, "index.sqlite"))
 	}
 	if err != nil {
+		if *useDefault && errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintln(errOut, "no default index yet; run agentview index --default-store --agent <adapter> --file <source> first")
+			return 1
+		}
 		fmt.Fprintf(errOut, "cannot locate index %q\n", err.Error())
 		return 1
 	}
