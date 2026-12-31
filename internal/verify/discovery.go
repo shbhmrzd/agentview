@@ -82,10 +82,17 @@ func (v *Inventory) addRoot(ctx context.Context, agent, root string, handoff boo
 	if err != nil {
 		return err
 	}
-	// Scan newest files first so bounded scans always cover active/recent work.
+	// Scan newest files first so bounded scans always cover active/recent work,
+	// then restore lexical path order on appended sources for deterministic output.
+	startLen := len(v.Sources)
 	slices.SortStableFunc(entries, func(a, b fileEntry) int {
 		return b.info.ModTime().Compare(a.info.ModTime())
 	})
+	defer func() {
+		slices.SortStableFunc(v.Sources[startLen:], func(a, b Candidate) int {
+			return strings.Compare(a.Path, b.Path)
+		})
+	}()
 	for idx, ent := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
