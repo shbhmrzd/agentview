@@ -20,7 +20,7 @@ var version = "dev"
 func main() {
 	// An interrupted evidence gate or publisher must not report success.
 	interruptedCode := 0
-	if len(os.Args) > 1 && (os.Args[1] == "custody" || os.Args[1] == "investigate" || os.Args[1] == "compare" || os.Args[1] == "policy") {
+	if len(os.Args) > 1 && (os.Args[1] == "custody" || os.Args[1] == "investigate" || os.Args[1] == "compare" || os.Args[1] == "policy" || os.Args[1] == "review") {
 		interruptedCode = 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -70,6 +70,9 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if mode == "version" || mode == "--version" {
 		fmt.Fprintln(out, "agentview", version)
 		return 0
+	}
+	if mode == "review" {
+		return runReview(ctx, args[1:], out, errOut)
 	}
 	if mode == "serve" {
 		return runServe(ctx, args[1:], out, errOut)

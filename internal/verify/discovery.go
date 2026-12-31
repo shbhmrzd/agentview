@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,10 +42,13 @@ func (c Candidate) ChildOf(p Candidate) bool {
 }
 
 type Inventory struct {
-	Sources                 []Candidate
-	Skipped, Forks, Helpers int
-	bytes                   int64
+	Sources                           []Candidate
+	Skipped, Forks, Helpers, Omitted  int
+	SoftLimit                         bool // When true, stop scanning older files at the byte budget instead of failing.
+	bytes                             int64
 }
+
+const maxMetadataScanBytes = 256 << 20
 
 // AddRoot performs metadata discovery only. It never retains a raw record,
 // follows transcript-specified paths, or infers a relationship from a clock.
@@ -59,7 +63,12 @@ func (v *Inventory) AddRootForHandoff(ctx context.Context, agent, root string) e
 }
 
 func (v *Inventory) addRoot(ctx context.Context, agent, root string, handoff bool) error {
-	return observe.VisitJSONL(ctx, agent, root, func(path string) error {
+	type fileEntry struct {
+		path string
+		info os.FileInfo
+	}
+	var entries []fileEntry
+	err := observe.VisitJSONL(ctx, agent, root, func(path string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -67,8 +76,30 @@ func (v *Inventory) addRoot(ctx context.Context, agent, root string, handoff boo
 		if err != nil || !info.Mode().IsRegular() {
 			return fmt.Errorf("source changed during discovery")
 		}
+		entries = append(entries, fileEntry{path: path, info: info})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	// Scan newest files first so bounded scans always cover active/recent work.
+	slices.SortStableFunc(entries, func(a, b fileEntry) int {
+		return b.info.ModTime().Compare(a.info.ModTime())
+	})
+	for idx, ent := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if v.bytes >= maxMetadataScanBytes {
+			if v.SoftLimit {
+				v.Omitted += len(entries) - idx
+				return nil
+			}
+			return fmt.Errorf("metadata scan exceeded 256 MiB, use --file or a smaller --dir")
+		}
+		path, info := ent.path, ent.info
 		c := Candidate{Agent: agent, Path: path, Modified: info.ModTime(), snapshot: info}
-		r, err := observe.NewReader(path, 256<<10, 16<<10)
+		r, err := observe.NewReader(path, 256<<10, 32<<10)
 		if err != nil {
 			return err
 		}
@@ -77,35 +108,45 @@ func (v *Inventory) addRoot(ctx context.Context, agent, root string, handoff boo
 		if err != nil {
 			return err
 		}
-		defer n.Close()
 		var through int64
 		var priorRecord bool
-		for i := 0; i < 16; i++ {
+		foundMeta := false
+		for i := 0; i < 8; i++ {
 			if err := ctx.Err(); err != nil {
+				n.Close()
 				return err
 			}
 			b, err := r.ReadBatch()
 			if err != nil {
+				n.Close()
 				return err
 			}
 			v.bytes += b.ReadThrough - through
 			through = b.ReadThrough
-			if v.bytes > 64<<20 {
-				return fmt.Errorf("metadata scan exceeded 64 MiB, use --file or a smaller --dir")
+			if v.bytes > maxMetadataScanBytes {
+				n.Close()
+				if v.SoftLimit {
+					v.Omitted += len(entries) - idx
+					return nil
+				}
+				return fmt.Errorf("metadata scan exceeded 256 MiB, use --file or a smaller --dir")
 			}
 			for _, record := range b.Records {
 				if handoff {
 					found, err := c.initialMetadata(record, priorRecord)
 					if err != nil {
+						n.Close()
 						return err
 					}
 					priorRecord = true
 					if found {
 						if !c.Unchanged() {
+							n.Close()
 							return fmt.Errorf("source changed during discovery")
 						}
 						v.Sources = append(v.Sources, c)
-						return nil
+						foundMeta = true
+						break
 					}
 					continue
 				}
@@ -118,34 +159,45 @@ func (v *Inventory) addRoot(ctx context.Context, agent, root string, handoff boo
 					}
 					if e.ForkedFromID != "" || e.AgentContext.ForkedFromID != "" {
 						v.Forks++
-						return nil
+						foundMeta = true
+						break
 					}
 					if e.AgentContext.SubagentKind != "" {
 						v.Helpers++
-						return nil
+						foundMeta = true
+						break
 					}
 					if !c.Unchanged() {
+						n.Close()
 						return fmt.Errorf("source changed during discovery, retry")
 					}
 					if len(e.SessionID) > 256 || !filepath.IsAbs(e.WorkingDirectory) {
 						v.Skipped++
-						return nil
+						foundMeta = true
+						break
 					}
 					c.ID = e.SessionID
 					c.Dir = filepath.Clean(e.WorkingDirectory)
 					c.Parent = e.AgentContext.ParentThreadID
 					c.Worker = e.AgentContext.AgentID
 					v.Sources = append(v.Sources, c)
-					return nil
+					foundMeta = true
+					break
+				}
+				if foundMeta {
+					break
 				}
 			}
-			if !b.HasMore {
+			if foundMeta || !b.HasMore {
 				break
 			}
 		}
-		v.Skipped++
-		return nil
-	})
+		n.Close()
+		if !foundMeta {
+			v.Skipped++
+		}
+	}
+	return nil
 }
 
 // Only routing fields are decoded here. The frozen reader bounds this scan to

@@ -34,6 +34,7 @@ Lead with the most useful next check. Use `follow_ups`, then inspect the parent 
 - Distinguish a pass after an edit from an earlier, cached, narrow, unresolved or empty run. A focused rerun cannot establish full suite coverage. A cached pass alone does not require another run. Avoid inventing required checks. Unknown ordering, possible later changes and evidence gaps matter even beside a pass.
 - A launch acknowledgement leaves the return unconfirmed. A returned answer does not prove it was used. Keep unlinked sources independent. A child's check cannot clear a parent gap, even when recorded commits match.
 - Explain missing or different revisions. A live invocation may itself be pending. Never infer that a workspace is clean from missing evidence.
-- The CLI currently recognizes Go test, build and vet checks. State when there is no usable check evidence. Avoid claims about PR readiness, hosted CI, or task completion.
+- The CLI recognizes Go (`go test`/`build`/`vet`), Python (`pytest`), Rust (`cargo test`/`check`/`clippy`), JS/TS (`npm`/`pnpm`/`yarn`/`node --test`/`vitest`/`jest`/`playwright`), and JVM (`mvn`/`gradle`) checks. State when there is no usable check evidence. Avoid claims about PR readiness, hosted CI, or task completion.
+- For a combined local checkout, CI/policy drift, and session verdict outside the current-session check, the developer can run `agentview review --include-content --latest`.
 
 Keep the response short. Suggest the next action and leave it to the developer. This check alone does not authorize rerunning tests, editing files, posting a review, or opening a PR.
