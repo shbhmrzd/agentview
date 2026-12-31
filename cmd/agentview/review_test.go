@@ -109,6 +109,66 @@ func TestReviewDetectsPolicyDriftAndStalePytest(t *testing.T) {
 	}
 }
 
+func TestReviewPolicyPathsWithoutTranscriptContent(t *testing.T) {
+	repoDir, sessionRoot := initReviewRepo(t)
+	writeCodexPytestSession(t, sessionRoot, "sess-policy", repoDir, true)
+	if err := os.WriteFile(filepath.Join(repoDir, ".gitignore"), []byte("/test-results/\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	fixtureGit(t, repoDir, "add", ".gitignore")
+	fixtureGit(t, repoDir, "commit", "-m", "ignore generated fixtures")
+	const name = "test-results/generated\nfixture/Makefile"
+	full := filepath.Join(repoDir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte("all:\n\t@echo HIDDEN_BUILD_CONTENT\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	invoke := func(flags ...string) string {
+		t.Helper()
+		args := []string{"review", "--repo", repoDir, "--agent", "codex", "--dir", sessionRoot, "--require-clean"}
+		var out, stderr bytes.Buffer
+		if code := run(t.Context(), append(args, flags...), &out, &stderr); code != 3 {
+			t.Fatalf("expected hold for %v, got %d: %s %s", flags, code, &stderr, &out)
+		}
+		if strings.Contains(out.String(), "HIDDEN_BUILD_CONTENT") || strings.Contains(out.String(), repoDir) {
+			t.Fatal("review printed file contents or an absolute checkout path")
+		}
+		return out.String()
+	}
+	for _, paths := range []bool{false, true} {
+		flags := []string{"--json"}
+		if paths {
+			flags = append(flags, "--policy-paths")
+		}
+		raw := invoke(flags...)
+		var r reviewReport
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			t.Fatal(err)
+		}
+		if r.Workspace.State != "clean" || r.Verdict != "hold" || len(r.Policy.Changes) != 1 ||
+			r.Verification.Status != "content_disabled" || r.Verification.Summary != nil || len(r.Verification.Candidates) != 1 {
+			t.Fatalf("unexpected policy or verification scope: %s", raw)
+		}
+		if paths && r.Policy.Changes[0].Path != name || !paths && strings.Contains(raw, "generated") {
+			t.Fatalf("unexpected path visibility: %s", raw)
+		}
+	}
+	if text := invoke(); !strings.Contains(text, "--policy-paths") || strings.Contains(text, "generated") {
+		t.Fatalf("expected redacted guidance: %s", text)
+	}
+	for _, flag := range []string{"--policy-paths", "--include-content"} {
+		text := invoke(flag)
+		if !strings.Contains(text, `"test-results/generated\nfixture/Makefile"`) || strings.Contains(text, name) {
+			t.Fatalf("expected one quoted path: %s", text)
+		}
+		if strings.Contains(text, "Stale check") != (flag == "--include-content") {
+			t.Fatalf("unexpected verification scope: %s", text)
+		}
+	}
+}
+
 func TestReviewCleanCheckoutWithPassingCheck(t *testing.T) {
 	repoDir, sessionRoot := initReviewRepo(t)
 	writeCodexPytestSession(t, sessionRoot, "sess-clean", repoDir, false)
