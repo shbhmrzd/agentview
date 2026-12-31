@@ -468,9 +468,9 @@ var (
 	gradlePassedEvent  = regexp.MustCompile(`(?m)\bPASSED\b|(\d+)\s+tests?\s+completed,\s*0\s+failed`)
 	gradleFailedEvent  = regexp.MustCompile(`(?m)\bFAILED\b|(\d+)\s+tests?\s+completed,\s*[1-9]\d*\s+failed`)
 	gradleCachedOrNone = regexp.MustCompile(`(?m)> Task [:\w-]*test\s+(UP-TO-DATE|FROM-CACHE|NO-SOURCE)`)
-	jsFailMarker       = regexp.MustCompile(`(?m)^\s*(?:FAIL\s|not ok\s|[1-9]\d*\s+failed\b|[1-9]\d*\s+failing\b|(?:#|ℹ)\s+fail\s+[1-9]\d*)`)
-	jsSummaryPass      = regexp.MustCompile(`(?m)(?:Tests:\s+[^\n]*\b[1-9]\d*\s+passed\b|Tests\s+[^\n]*\b[1-9]\d*\s+passed\b|(?:#|ℹ)\s+pass\s+[1-9]\d*|\b[1-9]\d*\s+passed\s+\([^)]+\)|\b[1-9]\d*\s+passing\b|^ok\s+[1-9]\d*\b)`)
-	jsZeroTests        = regexp.MustCompile(`(?m)(?:No test files found|0 passed|(?:#|ℹ)\s+tests\s+0\b|0 passing\b)`)
+	jsFailMarker       = regexp.MustCompile(`(?m)^\s*(?:FAIL\s|not ok\s|Bail out!|[1-9]\d*\s+failed\b|[1-9]\d*\s+failing\b|(?:#|ℹ)\s+(?:fail|cancelled)\s+[1-9]\d*)`)
+	jsSummaryPass      = regexp.MustCompile(`(?m)(?:Tests:\s+[^\n]*\b[1-9]\d*\s+passed\b|Tests\s+[^\n]*\b[1-9]\d*\s+passed\b|\b[1-9]\d*\s+passed\s+\([^)]+\)|\b[1-9]\d*\s+passing\b)`)
+	jsZeroTests        = regexp.MustCompile(`(?m)(?:No test files found|\b0 passed|\b0 passing\b)`)
 )
 
 func pytestOutcome(text string) (string, string) {
@@ -546,9 +546,64 @@ func gradleOutcome(text string) (string, string) {
 	return OutcomeNotResult, "no Gradle test execution evidence in the output (BUILD SUCCESSFUL alone is inconclusive)"
 }
 
+var (
+	nodeCount = regexp.MustCompile(`^(#|ℹ)\s+(tests|suites|pass|fail|cancelled|skipped|todo)\b(.*)$`)
+	tapLine   = regexp.MustCompile(`^(?:TAP version |ok\s+\d+\b)`)
+)
+
+// A TAP "ok" can describe a skipped or TODO test. Require one consistent
+// set of runner totals, including the compact tests/pass/fail format.
+func nodeTestOutcome(text string) (string, string) {
+	counts := make(map[string]int64)
+	var prefix string
+	var tap bool
+	for raw := range strings.Lines(text) {
+		line := strings.TrimSpace(raw)
+		if !tap && tapLine.MatchString(line) {
+			tap = true
+		}
+		if !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "ℹ") {
+			continue
+		}
+		m := nodeCount.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		if _, seen := counts[m[2]]; seen || (prefix != "" && prefix != m[1]) {
+			return OutcomeAmbiguous, "multiple or inconsistent Node test summaries"
+		}
+		prefix = m[1]
+		n, err := strconv.ParseUint(strings.TrimSpace(m[3]), 10, 32)
+		if err != nil {
+			return OutcomeAmbiguous, "invalid Node test count"
+		}
+		counts[m[2]] = int64(n)
+	}
+	if !tap && len(counts) == 0 {
+		return "", ""
+	}
+	_, tests := counts["tests"]
+	_, pass := counts["pass"]
+	_, fail := counts["fail"]
+	if !tests || !pass || !fail || (len(counts) != 3 && len(counts) != 7) {
+		return OutcomeNotResult, "incomplete Node test summary"
+	}
+	if counts["fail"] != 0 || counts["cancelled"] != 0 ||
+		counts["tests"] != counts["pass"]+counts["skipped"]+counts["todo"] {
+		return OutcomeAmbiguous, "Node test counts contradict the recorded success"
+	}
+	if counts["pass"] == 0 {
+		return OutcomeRanNoTests, "Node reported no tests or only skipped or TODO tests"
+	}
+	return OutcomePass, ""
+}
+
 func jsTestOutcome(text string) (string, string) {
 	if jsFailMarker.MatchString(text) {
 		return OutcomeAmbiguous, "test output contradicts the recorded success"
+	}
+	if outcome, reason := nodeTestOutcome(text); outcome != "" {
+		return outcome, reason
 	}
 	if jsSummaryPass.MatchString(text) {
 		return OutcomePass, ""
