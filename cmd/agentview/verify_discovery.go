@@ -18,6 +18,7 @@ import (
 type verifySelection struct {
 	agent, dir, id  string
 	content, asJSON bool
+	large           bool
 	related         []string
 	maxRecord       int
 	scope           string
@@ -141,7 +142,7 @@ func (s verifySelection) runDiscovery(ctx context.Context, out io.Writer) (int, 
 		files = append(files, verifyFile{c.Agent, c.Path})
 	}
 	files = append(files, extra...)
-	sources, err := readVerifyGroup(ctx, files, s.maxRecord, s.scope)
+	sources, err := readSummaryGroup(ctx, files, s.maxRecord, s.scope, s.large)
 	if err != nil {
 		return 1, err
 	}
@@ -151,6 +152,11 @@ func (s verifySelection) runDiscovery(ctx context.Context, out io.Writer) (int, 
 		}
 	}
 	report := summarizeVerification(files, sources)
+	if s.large {
+		if err := validateLargeSummary(ctx, report); err != nil {
+			return 1, err
+		}
+	}
 	report.Skipped = inventory.Skipped
 	report.Forks = inventory.Forks
 	report.Helpers = inventory.Helpers

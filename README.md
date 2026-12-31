@@ -281,6 +281,8 @@ agentview verify --agent codex --session SESSION_ID --include-content --json
 
 Look for an earlier pass followed by an edit, a child with a launch receipt but no recorded answer, or tests run against a different commit. The summary omits prompts, paths and command arguments. The command reads local records and never launches agents or runs tests. Check recognition in this CLI starts with Go test, build and vet. [See examples, evidence requirements and limits](docs/verification.md).
 
+If the 32 MiB file limit stops verification, retry the same session with [`--large-summary`](docs/verification.md#long-sessions) and `--include-content`. It reads from the beginning so earlier failures and later edits stay in order.
+
 ### Ask your coding agent before a PR
 
 With a recent AgentView on your agent's PATH, install just the skill you want.

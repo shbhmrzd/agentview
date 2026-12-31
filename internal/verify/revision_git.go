@@ -81,11 +81,13 @@ func revisionFields(raw, allowed string) map[string]string {
 	return fields
 }
 
+const maxRevisionOutput = 65536
+
 // Validate the native exit envelope before reading command output. A running
 // process, extra status fields or a second exit marker leave the result open.
 func revisionOutput(result *observe.Event) (string, bool) {
 	raw, o := result.Content, result.Outcome
-	if o == nil || len(raw) > 65536 || revisionTruncation.MatchString(raw) {
+	if o == nil || len(raw) > maxRevisionOutput || revisionTruncation.MatchString(raw) {
 		return "", false
 	}
 	if result.Agent == "claude" {
