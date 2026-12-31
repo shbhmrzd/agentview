@@ -1,4 +1,4 @@
-import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, spawnInstruction, toolEvidence, parentFollowupTarget, titleSourceLabel, splitDiagnostics, providerName, providerIcon} from './helpers.mjs';
+import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, spawnInstruction, toolEvidence, workerUsage, parentFollowupTarget, titleSourceLabel, splitDiagnostics, providerName, providerIcon} from './helpers.mjs';
 import {createTour} from './tour.mjs';
 import {groupConversations, visibleConversations, conversationActivity, shortID, resumeCommand} from './conversations.mjs';
 import {createInvestigation} from './investigation.mjs';
@@ -935,6 +935,31 @@ function selectSession(id, view, recordedFailures = false) {
   if (mode === 'history') loadHistory(); else if (mode === 'agents') loadAgentTree(); else loadLive().catch(error => notice(error.message, 'live'));
 }
 
+function appendWorkerUsage(source, evidence, body, expansion) {
+  const report = workerUsage(source);
+  if (!report) return;
+  const total = report.total == null ? 'Token total unavailable' :
+    `${number(report.total)} ${source.agent === 'codex' ? 'cumulative' : 'reported'} tokens`;
+  evidence.append(element('span', 'tree-token-total', total));
+  if (report.available && report.inherited)
+    evidence.append(element('span', 'evidence-gap', 'May include inherited usage'));
+  if (!report.available && report.estimate == null) return;
+
+  const panel = element('details', 'tree-inspect tree-usage');
+  panel.dataset.key = `usage:${source.id}`;
+  panel.open = expansion.get(panel.dataset.key) || false;
+  panel.append(element('summary', '', 'Inspect usage'));
+  if (report.available) {
+    panel.append(element('p', 'muted', `${report.basis}. ${report.note}`));
+    for (const [label,value] of report.counters) panel.append(metricRow(`${label} tokens`, number(value)));
+  }
+  if (report.estimate != null) {
+    panel.append(metricRow('Provider estimate (USD)', String(report.estimate)),
+      element('p', 'muted', 'Cumulative estimate recorded here, not a bill or a cost attributed to this worker.'));
+  }
+  body.append(panel);
+}
+
 function renderAgentTree(pane, expansion) {
   if (session()?.agent === 'rovo') {
     $('view-note').textContent = 'Rovo relationship evidence is unavailable.';
@@ -942,6 +967,9 @@ function renderAgentTree(pane, expansion) {
   }
   $('view-note').textContent = 'Recorded parent → child links and tool counts per source. Latest replies can be progress updates. Group membership alone cannot identify a parent.';
   if (!currentTree || currentTree.error) { pane.append(element('p', 'muted', currentTree?.error || 'Loading agent relationships and message excerpts…')); return; }
+  const showUsage = currentTree.sessions.some(s => s.metrics?.usage || s.metrics?.reported_stats?.estimated_cost_usd != null);
+  if (showUsage)
+    pane.append(element('p', 'muted', 'Token reports are per source. Parent and worker counts can overlap. Do not add them together.'));
   if (currentTree.limited) pane.append(element('p', 'notice', 'Showing at most 100 related sources. Some parents or children may be outside this view.'));
   if (!snapshot.include_content) pane.append(element('p', 'muted', !$('reveal-open').hidden ?
     'Reveal session content applies to the selected source only. Open another agent to inspect its records.' :
@@ -988,6 +1016,7 @@ function renderAgentTree(pane, expansion) {
     details.append(heading);
     const body = element('div', 'tree-body');
     if (node.note) body.append(element('p', 'tree-caution', node.note));
+    if (showUsage) appendWorkerUsage(s, evidence, body, expansion);
     const information = element('details', 'tree-inspect'); information.dataset.key = `inspect:${s.id}`;
     information.open = expansion.get(information.dataset.key) || false;
     information.append(element('summary', '', 'Inspect messages & provenance'));
