@@ -328,6 +328,9 @@ func buildReview(ctx context.Context, opts reviewOptions) (reviewReport, int, er
 	case "analyzed":
 		addVerificationFindings(&r)
 	case "content_disabled":
+		if r.Verification.Reason != "" {
+			r.CoverageGaps = append(r.CoverageGaps, "verification: "+r.Verification.Reason)
+		}
 		if len(r.Verification.Candidates) > 0 {
 			r.CoverageGaps = append(r.CoverageGaps, fmt.Sprintf("verification: %s found — rerun with --include-content to check tests & delegations", statusCount(len(r.Verification.Candidates), "matching session", "matching sessions")))
 		} else {
@@ -462,6 +465,19 @@ func evaluateSessionVerification(ctx context.Context, checkoutDir string, opts r
 			return reviewVerification{Status: "error", Reason: fmt.Sprintf("cannot scan %s sessions: %s", root.Agent, err.Error())}
 		}
 	}
+	return reviewInventory(ctx, checkoutDir, opts, inventory)
+}
+
+func reviewInventory(ctx context.Context, checkoutDir string, opts reviewOptions, inventory verify.Inventory) reviewVerification {
+	// A soft scan can still list candidates, but cannot establish uniqueness
+	// or whether a worker was among the omitted files.
+	var incomplete string
+	if inventory.Omitted > 0 {
+		incomplete = fmt.Sprintf("metadata scan limit omitted %d sources; narrow discovery with --agent and --dir", inventory.Omitted)
+		if opts.content {
+			return reviewVerification{Status: "error", Reason: incomplete}
+		}
+	}
 	var choices []verify.Candidate
 	for _, c := range inventory.Sources {
 		if c.IsChild() {
@@ -482,7 +498,7 @@ func evaluateSessionVerification(ctx context.Context, checkoutDir string, opts r
 		list = append(list, verifyChoice{Agent: c.Agent, Session: c.ID, Modified: c.Modified.UTC().Format("2006-01-02T15:04:05Z")})
 	}
 	if !opts.content {
-		return reviewVerification{Status: "content_disabled", Candidates: list}
+		return reviewVerification{Status: "content_disabled", Candidates: list, Reason: incomplete}
 	}
 	if len(choices) == 0 {
 		return reviewVerification{Status: "no_session"}
@@ -492,22 +508,28 @@ func evaluateSessionVerification(ctx context.Context, checkoutDir string, opts r
 	}
 
 	parent := choices[0]
-	selected := []verify.Candidate{parent}
-	for _, c := range inventory.Sources {
-		if c.ChildOf(parent) {
-			selected = append(selected, c)
-		}
+	selected, err := verificationFamily(parent, inventory.Sources)
+	if err != nil {
+		return reviewVerification{Status: "error", Reason: err.Error() + "; narrow discovery with --agent and --dir"}
 	}
 	if len(selected)-1 > maxVerifyRelated {
-		selected = selected[:maxVerifyRelated+1]
+		return reviewVerification{Status: "error", Reason: fmt.Sprintf("%d worker candidates exceed the maximum of %d; inspect selected sources with agentview verify --file and --related", len(selected)-1, maxVerifyRelated)}
 	}
 	files := make([]verifyFile, 0, len(selected))
 	for _, c := range selected {
+		if !c.Unchanged() {
+			return reviewVerification{Status: "error", Reason: "session changed after discovery; retry on stable sources"}
+		}
 		files = append(files, verifyFile{agent: c.Agent, path: c.Path})
 	}
 	sources, err := readVerifyGroup(ctx, files, opts.maxRecord, "local")
 	if err != nil {
 		return reviewVerification{Status: "error", Agent: parent.Agent, SessionID: parent.ID, Reason: err.Error()}
+	}
+	for i, c := range selected {
+		if !c.Unchanged() || !matchesVerifyIdentity(c, sources[i]) {
+			return reviewVerification{Status: "error", Reason: "session changed or identity is ambiguous; retry on stable sources"}
+		}
 	}
 
 	summary := summarizeVerification(files, sources)
