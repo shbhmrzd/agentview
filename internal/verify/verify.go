@@ -80,7 +80,7 @@ var gapDescriptions = []struct{ Type, Description string }{
 var limits = []string{
 	"Unsupported edits and commands are not visible.",
 	"One source only: parent and child agent sources are not combined in this version.",
-	"Recognized checks are go test, go build and go vet; other runners are not recognized.",
+	"Recognized checks are Go (go test/build/vet), Python (pytest), Rust (cargo test/check/clippy), JS/TS (npm/pnpm/yarn test, node --test, vitest, jest, playwright), and JVM (mvn, gradle); other runners are not recognized.",
 	"Check outcomes are recorded tool evidence; AgentView does not judge whether the task is complete.",
 	"Edit relevance is not inferred: path annotations lower a row's rank but never hide or resolve it.",
 	"Claude outcomes use the recorded is_error flag, which is weaker than a process exit code.",
@@ -680,7 +680,7 @@ func (a *analysis) outcome(c *Check, jsonOutput bool) {
 		}
 		failed = o.Status == "failure"
 	}
-	goResult(c, failed, text, jsonOutput)
+	applyCheckResult(c, failed, text, jsonOutput)
 }
 
 // goResult applies the go output rules to a recorded status.
