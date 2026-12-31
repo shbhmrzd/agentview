@@ -278,6 +278,9 @@ func TestReviewCodexLineageDriftAndContentDisabled(t *testing.T) {
 	if metaReport.Verification.Status != "content_disabled" {
 		t.Fatalf("expected content_disabled without --include-content, got %+v", metaReport.Verification)
 	}
+	if strings.Contains(out.String(), `"passing_by_edit"`) {
+		t.Fatal("metadata-only review reported check timing without consent")
+	}
 
 	// With --include-content, Codex >= 0.137 delegation without linked child emits an explicit lineage drift gap.
 	out.Reset()

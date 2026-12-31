@@ -121,6 +121,25 @@ type reviewPolicy struct {
 	Reason         string          `json:"reason,omitempty"`
 }
 
+type passTiming struct {
+	AfterLastEdit  int `json:"after_last_edit"`
+	NoEditRecorded int `json:"no_edit_recorded"`
+}
+
+func (p passTiming) text() string {
+	var parts []string
+	if p.AfterLastEdit > 0 {
+		parts = append(parts, fmt.Sprintf("%d passing after edit", p.AfterLastEdit))
+	}
+	if p.NoEditRecorded > 0 {
+		parts = append(parts, fmt.Sprintf("%d passing with no edit recorded", p.NoEditRecorded))
+	}
+	if len(parts) == 0 {
+		return "0 passing"
+	}
+	return strings.Join(parts, " · ")
+}
+
 type reviewVerification struct {
 	Status             string         `json:"status"` // analyzed, content_disabled, no_session, ambiguous_sessions, error
 	Agent              string         `json:"agent,omitempty"`
@@ -129,7 +148,8 @@ type reviewVerification struct {
 	SessionID          string         `json:"session_id,omitempty"`
 	Candidates         []verifyChoice `json:"candidates,omitempty"`
 	TotalChecks        int            `json:"total_checks,omitempty"`
-	PassingAfterEdit   int            `json:"passing_after_edit,omitempty"`
+	PassingAfterEdit   int            `json:"passing_after_edit,omitempty"` // Legacy sum of both timing categories.
+	PassingByEdit      *passTiming    `json:"passing_by_edit,omitempty"`
 	StaleChecks        int            `json:"stale_checks,omitempty"`
 	FailingChecks      int            `json:"failing_checks,omitempty"`
 	ScopeTransitions   int            `json:"scope_transitions,omitempty"`
@@ -522,6 +542,7 @@ func evaluateSessionVerification(ctx context.Context, checkoutDir string, opts r
 	}
 	v := reviewVerification{
 		Status:           "analyzed",
+		PassingByEdit:    &passTiming{},
 		Agent:            parent.Agent,
 		CLIVersion:       cliVersion,
 		SessionID:        parent.ID,
@@ -545,8 +566,10 @@ func evaluateSessionVerification(ctx context.Context, checkoutDir string, opts r
 		for _, c := range src.Checks {
 			v.TotalChecks++
 			switch c.Status {
-			case verify.PassingAfterLastEdit, verify.PassingNoEditRecorded:
-				v.PassingAfterEdit++
+			case verify.PassingAfterLastEdit:
+				v.PassingByEdit.AfterLastEdit++
+			case verify.PassingNoEditRecorded:
+				v.PassingByEdit.NoEditRecorded++
 			case verify.PassingPredatesEdit, verify.FailingPredatesEditNoRerun:
 				v.StaleChecks++
 			case verify.FailingLatest:
@@ -554,6 +577,7 @@ func evaluateSessionVerification(ctx context.Context, checkoutDir string, opts r
 			}
 		}
 	}
+	v.PassingAfterEdit = v.PassingByEdit.AfterLastEdit + v.PassingByEdit.NoEditRecorded
 	return v
 }
 
@@ -773,8 +797,9 @@ func renderReviewText(out *bytes.Buffer, r reviewReport) {
 
 	switch r.Verification.Status {
 	case "analyzed":
-		fmt.Fprintf(out, "  Verification  %s session · %d checks (%d passing after edit · %d stale · %d failing)",
-			r.Verification.Agent, r.Verification.TotalChecks, r.Verification.PassingAfterEdit, r.Verification.StaleChecks, r.Verification.FailingChecks)
+		v := r.Verification
+		fmt.Fprintf(out, "  Verification  %s session · %s (%s · %d stale · %d failing)",
+			v.Agent, statusCount(v.TotalChecks, "check", "checks"), v.PassingByEdit.text(), v.StaleChecks, v.FailingChecks)
 		if r.Verification.DelegationsTotal > 0 {
 			fmt.Fprintf(out, " · %d/%d delegations returned", r.Verification.DelegationsTotal-r.Verification.DelegationsOpen, r.Verification.DelegationsTotal)
 		}
