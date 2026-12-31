@@ -1146,6 +1146,24 @@ dialog { background: var(--surface); }
 .tool-result > summary::after { content: 'View result'; }
 .tool[open] > summary::after { content: 'Collapse'; }
 .tool[open] > summary { border-bottom: 1px solid var(--line); }
+.tool-preview {
+  margin-inline-start:10px;
+  font-weight:600;
+  overflow-wrap:anywhere;
+}
+.tool-preview:is(.preview-command,.preview-target) {
+  display:block;
+  margin:4px 0 0 14px;
+  color:var(--ink);
+  white-space:pre-wrap;
+  font:12px/1.55 var(--mono);
+}
+.tool[data-preview] > summary::after { content:none; }
+.tool[data-preview="unknown"] { border-left-color:var(--muted); }
+.tool[data-preview="failure"] { border-left-color:var(--error-line); }
+.preview-unknown { color:var(--muted); }
+.preview-success { color:var(--success); }
+.preview-failure { color:var(--warning); }
 .payload-label { font-size: 10px; letter-spacing: .7px; text-transform: uppercase; font-weight: 650; color: var(--muted); padding: 14px 12px 8px; }
 
 /* A larger tour card and an interactive example, isolated from real sessions. */

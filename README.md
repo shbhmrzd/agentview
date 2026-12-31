@@ -88,6 +88,8 @@ Open **Needs attention → View failures** in a Claude Code or Codex session. Ch
 
 The Mac companion can compare exact recorded inputs without displaying them. Start the dashboard with `--include-content` to inspect payloads, follow confirmed child links and check possible completion claims. [Walk through a failure investigation](docs/debugging.md#follow-a-failure).
 
+In **History** and **Live activity**, collapsed Codex and Claude Code tool cards show recorded exits or tool outcomes. With `--include-content`, supported requests also preview the command or file target. Previews stop at 120 characters and mark line breaks with `↵`. Expand a card for the payload or choose **Inspect** for its linked result. Exit 0 alone does not prove that tests passed.
+
 A worker failed and the main agent says “All tests passed.” Choose **Agent tree → Failure tree** or **Trace across agents** on the failed result to compare retries, delivered answers and ancestor claims. [Try the four-agent example](docs/debugging.md#trace-a-failure-across-agents).
 
 ## Investigate across sessions
