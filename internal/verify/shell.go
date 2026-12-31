@@ -250,7 +250,14 @@ func (s Scope) key() string {
 // recognized runners, a filter or explicit target path makes it narrow.
 // Unparsed scopes are never treated as broad.
 func (s Scope) Narrow() bool {
-	if s.Command != "" || len(s.Filters) > 0 {
+	if s.Command != "" {
+		return true
+	}
+	for _, f := range s.Filters {
+		// These selections change the scope key without selecting a subset.
+		if strings.HasPrefix(s.Tool, "cargo ") && (f == "--workspace" || f == "--all-targets" || f == "--release" || strings.HasPrefix(f, "--profile=")) {
+			continue
+		}
 		return true
 	}
 	if isGoTool(s.Tool) {
@@ -263,6 +270,11 @@ func (s Scope) Narrow() bool {
 // tool, environment and workdir. Build tags change compiled files, so tagged
 // or unrecognized-flag narrow checks are not covered.
 func (s Scope) covers(narrow Scope) bool {
+	// Cargo's default members and enabled targets depend on manifests
+	// outside the recording. Never infer membership from directory alone.
+	if strings.HasPrefix(s.Tool, "cargo ") {
+		return false
+	}
 	if s.Narrow() || narrow.Command != "" || s.Tool != narrow.Tool || s.key() == narrow.key() || !path.IsAbs(s.Workdir) || !path.IsAbs(narrow.Workdir) {
 		return false
 	}

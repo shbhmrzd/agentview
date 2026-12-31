@@ -3,6 +3,7 @@ package verify
 import (
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -169,7 +170,15 @@ func runnerScope(tool string, args []word, workdir string, env []string) (Scope,
 		s.Packages = []string{"."}
 	}
 	s.Packages = dedupe(s.Packages)
-	sort.Strings(s.Filters)
+	// Cargo forwards the tail to the test harness. Sorting it detaches
+	// option values (e.g. --skip) from the options they belong to.
+	filters := s.Filters
+	if strings.HasPrefix(tool, "cargo ") {
+		if sep := slices.Index(filters, "--"); sep >= 0 {
+			filters = filters[:sep]
+		}
+	}
+	sort.Strings(filters)
 	return s, reason
 }
 
@@ -221,10 +230,12 @@ func parsePytestArgs(s *Scope, args []word) string {
 }
 
 func parseCargoArgs(s *Scope, args []word) string {
-	filterValue := map[string]bool{"-p": true, "--package": true, "--bin": true, "--test": true, "--example": true, "--features": true}
-	filterBool := map[string]bool{"--lib": true, "--tests": true, "--doc": true, "--examples": true, "--no-default-features": true, "--all-features": true}
-	plainValue := map[string]bool{"--color": true, "--message-format": true, "--target": true, "-j": true, "--jobs": true, "--manifest-path": true, "--profile": true}
-	plainBool := map[string]bool{"--workspace": true, "--all": true, "--all-targets": true, "--release": true, "--locked": true, "--offline": true, "--frozen": true, "-q": true, "--quiet": true, "-v": true, "--verbose": true, "--nocapture": true, "--show-output": true, "--": true}
+	filterValue := map[string]bool{"-p": true, "--package": true, "--bin": true, "--test": true, "--example": true, "--features": true,
+		"--target": true, "--manifest-path": true, "--profile": true}
+	filterBool := map[string]bool{"--lib": true, "--tests": true, "--doc": true, "--examples": true, "--no-default-features": true, "--all-features": true,
+		"--workspace": true, "--all-targets": true, "--release": true}
+	plainValue := map[string]bool{"--color": true, "--message-format": true, "-j": true, "--jobs": true}
+	plainBool := map[string]bool{"--locked": true, "--offline": true, "--frozen": true, "-q": true, "--quiet": true, "-v": true, "--verbose": true, "--nocapture": true, "--show-output": true}
 
 	var reason string
 	afterSep := false
@@ -233,8 +244,9 @@ func parseCargoArgs(s *Scope, args []word) string {
 		if a.expands {
 			return "argument uses shell expansion"
 		}
-		if a.text == "--" {
+		if !afterSep && a.text == "--" {
 			afterSep = true
+			s.Filters = append(s.Filters, "--")
 			continue
 		}
 		if afterSep {
@@ -254,6 +266,8 @@ func parseCargoArgs(s *Scope, args []word) string {
 		}
 		name, val, hasVal := strings.Cut(a.text, "=")
 		switch {
+		case name == "--all":
+			s.Filters = append(s.Filters, "--workspace")
 		case name == "--no-run":
 			s.Filters = append(s.Filters, name)
 			if reason == "" {
@@ -284,6 +298,9 @@ func parseCargoArgs(s *Scope, args []word) string {
 				reason = "flag " + quote(name) + " not recognized"
 			}
 		}
+	}
+	if afterSep && s.Filters[len(s.Filters)-1] == "--" {
+		s.Filters = s.Filters[:len(s.Filters)-1]
 	}
 	return reason
 }

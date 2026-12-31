@@ -111,7 +111,9 @@ Every check with an outcome carries its basis:
 
 ### Scope
 
-A scope is (tool, normalized working directory, package patterns, filter flags `-run`/`-skip`/`-short`/`-tags`/`-count`/`-list`, and any `VAR=value` prefixes). The test binary spelling (`-test.run`, `-test.short`, …) and flags carried in a `GOFLAGS=` prefix count as the same filters. Unrecognized and no-run flags are kept in the scope too, so such a check never matches a plain run. A check is narrow if it has a filter flag or names anything other than `./...`. Checks match only when their normalized scopes are identical.
+Checks match only when their normalized scopes are identical. For Go, a scope is (tool, normalized working directory, package patterns, filter flags `-run`/`-skip`/`-short`/`-tags`/`-count`/`-list`, and any `VAR=value` prefixes). The test binary spelling (`-test.run`, `-test.short`, …) and flags carried in a `GOFLAGS=` prefix count as the same filters. Unrecognized and no-run flags are kept in the scope too, so such a check never matches a plain run. A Go check is narrow if it has a filter flag or names anything other than `./...`.
+
+For Cargo, a passing `cargo test` does not clear a failing `cargo test --workspace`: the default members may exclude the failing crate. Compare the recorded workspace, manifest, package, target, profile and test selections. `--all` is an alias for `--workspace`. The order of test filters after `--` matters. AgentView does not read manifests to infer which packages ran. Use `--summary` to see the separate outcomes without printing manifest paths or arguments.
 
 Detailed single-file reports surface `scope_transitions` when a failed `go test ./...` is followed by a passing selected package or recognized test filter in the same recorded directory and environment. The report cites the result positions. It records the first focused pass and, when observed, an uncached pass at the original scope on the next wider attempt. Count-only changes, overlapping pairs, nested scripts and transitions across a new user message or context gap do not establish this sequence. A filter may still match every test. Use the usual scope rows to check later failures and edit timing. The sequence alone establishes neither motive nor an actual reduction in executed tests.
 
@@ -253,7 +255,7 @@ The text output is compact and grouped: anchor, last supported edit, per-scope r
 
 - Unsupported edits and commands are not visible.
 - Each detailed report covers one source. A launch adds a `delegated_agent` gap. The group summary shows the child's evidence separately.
-- Only Go checks are recognized. pytest, cargo, npm and make are not interpreted; make, npm test and test-named scripts appear as ambiguous.
+- Only supported forms of Go, pytest, Cargo, JS/TS and JVM checks are recognized. A wrapper such as `make test` can leave the underlying command ambiguous.
 - The shell tokenizer is deliberately conservative. Some harmless commands are reported as unclassified gaps.
 - Codex `exec` scripts are read by a conservative scanner, not executed. Calls in loops, conditionals, callbacks and helpers are not interpreted. Nested results are recorded only as values the script printed, which are weaker evidence than a native result; a result printed while still running, or polled later through `write_stdin` or `wait`, is not linked.
 - Edits inside `exec` never have a recorded outcome; they count as possible edits.
