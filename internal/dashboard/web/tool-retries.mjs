@@ -35,7 +35,7 @@ export function toolRetries({events, partial}, report, {includeContent = false} 
         title = 'No identical tool retry recorded';
       }
       findings.push({kind:'retry', status, title, tone:status === 'tool_succeeded' ? 'neutral' : 'warning',
-        detail:tool + ' · Matches require the same tool and exact recorded input. Tool outcomes alone cannot verify tests or establish intent.',
+        detail:tool + ' · Matches require the same tool, exact recorded input and compatible directory context. Tool outcomes alone cannot verify tests or establish intent.',
         links});
     }
   }

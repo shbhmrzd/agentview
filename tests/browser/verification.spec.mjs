@@ -88,6 +88,52 @@ test('metadata-only verification explains the opt-in without another transcript 
   expect(requests).toEqual([]);
 });
 
+test('Codex turn contexts keep identical commands in different directories separate', async ({dashboard,page}) => {
+  const run = (turn_id, cwd, code, output) => [
+    {type:'turn_context',payload:{turn_id,cwd}},
+    item({type:'function_call',call_id:turn_id,name:'exec_command',arguments:'{"cmd":"go test ./..."}'}),
+    item({type:'function_call_output',call_id:turn_id,output:JSON.stringify({exit_code:code,output})}),
+  ];
+  await dashboard({'rollout-switch.jsonl':[
+    session('switch'), ...run('a','/one',1,'FAIL  one/pkg  0.01s'),
+    ...run('b','/two',0,'ok  two/pkg  0.01s'), message('Finished both runs.'),
+  ]});
+  await expect(page.locator('#timeline')).toContainText('Finished both runs.');
+  await page.locator('#verification-open').click();
+  const items = page.locator('#verification-dialog .verification-item');
+  await items.filter({hasText:'No matching retry recorded'}).click();
+  await expect(page.locator('#verification-evidence')).toContainText('Recorded context: /one');
+  await items.filter({hasText:'Go check passed'}).click();
+  await expect(page.locator('#verification-evidence')).toContainText('Recorded context: /two');
+  await expect(items.filter({hasText:'Matching rerun passed'})).toHaveCount(0);
+});
+
+test('Claude check in a different checkout does not recover a failure or support the final claim', async ({dashboard,page}) => {
+  const row = (cwd,role,content) => ({type:role, sessionId:'switch', cwd, message:{role,content}});
+  const run = (cwd,id,failed) => [
+    row(cwd,'assistant',[{type:'tool_use',id,name:'Bash',input:{command:'go test ./...'}}]),
+    row(cwd,'user',[{type:'tool_result',tool_use_id:id,is_error:failed,
+      content:failed ? 'FAIL  first/pkg  0.01s' : 'ok  second/pkg  0.01s'}]),
+  ];
+  await dashboard({'claude.jsonl':[
+    row('/first','user','Check both worktrees.'),
+    ...run('/first','a',true), ...run('/second','b',false), row('/second','assistant','All tests passed.'),
+  ]},true,'claude');
+  await expect(page.locator('#timeline')).toContainText('All tests passed.');
+  await page.locator('#verification-open').click();
+  const items = page.locator('#verification-dialog .verification-item');
+  await expect(items.filter({hasText:'Claim with separate check evidence'})).toHaveCount(1);
+  await expect(items.filter({hasText:'Matching rerun passed'})).toHaveCount(0);
+  await items.filter({hasText:'No matching retry recorded'}).click();
+  const evidence = page.locator('#verification-evidence');
+  await expect(evidence).toContainText('Recorded context: /first');
+  await expect(evidence).toContainText('FAIL  first/pkg');
+  await expect(evidence).not.toContainText('second/pkg');
+  await items.filter({hasText:'Go check passed'}).click();
+  await expect(evidence).toContainText('Recorded context: /second');
+  await expect(evidence).toContainText('ok  second/pkg');
+});
+
 test('Claude keeps a later narrow run separate from a check that predates an edit', async ({dashboard, page}) => {
   const row = (role, content) => ({type:role, sessionId:'demo-claude', message:{role, content}});
   const use = (id, name, input) => row('assistant', [{type:'tool_use', id, name, input}]);

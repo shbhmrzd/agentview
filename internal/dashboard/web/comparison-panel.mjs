@@ -75,6 +75,8 @@ function checkPanel(input, side, provenance, includeContent, evidence) {
       el('p','Requested directory · ' + (check.directory || 'Unknown')),
       el('p',check.runner + ' scope · ' + check.target + (check.run ? ' · Name filter ' + check.run : '')),
       el('p','Tool outcome · ' + outcome(check)));
+    if (check.contextDirectory === null) box.append(el('p','Directory context changed or is incomplete.','inv-gap'));
+    else if (!check.directory && check.contextDirectory) box.append(el('p','Recorded context · ' + check.contextDirectory));
     const counts = [];
     for (const [key,label] of [['noFiles','no test files'],['noTests','no tests to run'],
       ['cached','cached'],['ok','ok'],['failed','FAIL']]) {

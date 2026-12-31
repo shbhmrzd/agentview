@@ -1,9 +1,10 @@
-import {recordedChecks} from './check-evidence.mjs';
+import {checkScope, compatibleEdit, recordedChecks} from './check-evidence.mjs';
 
 // A successful tool return alone is insufficient. Require at least one
 // non-cached test summary and keep contradictory output inconclusive.
-export function checkState({outcome, lines, failureMarker}) {
+export function checkState({outcome, lines, failureMarker, contextDirectory}) {
   if (outcome?.status === 'failure') return 'failed';
+  if (contextDirectory === null) return 'unknown';
   if (outcome?.status !== 'success' || !lines || lines.failed || failureMarker) return 'unknown';
   if (lines.ok) return 'passed';
   if (lines.cached) return 'cached';
@@ -26,7 +27,9 @@ function links(item, label) {
 }
 
 function scope(check) {
-  return check.command + ' · ' + (check.directory || 'Directory unspecified') + '. ';
+  const context = check.contextDirectory === null ? 'Directory context changed or is incomplete' :
+    check.contextDirectory ? 'Recorded context: ' + check.contextDirectory : 'Directory unspecified';
+  return check.command + ' · ' + (check.directory && check.contextDirectory !== null ? check.directory : context) + '. ';
 }
 
 function checkItem(check) {
@@ -45,14 +48,14 @@ function retryItem(check, next, previous) {
   const first = links(check, 'Failed check');
   if (!next) {
     return {kind:'retry', status:'no_retry', title:'No matching retry recorded', tone:'warning',
-      detail:scope(check) + 'No later supported request matched this failed check in this read.', links:first};
+      detail:scope(check) + 'No later supported request matched this command and directory scope in this read.', links:first};
   }
   if (previous !== check) first.push(...links(previous, 'Last failure before rerun'));
   const state = checkState(next);
   const passed = state === 'passed', failed = state === 'failed';
   return {kind:'retry', status:passed ? 'retry_passed' : failed ? 'retry_failed' : 'retry_unknown',
     title:passed ? 'Matching rerun passed' : failed ? 'Matching rerun failed' : 'Rerun inconclusive',
-    detail:scope(check) + 'A later request matched the command and directory arguments. ' + descriptions[state],
+    detail:scope(check) + 'A later request matched the command and directory scope. ' + descriptions[state],
     tone:passed ? 'positive' : 'warning', links:[...first, ...links(next, 'Rerun')]};
 }
 
@@ -62,6 +65,11 @@ function editItem(check, edit, next) {
   if (!next) {
     return {kind:'edit', status:'edit_after_pass', title:'Edit after passing check', tone:'warning',
       detail:detail + 'No later supported matching rerun appears in this read.', links:evidence};
+  }
+  if (!compatibleEdit(next, edit)) {
+    return {kind:'edit', status:'edit_unverified', title:'Edit and rerun have separate directory evidence', tone:'warning',
+      detail:detail + 'Directory context differs or is incomplete. This rerun cannot verify the edit.',
+      links:[...evidence, ...links(next, 'Rerun')]};
   }
   const state = checkState(next);
   return {kind:'edit', status:state === 'passed' ? 'edit_rechecked' : 'edit_unverified',
@@ -161,7 +169,7 @@ export function verificationReport(history, {includeContent = false} = {}) {
   }
   const groups = new Map();
   for (const check of report.checks) {
-    const key = JSON.stringify([check.command, check.directory]);
+    const key = checkScope(check);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(check);
   }

@@ -25,6 +25,18 @@ test('tool recoveries stay separate from supported checks and require literal in
   assert.deepEqual(scan([...fail,...attempt('b','failure')]).map(item=>item.status), ['tool_failed','tool_no_retry']);
 });
 
+test('exact repeated inputs in conflicting directories retain evidence without inferring recovery', () => {
+  const at = (rows,context_cwd) => rows.map(e => ({...e,context_cwd}));
+  const first = at(fail,'/private-a');
+  assert.equal(scan([...first,...at(pass,'/private-a')])[0].status,'tool_succeeded');
+  for (const next of [at(pass,'/private-b'),pass,[...at([pass[0]],'/private-a'),{...pass[1],context_cwd:'/private-b'}]]) {
+    const [item] = scan([...first,...next]);
+    assert.equal(item.status,'uncertain');
+    assert.deepEqual(item.links.map(link => link.index),[0,1,2,3]);
+    assert.doesNotMatch(JSON.stringify(item),/private-/);
+  }
+});
+
 test('overlap, missing links, clipped requests, partial history and duplicate results cannot establish a retry outcome', () => {
   for (const rows of [
     [fail[0],pass[0],fail[1],pass[1]], [...fail,pass[0]], [...fail,{...pass[0],clipped:true},pass[1]],

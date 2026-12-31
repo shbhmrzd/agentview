@@ -76,6 +76,38 @@ test('a different directory or narrower check cannot recover or refresh a broad 
   assert.ok(statuses([...changed,c,result(c,0,'ok  p  (cached)')]).includes('edit_unverified'));
 });
 
+test('implicit directory hints separate failures, attempt counts and post-edit reruns', () => {
+  function pair(id, context_cwd, code, returned = context_cwd, explicit = false) {
+    const call = {...request(id), context_cwd};
+    if (!explicit) call.content = '{"cmd":"go test ./..."}';
+    return [call, {...result(call,code), context_cwd:returned}];
+  }
+  const first = pair('a','/one',1), elsewhere = pair('b','/two',0), same = pair('c','/one',0);
+  const mixed = report([...first,...elsewhere]);
+  assert.deepEqual(mixed.items.map(i => i.status), ['no_retry','passed']);
+  assert.deepEqual(mixed.items.map(indices), [[0,1],[2,3]]);
+  assert.match(mixed.items[0].detail,/Recorded context: \/one/);
+  assert.equal(mixed.checks[0].directory,null);
+  assert.deepEqual(report([...first,...elsewhere,...same]).checks.map(c => c.attempt),[1,1,2]);
+  assert.deepEqual(statuses([...first,...same]),['retry_passed']);
+  assert.deepEqual(statuses([...first,...pair('b',undefined,0)]),['no_retry','passed']);
+  assert.deepEqual(statuses([...first,...pair('b','/one',0,'/two')]),['no_retry','unknown']);
+  assert.deepEqual(statuses([...first,...pair('b',undefined,0,'/one')]),['no_retry','unknown']);
+  assert.deepEqual(statuses([...first,...pair('b','/one',0,null)]),['retry_passed']);
+  assert.deepEqual(statuses([...pair('a',undefined,1),...pair('b',undefined,0)]),['retry_passed']);
+  assert.deepEqual(statuses([...pair('a','/one',1,'/one',true),...pair('b','/two',0,'/two',true)]),['retry_passed']);
+  assert.deepEqual(statuses([...pair('a','/project',1),...pair('b','/project',0,'/project',true)]),['no_retry','passed']);
+  const change = {...edit('edit'),context_cwd:'/one'};
+  const base = [...pair('a','/one',0),change,result(change),...elsewhere];
+  assert.equal(report(base).checks[0].repeat,undefined);
+  assert.deepEqual(statuses(base),['edit_after_pass','passed']);
+  assert.equal(report([...base,...same]).checks[0].repeat,6);
+  assert.ok(statuses([...base,...same]).includes('edit_rechecked'));
+  const otherEdit = [...pair('a','/one',0),{...change,context_cwd:'/two'},result(change),...same];
+  assert.equal(report(otherEdit).checks[0].repeat,undefined);
+  assert.deepEqual(statuses(otherEdit),['edit_unverified']);
+});
+
 test('compare with the latest accepted edit, excluding failed and unconfirmed edits', () => {
   const a = request('a'), b = edit('b'), c = edit('c'), d = request('d');
   const base = [a,result(a),b];
