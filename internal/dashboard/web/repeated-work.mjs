@@ -123,3 +123,36 @@ export function analyzeRepeatedWork(events, {includeContent = false, partial = f
   if (includeContent && report.unavailable) warnings.push('Some requests lack complete tool names or arguments, or exceed matching limits.');
   return report;
 }
+
+// Only inspect the selected boundary in this validated read. Adjacent markers,
+// including partial headers, fence off other segments. Never rematch payloads.
+export function compactionEvidence(events, report, marker) {
+  const position = report.compactions.indexOf(marker);
+  if (position < 0 || report.analyzed !== events.length) return null;
+  const start = report.compactions[position - 1] ?? -1;
+  const end = report.compactions[position + 1] ?? events.length;
+  function nearest(step) {
+    const side = {user:null, usage:null};
+    for (let i = marker + step; i > start && i < end; i += step) {
+      if (events[i].kind === 'message.user') side.user ??= i;
+      if (events[i].kind === 'usage.snapshot') side.usage ??= i;
+      if (side.user != null && side.usage != null) break;
+    }
+    return side;
+  }
+  const matches = [];
+  for (const {tool, occurrences} of report.groups) {
+    let before;
+    for (const item of occurrences) {
+      if (item.request <= start) continue;
+      if (item.request >= end) break;
+      if (item.request < marker) before = item;
+      else {
+        if (before) matches.push({tool, before, after:item});
+        break;
+      }
+    }
+  }
+  matches.sort((a,b) => a.after.request - b.after.request);
+  return {before:nearest(-1), after:nearest(1), matches};
+}
