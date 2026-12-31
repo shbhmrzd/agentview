@@ -10,7 +10,7 @@ import {createAttention, failureLabel, failureTime} from './attention.mjs';
 import {createFailureTrail} from './failure-trail.mjs';
 import {createFailureTree} from './failure-tree-panel.mjs';
 import {createReveal} from './reveal.mjs';
-import {createInspector} from './inspector.mjs';
+import {createInspector, toolCardPreview} from './inspector.mjs';
 import {createActiveWork} from './active-work.mjs';
 import {createWorkspace} from './workspace.mjs';
 import {createOutline} from './outline.mjs';
@@ -728,6 +728,11 @@ function renderTimeline(force = false) {
       details.open = treeExpansion.get(details.dataset.key) || false;
       if (failures) details.classList.add('failure-card');
       const summary = failures ? failedToolSummary(e) : element('summary', '', `${e.kind === 'tool.requested' ? '↗ Tool call' : e.kind === 'tool.started' ? 'Tool execution started' : '↙ Tool result'} · ${e.tool || e.call_id || 'tool'}${e.error ? ' · error' : ''}${e.duration_ms != null ? ` · ${e.duration_ms} ms recorded gap` : ''}`);
+      const preview = !failures && toolCardPreview(e, session()?.agent, snapshot.include_content);
+      if (preview) {
+        summary.append(element('bdi', `tool-preview preview-${preview.kind}`, preview.label));
+        details.dataset.preview = preview.kind;
+      }
       const hidden = !$('reveal-open').hidden ? 'Payload hidden. Choose Reveal session content to inspect this source.' :
         failures ? 'Payload hidden. Run agentview serve --include-content separately to inspect it.' :
         'Payload hidden. Restart with --include-content to inspect it.';
