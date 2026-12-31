@@ -1,4 +1,49 @@
 import {prettyContent} from './helpers.mjs';
+import {literalObject, nativeOutcome} from './check-evidence.mjs';
+
+// Keep the expanded payload as the source of truth. A collapsed command is
+// an excerpt, never a runnable action; line breaks must not join commands.
+function excerpt(value, suffix = '') {
+  if (typeof value !== 'string' || !value.trim() ||
+      /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(value)) return;
+  const chars = Array.from(value.replace(/\r\n?|\n|\u2028|\u2029/g,' ↵ '));
+  const limit = 120 - suffix.length;
+  return (chars.length > limit ? chars.slice(0,limit - 1).join('') + '…' : chars.join('')) + suffix;
+}
+
+export function toolCardPreview(event, agent, includeContent) {
+  if (!['codex','claude'].includes(agent) || event.partial_record || event.inherited || event.checkpoint_replay) return;
+  const codex = agent === 'codex';
+  if (event.kind === 'tool.result') {
+    const outcome = nativeOutcome(event);
+    if (!outcome) return {label:'Outcome unknown', kind:'unknown'};
+    const label = event.outcome.exit_code != null ? `Exit ${event.outcome.exit_code}` :
+      outcome.status === 'failure' ? 'Tool failed' : 'Tool succeeded';
+    return {label, kind:outcome.status};
+  }
+  if (event.kind !== 'tool.requested' || includeContent !== true || event.captured !== true ||
+      event.clipped || typeof event.content !== 'string' || event.content.length > 8192) return;
+  const name = event.tool;
+  if (codex && event.native_type === 'response_item:custom_tool_call' && ['apply_patch','functions.apply_patch'].includes(name)) {
+    const lines = event.content.trimEnd().split(/\r?\n/);
+    if (lines[0] !== '*** Begin Patch' || lines.at(-1) !== '*** End Patch') return;
+    const paths = lines.filter(line => /^\*\*\* (?:Add|Update|Delete) File: .+/.test(line));
+    const label = excerpt(paths[0]?.slice(4), paths.length > 1 ? ` (+${paths.length - 1} more)` : '');
+    if (label) return {label, kind:'target'};
+    return;
+  }
+  if (event.native_type !== (codex ? 'response_item:function_call' : 'assistant')) return;
+  const input = literalObject(event.content);
+  if (!input) return;
+  if (codex ? ['exec_command','functions.exec_command'].includes(name) : name === 'Bash') {
+    if ('cmd' in input && 'command' in input) return;
+    const label = excerpt(codex ? input.cmd : input.command);
+    if (label) return {label, kind:'command'};
+  } else if (!codex && ['Read','Edit','Write','MultiEdit'].includes(name)) {
+    const label = excerpt(input.file_path);
+    if (label) return {label, kind:'target'};
+  }
+}
 
 // Use the observer's recorded request reference, never proximity or a reused
 // call ID. An embedded excerpt can cover a request outside the current page.

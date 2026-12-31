@@ -35,6 +35,7 @@ type historyRead struct {
 	parentAnchor  string // Most recent visible prompt before any uninterpreted record.
 	parentSession string
 	anchorFound   bool
+	includeUsage  bool
 	trace         bool
 	finishedTrace bool      // guarded by Server.historyMu
 	touched       time.Time // guarded by Server.historyMu
@@ -84,6 +85,15 @@ func (h *historyRead) entry(e observe.Event) (Entry, bool) {
 	}
 	if e.Agent == "codex" {
 		h.codexContext.advance(e)
+	}
+	if h.includeUsage && e.Kind == "usage.snapshot" && e.Usage != nil && !e.Inherited && !e.PartialRecord {
+		// Project counters and provenance only. A Claude report can originate
+		// in the same native row as private content or a tool request.
+		return Entry{
+			ID: e.ID, Kind: e.Kind, NativeType: e.NativeType, Source: e.Source,
+			Time: e.OccurredAt, TimeStatus: e.TimeStatus, ObservedAt: e.ObservedAt,
+			Usage: e.Usage, UsageBasis: e.UsageBasis, ContextWindow: e.AgentContext.ContextWindow,
+		}, true
 	}
 	var prompt, failure string
 	if h.query.outline() || h.query.Anchor != "" && !h.anchorFound {
@@ -258,7 +268,12 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	includeUsage := r.URL.Query().Has("usage")
 	if session.CaptureMode == "snapshot_observation" {
+		if includeUsage {
+			writeAPIError(w, 400, "invalid_query", "Usage history requires a supported transcript.", "refresh")
+			return
+		}
 		if r.URL.Query().Has("consequences") {
 			writeAPIError(w, 400, "invalid_query", "Failure tracing requires a supported transcript.", "refresh")
 			return
@@ -279,6 +294,11 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 	query := historyQuery{Participant: r.URL.Query().Get("participant"), Anchor: r.URL.Query().Get("anchor"), Child: r.URL.Query().Get("child"), Answer: r.URL.Query().Get("answer"), Text: strings.ToLower(strings.TrimSpace(r.URL.Query().Get("query"))), Kind: r.URL.Query().Get("kind"), Call: r.URL.Query().Get("call"), AfterCall: r.URL.Query().Get("after_call")}
 	trace := r.URL.Query().Has("consequences")
 	supported := session.Agent == "codex" || session.Agent == "claude"
+	if includeUsage && (!supported || trace || len(r.URL.Query()["usage"]) != 1 || r.URL.Query().Get("usage") != "1" ||
+		r.URL.Query().Has("cursor") || query != (historyQuery{})) {
+		writeAPIError(w, 400, "invalid_query", "Request usage on a new unfiltered Claude Code or Codex transcript read.", "refresh")
+		return
+	}
 	if trace && (!supported || len(r.URL.Query()["consequences"]) != 1 || r.URL.Query().Get("consequences") != "1" ||
 		r.URL.Query().Has("cursor") || query != (historyQuery{})) {
 		writeAPIError(w, 400, "invalid_query", "Start a failure trace on an unfiltered Claude Code or Codex transcript.", "refresh")
@@ -381,7 +401,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, session Session
 			return
 		}
 		key = rand.Text()
-		h = &historyRead{id: session.ID, trace: trace, pager: pager, query: query, followup: followup, owner: expectedOwner(session, query)}
+		h = &historyRead{id: session.ID, trace: trace, includeUsage: includeUsage, pager: pager, query: query, followup: followup, owner: expectedOwner(session, query)}
 		// Give ordinary history and both failure searches a direct link to
 		// the same investigation. Only the explicit trace groups tool inputs.
 		if supported && ((!query.active() && query.Anchor == "") || query.Kind == "recorded-failures" || query.Kind == "failures") {

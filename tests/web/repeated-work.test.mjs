@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {analyzeRepeatedWork} from '../../internal/dashboard/web/repeated-work.mjs';
+import {analyzeRepeatedWork, compactionEvidence} from '../../internal/dashboard/web/repeated-work.mjs';
 
 const source = {kind:'jsonl', reader_id:'reader', path:'/synthetic', generation:1};
 const request = (id, tool = 'exec_command', content = '{"cmd":"go test ./..."}') => ({
@@ -13,6 +13,49 @@ const result = (id, status = 'unknown') => ({
 const reply = (...ids) => ({kind:'message.assistant', preceding_calls:ids});
 const history = events => events.map((e, i) => Object.freeze({source:{...source, offset:100*i}, id:'e'+i, ...e}));
 const analyze = (events, options) => analyzeRepeatedWork(history(events), {includeContent:true, ...options});
+
+test('a compaction compares only adjacent segments and links the closest exact requests', () => {
+  const marker = {kind:'context.compacted'}, user = {kind:'message.user'}, usage = {kind:'usage.snapshot'};
+  const events = history([
+    user, request('old','Read'), marker, user, usage, user, request('a'), request('b'), result('b','failure'),
+    marker, request('c'), result('c','success'), request('d'), request('new','Read'), usage, usage,
+    {...marker, partial_record:true}, user, request('later'),
+  ]);
+  const report = analyzeRepeatedWork(events, {includeContent:true, partial:true});
+  const audit = compactionEvidence(events,report,9);
+  assert.deepEqual(audit.before,{user:5,usage:4});
+  assert.deepEqual(audit.after,{user:null,usage:14});
+  assert.equal(audit.matches.length,1);
+  const [{before,after}] = audit.matches;
+  assert.deepEqual([before.request,before.result,before.outcome],[7,8,'failure']);
+  assert.deepEqual([after.request,after.result,after.outcome],[10,11,'success']);
+  assert.equal(compactionEvidence(events,report,7),null);
+  assert.equal(compactionEvidence(events.slice(1),report,9),null);
+  assert.doesNotMatch(JSON.stringify(audit), /go test|request-b/);
+});
+
+test('a changed argument is not a match and duplicate results stay unavailable across a marker', () => {
+  const events = history([request('a'), result('a','failure'), request('x','Read','file1'),
+    {kind:'context.compacted'}, request('y','Read','file2'), request('b'), result('a','success')]);
+  const report = analyzeRepeatedWork(events,{includeContent:true});
+  const {matches} = compactionEvidence(events,report,3);
+  assert.equal(matches.length,1);
+  assert.equal(matches[0].before.result,null);
+  assert.equal(matches[0].after.result,null);
+  assert.match(matches[0].before.gap,/Reused/);
+  assert.equal(matches[0].after.retryCandidate,false);
+});
+
+test('metadata-only compactions keep index zero, empty segments and no payload matches', () => {
+  const marker = {kind:'context.compacted'};
+  const events = history([{kind:'message.user'},request('a'),marker,marker,request('b'),marker]);
+  const report = analyzeRepeatedWork(events);
+  assert.deepEqual(compactionEvidence(events,report,2), {
+    before:{user:0,usage:null}, after:{user:null,usage:null}, matches:[],
+  });
+  assert.deepEqual(compactionEvidence(events,report,5).after,{user:null,usage:null});
+  assert.deepEqual(compactionEvidence(events,report,3).matches,[]);
+});
 
 test('a failed command followed by the same request is a candidate with links in source order', () => {
   const events = history([
