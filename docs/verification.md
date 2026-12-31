@@ -66,17 +66,17 @@ Only tool requests before the anchor are analyzed as checks and edits. Some reco
 
 ## Recognized checks
 
-Only `go test`, `go build` and `go vet` are recognized. A check's outcome is established only for this shell form:
+For Go, `go test`, `go build` and `go vet` are recognized in this shell form:
 
 ```
 [cd DIR &&] [VAR=value ...] go test|build|vet ARGS [2>&1]
 ```
 
-Everything else that runs a check is **ambiguous**, with the reason recorded. This includes:
+Unsupported command forms are **ambiguous**, with the reason recorded. These include:
 
 - a pipe, `;`, `||`, a second `&&`, `$(…)`, backticks, a background `&`, a subshell or a heredoc;
 - output redirection other than `2>&1`;
-- a wrapper: `make`, `bash -c`, `sh -c`, `timeout`, `env`, `npm test`, or a script named like `test`, `check` or `ci`;
+- a wrapper: `make`, `bash -c`, `sh -c`, `timeout`, `env`, or an unrecognized script named like `test`, `check` or `ci`;
 - a check inside a Codex `exec` script whose exit code was not recorded (see [Codex exec scripts](#codex-exec-scripts));
 - shell expansion in an argument, `-C`, or `-args`;
 - a flag under which the checks do not run, or run through another program: `-n`, `-c`, `-exec`, `-toolexec`, `-vettool`, and `go vet -json` (which exits 0 with findings);
@@ -98,6 +98,8 @@ Shell tools: Claude `Bash` (`command`), Codex `exec_command`/`shell` (`cmd` or `
 | `not_a_result` | No result before the anchor, a Claude `run_in_background` launch, an interruption, permission denial, timeout or manual backgrounding notice, no `is_error` flag, no recorded exit code, or a successful `go test` whose output has no package result line (`ok`, `?` or `FAIL`) |
 
 A `go test` pass needs a package line with an elapsed time or cache marker, such as `ok example/pkg 0.2s`. A failure marker or a truncation notice contradicts an apparent success and keeps the outcome ambiguous. With `go test -json`, the package lines are read from the events' `Output` fields.
+
+For `node --test` and supported package scripts such as `npm test`, an individual TAP `ok` can mean `# SKIP` or `# TODO`. AgentView checks the Node TAP or spec totals. A successful run with only skips or TODOs is `ran_no_tests`. At least one test must pass, with consistent totals and no failures or cancellations. Missing or conflicting totals cannot establish a pass.
 
 Every check with an outcome carries its basis:
 
@@ -253,7 +255,7 @@ The text output is compact and grouped: anchor, last supported edit, per-scope r
 
 - Unsupported edits and commands are not visible.
 - Each detailed report covers one source. A launch adds a `delegated_agent` gap. The group summary shows the child's evidence separately.
-- Only Go checks are recognized. pytest, cargo, npm and make are not interpreted; make, npm test and test-named scripts appear as ambiguous.
+- Only supported forms of Go, pytest, Cargo, JS/TS and JVM checks are recognized. A wrapper such as `make test` can leave the underlying command ambiguous.
 - The shell tokenizer is deliberately conservative. Some harmless commands are reported as unclassified gaps.
 - Codex `exec` scripts are read by a conservative scanner, not executed. Calls in loops, conditionals, callbacks and helpers are not interpreted. Nested results are recorded only as values the script printed, which are weaker evidence than a native result; a result printed while still running, or polled later through `write_stdin` or `wait`, is not linked.
 - Edits inside `exec` never have a recorded outcome; they count as possible edits.
