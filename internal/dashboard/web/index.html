@@ -36,11 +36,24 @@
     <section class="detail-panel" aria-label="Selected session">
       <div id="empty-detail" class="empty-detail"><span class="empty-icon">▤</span><h2>Your conversations live here</h2><p>Select a conversation to explore its agents<br>or follow new activity.</p></div>
       <div id="selected-detail" hidden>
-        <div class="detail-heading"><div><div class="eyebrow" id="detail-provider"></div><h2 id="detail-project"></h2><div id="detail-id" class="mono"></div></div><div class="reveal-actions"><span id="detail-status" class="badge"></span><button id="reveal-open" aria-haspopup="dialog" aria-controls="reveal-dialog" hidden>Reveal session content</button></div></div>
+        <div class="detail-heading">
+          <div class="session-identity">
+            <div class="eyebrow" id="detail-provider"></div>
+            <h2 id="detail-project"></h2>
+            <div id="detail-title" hidden></div>
+            <div id="detail-branch" class="mono" hidden></div>
+            <div class="session-resume">
+              <div id="detail-id" class="mono"></div>
+              <button id="copy-resume" class="agent-node" hidden>Copy resume command</button>
+            </div>
+            <div id="resume-feedback" role="status"></div>
+          </div>
+          <div class="reveal-actions"><span id="detail-status" class="badge"></span><button id="reveal-open" aria-haspopup="dialog" aria-controls="reveal-dialog" hidden>Reveal session content</button></div>
+        </div>
         <div id="activity-hint" class="activity-hint"></div>
         <div id="agent-family" class="agent-family" aria-label="Agents in this session"></div>
         <div id="metric-strip" class="metric-strip"></div>
-        <div class="detail-tabs"><button id="history-tab" class="active">History</button><button id="live-tab"><span id="live-label">Live activity</span> <span id="live-count">0</span></button><button id="agents-tab">Agent tree</button><button id="failure-tree-open" aria-haspopup="dialog" aria-controls="failure-tree" hidden>Failure tree</button><button id="metrics-tab">Metrics</button><button id="verification-open" aria-haspopup="dialog" aria-controls="verification-dialog" hidden>Verification</button><button id="work-open" aria-haspopup="dialog">Repeated work</button><button id="export-investigation" title="Download structural evidence with content removed and identifiers aliased">Export redacted evidence</button><button id="refresh-history" class="refresh">↻ Refresh</button></div>
+        <div class="detail-tabs"><button id="history-tab" class="active">History</button><button id="files-tab" aria-controls="files-view" hidden>Files &amp; Diffs</button><button id="live-tab"><span id="live-label">Live activity</span> <span id="live-count">0</span></button><button id="agents-tab">Agent tree</button><button id="failure-tree-open" aria-haspopup="dialog" aria-controls="failure-tree" hidden>Failure tree</button><button id="metrics-tab">Metrics</button><button id="verification-open" aria-haspopup="dialog" aria-controls="verification-dialog" hidden>Verification</button><button id="work-open" aria-haspopup="dialog">Repeated work</button><button id="export-investigation" title="Download structural evidence with content removed and identifiers aliased">Export redacted evidence</button><button id="refresh-history" class="refresh">↻ Refresh</button></div>
         <form id="trace-filters" class="trace-filters" role="search" aria-label="Trace search">
           <label><span class="sr-only">Event type</span><select id="event-type"><option value="all">All events</option><option value="message.">Messages</option><option value="tool.">Tools</option><option value="failures">Failures</option><option value="recorded-failures">Counted failures</option><option value="context.">Context changes</option><option value="coordination">Coordination</option><option value="turn.">Turns</option></select></label>
           <input id="trace-search" type="search" placeholder="Find in this trace" aria-label="Find in this trace">
@@ -59,6 +72,7 @@
           </div>
         </details>
         <div id="view-note" class="view-note"></div>
+        <section id="files-view" aria-label="Files and diffs" hidden></section>
         <div id="timeline" class="timeline" aria-live="off"></div>
         <details class="source-info"><summary>Source details</summary><dl><dt>Working directory</dt><dd id="detail-directory"></dd><dt>Transcript</dt><dd id="detail-path"></dd><dt>Process state</dt><dd>Unknown — file activity does not establish whether an agent is running.</dd></dl></details>
       </div>

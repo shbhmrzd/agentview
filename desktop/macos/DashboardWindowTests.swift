@@ -37,6 +37,9 @@ func checkDashboardRoutes(_ snapshot: Snapshot, failure: URL, replacement: Snaps
     let input = #"{"active":"\#(key)","tabs":[{"key":"\#(key)","mode":"live","title":"secret"}]}"#
     let safe = WorkspaceTabs.validated(Data(input.utf8))!
     precondition(!String(decoding: safe, as: UTF8.self).contains("secret"))
+    let filesTab = input.replacingOccurrences(of: "live", with: "files")
+    let savedFiles = WorkspaceTabs.validated(Data(filesTab.utf8))!
+    precondition(!String(decoding: savedFiles, as: UTF8.self).contains("secret"))
     for invalid in [input.replacingOccurrences(of: "live", with: "secret"),
                     input.replacingOccurrences(of: key, with: "private-session"), "{}"] {
         precondition(WorkspaceTabs.validated(Data(invalid.utf8)) == nil)
