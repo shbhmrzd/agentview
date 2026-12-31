@@ -139,13 +139,6 @@ type distance struct {
 }
 
 func compareCommits(ctx context.Context, git gitClient, dir, base, oid string) distance {
-	if _, err := git.run(ctx, dir, "merge-base", base, oid); err != nil {
-		reason := gapFor(err, "comparison_failed")
-		if errors.Is(err, errGitMiss) {
-			reason = "unrelated"
-		}
-		return distance{gap: reason}
-	}
 	out, err := git.run(ctx, dir, "rev-list", "--left-right", "--count", base+"..."+oid, "--")
 	if err != nil {
 		return distance{gap: gapFor(err, "comparison_failed")}
@@ -153,8 +146,21 @@ func compareCommits(ctx context.Context, git gitClient, dir, base, oid string) d
 	left, right, ok := strings.Cut(strings.TrimSuffix(string(out), "\n"), "\t")
 	a, ea := strconv.ParseUint(right, 10, strconv.IntSize-1)
 	b, eb := strconv.ParseUint(left, 10, strconv.IntSize-1)
-	if !ok || ea != nil || eb != nil {
+	// Equal tips were handled in measure. Two distinct commits cannot
+	// both be reachable from one another.
+	if !ok || ea != nil || eb != nil || a == 0 && b == 0 {
 		return distance{gap: "comparison_failed"}
+	}
+	// If one side has no unique commits, its tip is reachable from the
+	// other side. Only two nonempty sides can describe unrelated histories.
+	if a > 0 && b > 0 {
+		if _, err := git.run(ctx, dir, "merge-base", base, oid); err != nil {
+			reason := gapFor(err, "comparison_failed")
+			if errors.Is(err, errGitMiss) {
+				reason = "unrelated"
+			}
+			return distance{gap: reason}
+		}
 	}
 	return distance{ahead: int(a), behind: int(b)}
 }

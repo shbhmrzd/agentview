@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-func repo(t *testing.T, commit bool) string {
+func repo(t testing.TB, commit bool) string {
 	t.Helper()
 	home := t.TempDir()
 	// Keep system Git LFS filters out of the fixture without relaxing the
@@ -39,7 +39,7 @@ func repo(t *testing.T, commit bool) string {
 	return dir
 }
 
-func setupGit(t *testing.T, dir string, args ...string) string {
+func setupGit(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "core.hooksPath=/dev/null"}, args...)...)
 	cmd.Dir = dir

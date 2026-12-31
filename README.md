@@ -24,6 +24,8 @@ make build
    ```sh
    ./bin/agentview review --include-content --latest
    ```
+   To locate changed workflow, build, or test files without enabling transcript analysis, run `./bin/agentview review --policy-paths`. The policy scan compares the local checkout to the base, so generated files in ignored directories can appear even when Git reports a clean checkout. Paths are relative to the checkout and hidden by default.
+
    Recognized check runners: **Go** (`go test/build/vet`), **Python** (`pytest`), **Rust** (`cargo test/check/clippy`), **JS/TS** (`npm`/`pnpm`/`yarn` test, `node --test`, `vitest`, `jest`, `playwright`), and **JVM** (`mvn`, `gradle`). Exit code `0` alone never counts as a pass without a runner summary.
 3. **Open the live browser cockpit** (or macOS menu-bar companion with `make desktop && open bin/AgentView.app`):
    ```sh
@@ -123,6 +125,8 @@ Requires macOS 13+, Go and Xcode command line tools. The bundled observer defaul
 Open **Needs attention → View failures** in a Claude Code or Codex session. Choose **What happened next** on a failed result. Compare the original attempt with later calls, follow a delegation and see whether the agent claimed completion. If a command failed, succeeded and then failed again, the latest matching failure stays visible.
 
 The Mac companion can compare exact recorded inputs without displaying them. Start the dashboard with `--include-content` to inspect payloads, follow confirmed child links and check possible completion claims. [Walk through a failure investigation](docs/debugging.md#follow-a-failure).
+
+In **History** and **Live activity**, collapsed Codex and Claude Code tool cards show recorded exits or tool outcomes. With `--include-content`, supported requests also preview the command or file target. Previews stop at 120 characters and mark line breaks with `↵`. Expand a card for the payload or choose **Inspect** for its linked result. Exit 0 alone does not prove that tests passed.
 
 A worker failed and the main agent says “All tests passed.” Choose **Agent tree → Failure tree** or **Trace across agents** on the failed result to compare retries, delivered answers and ancestor claims. [Try the four-agent example](docs/debugging.md#trace-a-failure-across-agents).
 

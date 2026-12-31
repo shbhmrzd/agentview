@@ -22,6 +22,11 @@ const (
 )
 
 type Entry struct {
+	// Only present on opt-in history reads for context investigations.
+	Usage         *observe.TokenUsage `json:"usage,omitempty"`
+	UsageBasis    string              `json:"usage_basis,omitempty"`
+	ContextWindow *int64              `json:"context_window,omitempty"`
+
 	FailureRef         string `json:"failure_ref,omitempty"`
 	InputGroup         string `json:"input_group,omitempty"`
 	Inherited          bool   `json:"inherited,omitempty"`
