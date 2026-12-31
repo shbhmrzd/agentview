@@ -3,6 +3,7 @@ import {createTour} from './tour.mjs';
 import {groupConversations, visibleConversations, conversationActivity, shortID} from './conversations.mjs';
 import {createInvestigation} from './investigation.mjs';
 import {createWorkFindings} from './work-findings.mjs';
+import {createFilesPanel} from './files-panel.mjs';
 import {createReplay} from './replay-panel.mjs';
 import {createVerification, supportsVerification} from './verification-panel.mjs';
 import {createAttention, failureLabel, failureTime} from './attention.mjs';
@@ -37,6 +38,7 @@ let tourStorage, everConnected = false;
 try { tourStorage = localStorage; } catch { /* Private browser settings may disable storage. */ }
 const tour = createTour({document, storage: tourStorage, getContext: () => ({sessions: snapshot.sessions.length, includeContent: snapshot.include_content, agent: session()?.agent, hasRovo: snapshot.roots.some(root => root.agent === 'rovo')})});
 const outline = createOutline({document, api, onJump: anchor => loadHistory('', anchor)});
+const filesPanel = createFilesPanel({api, pane:$('files-view'), provenance});
 
 const verification = createVerification({api, inventory: () => connected ? snapshot : null,
   selected: () => selected, provenance, replay: source => replay.open(source)});
@@ -114,6 +116,7 @@ function setOverview(show) {
     // Stop detail reads and revoke private content on return to the overview.
     sessionLink = null;
     reveal.hide();
+    filesPanel.clear();
     inspector.close();
     historyController?.abort();
     historyVersion++;
@@ -466,7 +469,7 @@ function renderList() {
   // A filter must not leave an unrelated, hidden selection in the detail pane.
   if (!rows.some(ownsSelection)) {
     if (rows.length && allowDefaultSelection) { if (grouped) selectConversation(rows[0]); else selectSession(rows[0].id); }
-    else { reveal.hide(); inspector.close(); selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; workspace.refresh(); }
+    else { reveal.hide(); filesPanel.clear(); inspector.close(); selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; workspace.refresh(); }
   }
 }
 
@@ -478,6 +481,16 @@ function selectConversation(conversation) {
 
 function renderHeading() {
   reveal.refresh();
+  const source = snapshot.sessions.find(row => row.id === selected);
+  if (mode === 'files' && source && !supportsVerification(source)) mode = 'history';
+  const files = mode === 'files';
+  $('files-tab').hidden = !supportsVerification(source);
+  $('files-tab').classList.toggle('active', files);
+  $('files-tab').setAttribute('aria-pressed', String(files));
+  $('files-view').hidden = !files;
+  $('timeline').hidden = files;
+  if (files) filesPanel.show(connected ? source : null, snapshot.include_content);
+  else filesPanel.clear();
   workspace.refresh();
   const s = session(); if (!s) return;
   // A jump belongs to the History view that initiated it.
@@ -519,10 +532,10 @@ function renderHeading() {
   $('trace-search').placeholder = isSnapshot ? 'Filter this snapshot window' : 'Find in this trace';
   $('history-tab').classList.toggle('active', mode === 'history');
   $('live-tab').classList.toggle('active', mode === 'live');
-  $('refresh-history').hidden = mode !== 'history';
+  $('refresh-history').hidden = mode !== 'history' && !files;
   $('metrics-tab').classList.toggle('active', mode === 'metrics');
   $('agents-tab').classList.toggle('active', mode === 'agents');
-  $('trace-filters').hidden = mode === 'metrics' || mode === 'agents';
+  $('trace-filters').hidden = mode === 'metrics' || mode === 'agents' || files;
   outline.update(selected, mode === 'history' && snapshot.include_content && !isSnapshot && s.agent !== 'copilot', s.generation);
   $('clear-session-search').hidden = !Object.keys(historyQuery).length;
   $('clear-session-search').textContent = historyQuery.anchor ? 'Show from beginning' : 'Clear session search';
@@ -577,6 +590,12 @@ function failedToolSummary(e) {
 
 function renderTimeline(force = false) {
   renderHeading();
+  if (mode === 'files') {
+    lastTimeline = '';
+    inspector.reset([], selected, mode);
+    $('view-note').textContent = 'Recorded edit requests, not a Git diff. Tool results do not prove what is on disk. Shell commands are excluded. Refresh for new edits.';
+    return;
+  }
   const text = $('trace-search').value;
   // The server already matched the submitted text. Only preview subsequent edits locally.
   const pageFilter = mode === 'history' && text === currentHistory?.submittedText ? '' : text;
@@ -1036,6 +1055,7 @@ $('window').addEventListener('change', () => {
 });
 $('recent-summary').addEventListener('click', () => { provider = 'all'; $('search').value = ''; $('window').value = 'updates'; showUpdatedActivity(); });
 $('history-tab').addEventListener('click', () => { mode = 'history'; if (!currentHistory) loadHistory(); else renderTimeline(true); });
+$('files-tab').addEventListener('click', () => { mode = 'files'; renderTimeline(true); });
 $('metrics-tab').addEventListener('click', () => { mode = 'metrics'; renderTimeline(true); });
 $('agents-tab').addEventListener('click', () => { mode = 'agents'; renderTimeline(true); loadAgentTree(); });
 $('event-type').addEventListener('change', () => renderTimeline(true));
@@ -1072,6 +1092,7 @@ $('clear-session-search').addEventListener('click', () => searchSession({}));
 $('cancel-history').addEventListener('click', () => { historyController?.abort(); });
 
 $('refresh-history').addEventListener('click', () => {
+  if (mode === 'files') { filesPanel.clear(); renderTimeline(true); return; }
   outline.reset();
   loadHistory();
 });
