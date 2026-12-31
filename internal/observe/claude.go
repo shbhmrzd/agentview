@@ -20,6 +20,8 @@ func (n *claudeDecoder) Decode(r Record, base Event) []Event {
 		Message    json.RawMessage `json:"message"`
 		AgentID    string          `json:"agentId"`
 		Effort     string          `json:"effort"`
+		Version    string          `json:"version"`
+		GitBranch  string          `json:"gitBranch"`
 
 		ToolUseResult json.RawMessage `json:"toolUseResult"`
 	}
@@ -41,6 +43,12 @@ func (n *claudeDecoder) Decode(r Record, base Event) []Event {
 	}
 	if row.Effort != "" {
 		n.debug.Effort = row.Effort
+	}
+	if row.Version != "" {
+		n.debug.CLIVersion = row.Version
+	}
+	if row.GitBranch != "" {
+		n.debug.GitBranch = row.GitBranch
 	}
 	base.NativeID, base.ParentID = row.UUID, row.ParentUUID
 	switch row.Type {

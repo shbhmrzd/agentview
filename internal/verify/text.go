@@ -58,7 +58,7 @@ func WriteText(w io.Writer, r Report) error {
 		}
 	}
 	if len(r.Scopes) == 0 {
-		line("Checks by scope: no recognized go test, go build or go vet check before the anchor.")
+		line("Checks by scope: no recognized check before the anchor.")
 	} else {
 		line("Checks by scope:")
 	}
