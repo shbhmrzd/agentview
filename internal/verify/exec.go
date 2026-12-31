@@ -1257,7 +1257,7 @@ func execOutcome(c *Check, s execScript, call execCall, out execOutput, jsonOutp
 			c.Outcome, c.Reason = OutcomeAmbiguous, reasonExecPrintedFail
 			return
 		}
-		goResult(c, code != 0, finished[0].output, jsonOutput)
+		applyCheckResult(c, code != 0, finished[0].output, jsonOutput)
 		return
 	case len(finished) == 0 && running == 1:
 		c.Outcome, c.Reason = OutcomeNotResult, reasonExecPrintedRun
