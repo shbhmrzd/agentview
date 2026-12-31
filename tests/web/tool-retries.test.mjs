@@ -33,3 +33,23 @@ test('overlap, missing links, clipped requests, partial history and duplicate re
   assert.deepEqual(scan([...fail,...pass],{gaps:['partial history']}),[]);
   assert.deepEqual(toolRetries({events:[{get content(){throw Error('read');}}]}, {gaps:[],checks:[]}),[]);
 });
+
+test('tool retries preserve later results without inferring recovery across tasks', () => {
+  for (const kind of ['message.user','context.compacted','turn.interrupted','agent.message']) {
+    const [item] = scan([...fail,{id:'boundary',kind},...pass]);
+    assert.equal(item.status,'retry_boundary');
+    assert.equal(item.tone,'warning');
+    assert.deepEqual(item.links.map(link => link.index),[0,1,2,3,4]);
+    assert.match(item.detail,/success/);
+  }
+  const [changed] = scan([...fail.map(e=>({...e,turn_id:'a'})),...pass.map(e=>({...e,turn_id:'b'}))]);
+  assert.equal(changed.status,'retry_boundary');
+  assert.deepEqual(changed.links.map(link=>link.index),[0,1,2,3]);
+  assert.equal(scan([...fail,{id:'reply',kind:'message.assistant'},...pass])[0].status,'tool_succeeded');
+  const marker = {id:'prompt',kind:'message.user'};
+  assert.match(scan([...fail,pass[0],marker,pass[1]])[0].title,/uncertain/i);
+  assert.equal(scan([...fail,marker,pass[0]])[0].status,'uncertain');
+  assert.deepEqual(scan([...fail,marker,...pass],{gaps:['partial history']}),[]);
+  assert.deepEqual(scan([...fail,marker,...attempt('c','failure'),...pass]).map(item=>item.status),
+    ['retry_boundary','tool_succeeded']);
+});

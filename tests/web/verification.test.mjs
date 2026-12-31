@@ -60,6 +60,54 @@ test('same-command reruns require a later request and keep exact record links', 
   assert.deepEqual(indices(chain.items[0]), [0,1,2,3,4,5]);
 });
 
+test('a matching check across a task boundary is evidence, not a successful retry', () => {
+  const a = request('a'), b = request('b'), c = request('c');
+  for (const kind of ['message.user','context.compacted','turn.started','turn.ended','turn.interrupted','agent.message']) {
+    const marker = {kind,id:'marker'};
+    const rows = [a,result(a,1),marker,b,result(b)];
+    const [item] = report(rows).items;
+    assert.equal(item.status,'retry_boundary',kind);
+    assert.deepEqual(indices(item),[0,1,2,3,4]);
+    assert.equal(item.tone,'warning');
+    assert.match(item.detail,/passing test/);
+    assert.deepEqual(statuses([a,result(a,1),marker,b,result(b,1),c,result(c)]),['retry_boundary','retry_passed']);
+    assert.deepEqual(statuses([a,result(a,1),b,result(b,1),marker,c,result(c)]),['retry_boundary']);
+    assert.deepEqual(statuses([a,result(a),marker,edit('x'),result(edit('x')),b,result(b)]),['edit_rechecked']);
+    assert.deepEqual(report(rows,{partial:true}).items.map(i => i.status),['partial','partial']);
+    assert.deepEqual(verificationReport(history(rows)).items,[]);
+  }
+  const turns = report([{...a,turn_id:'one'},result(a,1),{...b,turn_id:'two'},result(b)]);
+  assert.equal(turns.items[0].status,'retry_boundary');
+  assert.deepEqual(indices(turns.items[0]),[0,1,2,3]);
+  const marker = {kind:'message.user',id:'task'};
+  const other = request('other','go test ./...','/other');
+  assert.deepEqual(statuses([a,result(a,1),marker,other,result(other)]),['no_retry','passed']);
+  assert.deepEqual(statuses([marker,a,result(a,1),b,result(b)]),['retry_passed']);
+  const incomplete = report([a,result(a,1),marker,b]).items[0];
+  assert.equal(incomplete.status,'retry_boundary');
+  assert.deepEqual(indices(incomplete),[0,1,2,3]);
+  assert.match(incomplete.detail,/No result/);
+});
+
+test('a request spanning a prompt or sharing its record cannot establish retry order', () => {
+  const a = request('a'), b = request('b'), marker = {kind:'message.user',id:'prompt'};
+  for (const rows of [[a,marker,result(a,1),b,result(b)],[a,result(a,1),b,marker,result(b)]]) {
+    const [item] = report(rows).items;
+    assert.equal(item.status,'retry_boundary');
+    assert.match(item.title,/uncertain/i);
+  }
+  const rows = history([marker,a,result(a,1),b,result(b)]);
+  rows.events[1].source.offset = rows.events[0].source.offset;
+  const [item] = verificationReport(rows,{includeContent:true}).items;
+  assert.equal(item.status,'retry_boundary');
+  assert.match(item.title,/uncertain/i);
+  const trailing = history([a,result(a,1),b,result(b),marker]);
+  trailing.events[4].source.offset = trailing.events[3].source.offset;
+  const [last] = verificationReport(trailing,{includeContent:true}).items;
+  assert.match(last.title,/uncertain/i);
+  assert.deepEqual(indices(last),[0,1,2,3,4]);
+});
+
 test('a different directory or narrower check cannot recover or refresh a broad check', () => {
   const a = request('a'), b = edit('b'), narrow = request('n','go test -run One ./pkg'),
     other = request('o','go test ./...','/elsewhere'), c = request('c');

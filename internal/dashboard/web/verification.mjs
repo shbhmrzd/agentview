@@ -1,5 +1,7 @@
 import {recordedChecks} from './check-evidence.mjs';
 
+import {retryBoundary} from './failure-recovery.mjs';
+
 // A successful tool return alone is insufficient. Require at least one
 // non-cached test summary and keep contradictory output inconclusive.
 export function checkState({outcome, lines, failureMarker}) {
@@ -70,9 +72,19 @@ function editItem(check, edit, next) {
     links:[...evidence, ...links(next, 'Rerun')]};
 }
 
+export function boundaryItem({index, uncertain}, evidence, subject, outcome) {
+  if (!evidence.some(link => link.index === index)) {
+    evidence.push({label:'Task boundary',index});
+    evidence.sort((a,b) => a.index - b.index);
+  }
+  return {kind:'retry', status:'retry_boundary', tone:'warning',
+    title:uncertain ? 'Retry order uncertain at task boundary' : 'Matching ' + subject + ' across a task boundary',
+    detail:'The records do not establish a retry within one task. ' + outcome, links:evidence};
+}
+
 // Work in source offsets. Another invocation can start and finish inside an
 // earlier one. Hold the furthest end, including an unknown end at infinity.
-function analyzeScope(checks, edit, items) {
+function analyzeScope(checks, edit, items, boundary) {
   const overlap = new Set();
   let furthest, before;
   for (const check of checks) {
@@ -99,9 +111,22 @@ function analyzeScope(checks, edit, items) {
     if (checkState(check) !== 'failed') continue;
     // Collapse consecutive failures so a later passing rerun is visible in
     // the same finding. Keep links bounded even for very long retry chains.
+    let marker;
     while (i + 1 < checks.length && !uncertain(checks[i + 1])) {
+      marker = boundary(checks[i], checks[i+1]);
+      if (marker) break;
       i++;
       if (checkState(checks[i]) !== 'failed') break;
+    }
+    if (marker) {
+      const next = checks[i+1];
+      const evidence = links(check,'Failed check');
+      if (check !== checks[i]) evidence.push(...links(checks[i],'Last failure'));
+      evidence.push(...links(next,'Later check'));
+      items.push(boundaryItem(marker, evidence, 'check', scope(next) + (next.gap || descriptions[checkState(next)])));
+      // A failure on the other side can still have its own in-task retry.
+      if (next === latest) shown = true;
+      continue;
     }
     if (check === checks[i] && check !== latest) items.push(checkItem(check));
     else items.push(retryItem(check, check === checks[i] ? null : checks[i], checks[i - 1]));
@@ -165,7 +190,8 @@ export function verificationReport(history, {includeContent = false} = {}) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(check);
   }
-  for (const checks of groups.values()) analyzeScope(checks, latestEdit, items);
+  const boundary = retryBoundary(history.events);
+  for (const checks of groups.values()) analyzeScope(checks, latestEdit, items, boundary);
   // A clipped shell request can hide a matching rerun. Avoid asserting
   // absence, while retaining the last known result and the evidence gap.
   const hidden = report.lastUnreadableShell;
