@@ -1,7 +1,11 @@
 package verify
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/shbhmrzd/agentview/internal/observe"
 )
@@ -151,5 +155,47 @@ func TestAnalyzePytestPassThenEditIsStale(t *testing.T) {
 	}
 	if len(r.Scopes) != 1 || r.Scopes[0].Scope.Tool != "pytest" || r.Scopes[0].Status != PassingPredatesEdit {
 		t.Fatalf("unexpected scopes: %+v", r.Scopes)
+	}
+}
+
+func TestInventorySoftLimitAndDeterministicOrdering(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "2026", "12", "31")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	older := filepath.Join(dir, "rollout-a-old.jsonl")
+	newer := filepath.Join(dir, "rollout-z-new.jsonl")
+	if err := os.WriteFile(older, []byte(`{"timestamp":"2026-12-31T09:00:00Z","type":"session_meta","payload":{"id":"s-old","cwd":"/repo"}}`+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newer, []byte(`{"timestamp":"2026-12-31T10:00:00Z","type":"session_meta","payload":{"id":"s-new","cwd":"/repo"}}`+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	newTime := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(older, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(newer, newTime, newTime); err != nil {
+		t.Fatal(err)
+	}
+
+	// Full scan must restore lexical path order even though newest was read first.
+	var full Inventory
+	if err := full.AddRoot(context.Background(), "codex", root); err != nil {
+		t.Fatalf("AddRoot: %v", err)
+	}
+	if len(full.Sources) != 2 || full.Sources[0].ID != "s-old" || full.Sources[1].ID != "s-new" || full.Sources[0].Path >= full.Sources[1].Path {
+		t.Fatalf("expected lexical path order [s-old, s-new], got %+v", full.Sources)
+	}
+
+	// With SoftLimit and tight remaining budget, newest file is kept and older file is omitted cleanly.
+	soft := Inventory{SoftLimit: true, bytes: maxMetadataScanBytes - 120}
+	if err := soft.AddRoot(context.Background(), "codex", root); err != nil {
+		t.Fatalf("SoftLimit AddRoot should degrade gracefully, got error: %v", err)
+	}
+	if len(soft.Sources) != 1 || soft.Sources[0].ID != "s-new" || soft.Omitted != 1 {
+		t.Fatalf("expected newest session kept and 1 omitted, got sources=%+v omitted=%d", soft.Sources, soft.Omitted)
 	}
 }

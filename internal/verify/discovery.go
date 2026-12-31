@@ -42,10 +42,10 @@ func (c Candidate) ChildOf(p Candidate) bool {
 }
 
 type Inventory struct {
-	Sources                           []Candidate
-	Skipped, Forks, Helpers, Omitted  int
-	SoftLimit                         bool // When true, stop scanning older files at the byte budget instead of failing.
-	bytes                             int64
+	Sources                          []Candidate
+	Skipped, Forks, Helpers, Omitted int
+	SoftLimit                        bool // When true, stop scanning older files at the byte budget instead of failing.
+	bytes                            int64
 }
 
 const maxMetadataScanBytes = 256 << 20

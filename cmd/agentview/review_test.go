@@ -177,3 +177,102 @@ func TestReviewLatestResolvesMultipleSessions(t *testing.T) {
 		t.Fatalf("expected analyzed status with --latest, got %+v", report.Verification)
 	}
 }
+
+func TestReviewCodexLineageDriftAndContentDisabled(t *testing.T) {
+	repoDir, sessionRoot := initReviewRepo(t)
+	dir := filepath.Join(sessionRoot, "2026", "12", "31")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	lines := []string{
+		`{"timestamp":"2026-12-31T10:00:00Z","type":"session_meta","payload":{"id":"sess-drift","cwd":` + jsonQuote(repoDir) + `,"cli_version":"0.153.4","git":{"branch":"feat/test"}}}`,
+		`{"timestamp":"2026-12-31T10:00:01Z","type":"response_item","payload":{"type":"function_call","name":"spawn_agent","call_id":"sp1","arguments":"{\"message\":\"check tests\"}"}}`,
+		`{"timestamp":"2026-12-31T10:00:02Z","type":"response_item","payload":{"type":"function_call_output","call_id":"sp1","output":"{\"agent_id\":\"child-1\"}"}}`,
+		`{"timestamp":"2026-12-31T10:00:03Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"All tests pass."}]}}`,
+	}
+	if err := os.WriteFile(filepath.Join(dir, "rollout-drift.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Without --include-content, review stays metadata-only and notes the gap.
+	var out, errOut bytes.Buffer
+	code := run(context.Background(), []string{
+		"review", "--repo", repoDir, "--agent", "codex", "--dir", sessionRoot, "--json",
+	}, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("metadata-only review exit %d: %s", code, errOut.String())
+	}
+	var metaReport reviewReport
+	if err := json.Unmarshal(out.Bytes(), &metaReport); err != nil {
+		t.Fatal(err)
+	}
+	if metaReport.Verification.Status != "content_disabled" {
+		t.Fatalf("expected content_disabled without --include-content, got %+v", metaReport.Verification)
+	}
+
+	// With --include-content, Codex >= 0.137 delegation without linked child emits an explicit lineage drift gap.
+	out.Reset()
+	errOut.Reset()
+	code = run(context.Background(), []string{
+		"review", "--repo", repoDir, "--agent", "codex", "--dir", sessionRoot, "--include-content", "--json",
+	}, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("content review exit %d: %s", code, errOut.String())
+	}
+	var report reviewReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	foundDriftGap := false
+	for _, g := range report.CoverageGaps {
+		if strings.Contains(g, "Codex 0.153.4") && strings.Contains(g, "spawn-agent lineage") {
+			foundDriftGap = true
+		}
+	}
+	if !foundDriftGap {
+		t.Fatalf("expected Codex >= 0.137 lineage drift coverage gap, got %v", report.CoverageGaps)
+	}
+}
+
+func TestReviewAggregatesRepeatedEmptyChecks(t *testing.T) {
+	repoDir, sessionRoot := initReviewRepo(t)
+	dir := filepath.Join(sessionRoot, "2026", "12", "31")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	lines := []string{
+		`{"timestamp":"2026-12-31T10:00:00Z","type":"session_meta","payload":{"id":"sess-empty","cwd":` + jsonQuote(repoDir) + `}}`,
+		`{"timestamp":"2026-12-31T10:00:01Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"c1","arguments":"{\"cmd\":\"pytest tests/a.py\"}"}}`,
+		`{"timestamp":"2026-12-31T10:00:02Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"{\"exit_code\":0,\"output\":\"=== no tests ran in 0.01s ===\"}"}}`,
+		`{"timestamp":"2026-12-31T10:00:03Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"c2","arguments":"{\"cmd\":\"pytest tests/b.py\"}"}}`,
+		`{"timestamp":"2026-12-31T10:00:04Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c2","output":"{\"exit_code\":0,\"output\":\"=== no tests ran in 0.01s ===\"}"}}`,
+		`{"timestamp":"2026-12-31T10:00:05Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done."}]}}`,
+	}
+	if err := os.WriteFile(filepath.Join(dir, "rollout-empty.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errOut bytes.Buffer
+	code := run(context.Background(), []string{
+		"review", "--repo", repoDir, "--agent", "codex", "--dir", sessionRoot, "--include-content", "--json",
+	}, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("review exit %d: %s", code, errOut.String())
+	}
+	var report reviewReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	emptyFindings := 0
+	for _, f := range report.Findings {
+		if f.Code == "ran_no_tests" {
+			emptyFindings++
+			if !strings.Contains(f.Summary, "2 checks executed 0 tests") {
+				t.Fatalf("expected aggregated count in summary, got %q", f.Summary)
+			}
+		}
+	}
+	if emptyFindings != 1 {
+		t.Fatalf("expected repeated ran_no_tests warnings collapsed into 1 finding, got %d (%+v)", emptyFindings, report.Findings)
+	}
+}

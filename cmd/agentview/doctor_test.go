@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shbhmrzd/agentview/internal/observe"
 )
@@ -90,5 +91,40 @@ func TestDoctorDetectsCodexLineageDriftAndParseCoverage(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "AgentView Doctor") || !strings.Contains(out.String(), "0.153.4") {
 		t.Fatalf("unexpected text output:\n%s", out.String())
+	}
+}
+
+func TestObserveDecodesCLIVersionAndGitBranch(t *testing.T) {
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	codexNorm, err := observe.NewNormalizer("codex", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer codexNorm.Close()
+	codexEv := codexNorm.Normalize(observe.Record{
+		Source: observe.Source{Kind: "jsonl", Path: "/tmp/codex.jsonl"},
+		Data:   []byte(`{"timestamp":"2026-12-31T10:00:00Z","type":"session_meta","payload":{"id":"c1","cwd":"/repo","cli_version":"0.153.4","git":{"branch":"feat/phase1"}}}`),
+	}, now)
+	if len(codexEv) != 1 {
+		t.Fatalf("codex normalize: %+v", codexEv)
+	}
+	if codexEv[0].AgentContext.CLIVersion != "0.153.4" || codexEv[0].AgentContext.GitBranch != "feat/phase1" {
+		t.Fatalf("unexpected codex context: %+v", codexEv[0].AgentContext)
+	}
+
+	claudeNorm, err := observe.NewNormalizer("claude", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer claudeNorm.Close()
+	claudeEv := claudeNorm.Normalize(observe.Record{
+		Source: observe.Source{Kind: "jsonl", Path: "/tmp/claude.jsonl"},
+		Data:   []byte(`{"type":"user","sessionId":"cl1","cwd":"/repo","version":"2.1.88","gitBranch":"main","timestamp":"2026-12-31T10:00:00Z","message":{"role":"user","content":"hi"}}`),
+	}, now)
+	if len(claudeEv) != 1 {
+		t.Fatalf("claude normalize: %+v", claudeEv)
+	}
+	if claudeEv[0].AgentContext.CLIVersion != "2.1.88" || claudeEv[0].AgentContext.GitBranch != "main" {
+		t.Fatalf("unexpected claude context: %+v", claudeEv[0].AgentContext)
 	}
 }

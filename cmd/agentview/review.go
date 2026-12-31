@@ -118,21 +118,21 @@ type reviewPolicy struct {
 }
 
 type reviewVerification struct {
-	Status            string                `json:"status"` // analyzed, content_disabled, no_session, ambiguous_sessions, error
+	Status             string         `json:"status"` // analyzed, content_disabled, no_session, ambiguous_sessions, error
 	Agent              string         `json:"agent,omitempty"`
 	CLIVersion         string         `json:"cli_version,omitempty"`
 	CodexLineageHidden bool           `json:"codex_lineage_hidden,omitempty"`
 	SessionID          string         `json:"session_id,omitempty"`
-	Candidates        []verifyChoice        `json:"candidates,omitempty"`
-	TotalChecks       int                   `json:"total_checks,omitempty"`
-	PassingAfterEdit  int                   `json:"passing_after_edit,omitempty"`
-	StaleChecks       int                   `json:"stale_checks,omitempty"`
-	FailingChecks     int                   `json:"failing_checks,omitempty"`
-	ScopeTransitions  int                   `json:"scope_transitions,omitempty"`
-	DelegationsTotal  int                   `json:"delegations_total,omitempty"`
-	DelegationsOpen   int                   `json:"delegations_unresolved,omitempty"`
-	Summary           *verifySummary        `json:"summary,omitempty"`
-	Reason            string                `json:"reason,omitempty"`
+	Candidates         []verifyChoice `json:"candidates,omitempty"`
+	TotalChecks        int            `json:"total_checks,omitempty"`
+	PassingAfterEdit   int            `json:"passing_after_edit,omitempty"`
+	StaleChecks        int            `json:"stale_checks,omitempty"`
+	FailingChecks      int            `json:"failing_checks,omitempty"`
+	ScopeTransitions   int            `json:"scope_transitions,omitempty"`
+	DelegationsTotal   int            `json:"delegations_total,omitempty"`
+	DelegationsOpen    int            `json:"delegations_unresolved,omitempty"`
+	Summary            *verifySummary `json:"summary,omitempty"`
+	Reason             string         `json:"reason,omitempty"`
 }
 
 type reviewReport struct {

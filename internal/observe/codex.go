@@ -50,13 +50,13 @@ func (n *codexDecoder) payload(base Event, typ string, raw json.RawMessage) []Ev
 		Git            *struct {
 			Branch string `json:"branch"`
 		} `json:"git"`
-		Model          string          `json:"model"`
-		Effort         string          `json:"effort"`
-		ResponseID     string          `json:"response_id"`
-		ThreadID       string          `json:"thread_id"`
-		HistoryStart   *uint64         `json:"subagent_history_start_ordinal"`
-		ThreadUsage    *TokenUsage     `json:"thread_token_usage"`
-		Info           *struct {
+		Model        string      `json:"model"`
+		Effort       string      `json:"effort"`
+		ResponseID   string      `json:"response_id"`
+		ThreadID     string      `json:"thread_id"`
+		HistoryStart *uint64     `json:"subagent_history_start_ordinal"`
+		ThreadUsage  *TokenUsage `json:"thread_token_usage"`
+		Info         *struct {
 			Total         *TokenUsage `json:"total_token_usage"`
 			ContextWindow *int64      `json:"model_context_window"`
 		} `json:"info"`
