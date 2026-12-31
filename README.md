@@ -126,6 +126,8 @@ Open **Needs attention → View failures** in a Claude Code or Codex session. Ch
 
 The Mac companion can compare exact recorded inputs without displaying them. Start the dashboard with `--include-content` to inspect payloads, follow confirmed child links and check possible completion claims. [Walk through a failure investigation](docs/debugging.md#follow-a-failure).
 
+In **History** and **Live activity**, collapsed Codex and Claude Code tool cards show recorded exits or tool outcomes. With `--include-content`, supported requests also preview the command or file target. Previews stop at 120 characters and mark line breaks with `↵`. Expand a card for the payload or choose **Inspect** for its linked result. Exit 0 alone does not prove that tests passed.
+
 A worker failed and the main agent says “All tests passed.” Choose **Agent tree → Failure tree** or **Trace across agents** on the failed result to compare retries, delivered answers and ancestor claims. [Try the four-agent example](docs/debugging.md#trace-a-failure-across-agents).
 
 ## Investigate across sessions
@@ -157,6 +159,7 @@ Open the printed URL or choose **Trace explorer** in the regular dashboard. [Wal
 | “Did the answer include the expected finding?” | Trace explorer → select a model call → Check answer | Local exact or substring comparison against a complete text answer |
 | “Which tools overlapped across providers?” | Trace explorer → Open OTLP file | Recorded parent links, tool intervals, overlap and missing evidence |
 | “Did that test or tool call fail?” | History → Failures → Search session | Supported failure flags/exit codes, input payload, result and following reply |
+| “Which files did this agent try to change?” | Files & Diffs → expand a path | Requested patches, repeated edits, tool outcomes and original records |
 | “Did the worker recover before the parent reported completion?” | Agent tree → Failure tree | Exact retries by worker, the return path, possible claim conflicts and missing evidence |
 | “Why was this child spawned?” | Agent tree → child → Recorded spawn request & result | Delegation instructions, launch receipt and the child's own reply |
 | “What tools did the child use?” | Agent tree → child → View tools | Calls, recorded results, reported failures and unknown outcomes |
@@ -176,6 +179,14 @@ Each source shows its last failure in record order. A tool, hook or API failure 
 Use **Mark reviewed** to hide a source from **To review**. Choose **Reviewed → Undo review** to restore a tab-local mark. In a dashboard opened from the Mac companion, use **Reopen** for a finding labeled **Mac inbox**. A new failure or source replacement brings the source back. Each conversation can have both reviewed and unreviewed agents. Mac inbox reviews sync with the native app and survive restarts. Other reviews clear on reload, including all marks in standalone `agentview serve`. They leave the transcript untouched and say nothing about whether a failure was fixed.
 
 This works in metadata-only mode. Start the dashboard with `--include-content` to inspect recorded payloads and results.
+
+## Review edits from one session
+
+Run `agentview serve --include-content` on a trusted machine and select a Codex or Claude Code source. Open **Files & Diffs**, filter by filename and expand a path. Each attempt shows its own tool result. Open **Request** to inspect the original input, linked result and transcript positions. **Refresh** reads new activity without changing your History filters.
+
+This is a transcript view, not a Git diff. It groups exact path labels from Codex `apply_patch` and Claude `Edit` and `Write` requests. A failed or unconfirmed request is not evidence of a successful edit. Writes show requested contents, not inferred insertions. Shell edits and other agents' work are not included. No workspace files are opened. Metadata-only mode does not load this evidence.
+
+The view reads up to 25 history pages or 16 MiB of event text, then processes up to 500 file operations or 2 MiB of edit inputs. Check warnings for omitted records and partial reads.
 
 ## Check local Git worktrees
 
@@ -206,6 +217,12 @@ identifies unavailable observations, such as a missing checkout or configured
 clean filter. Exit code 0 means a report was emitted, even with gaps or
 conflicts. Exit code 1 indicates a scan or output failure, and 2 indicates
 invalid input.
+
+## Return to a recorded session
+
+Select a Claude Code or Codex session in the dashboard and choose **Copy resume command** beside the session ID. Paste the command in a terminal in the original project directory. AgentView copies only `claude --resume UUID` or `codex resume UUID`; it never starts the agent. If clipboard access is unavailable, copy the displayed command manually.
+
+The control requires a unique, available main session with a full UUID in the current inventory. It is hidden for workers and ambiguous or unsupported IDs. An exported transcript may not exist in your CLI's local session store. With `--include-content`, the heading also shows the title and recorded branch when the observer provides them. That branch is historical, not a check of your current checkout.
 
 ## Hand off a checkout to another agent
 

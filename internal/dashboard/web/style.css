@@ -435,6 +435,17 @@ h1 {
   letter-spacing:-.5px;
   margin:7px 0 8px;
 }
+.session-identity { min-width:0; overflow-wrap:anywhere; }
+#detail-title, #detail-branch {
+  margin-bottom:6px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#detail-title { font-size:13px; font-weight:500; }
+.session-resume { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+#resume-feedback:not(:empty) { margin-top:6px; color:var(--muted); font-size:11px; }
+#resume-feedback code { color:var(--ink); user-select:all; }
 .mono {
   font:10px var(--mono);
   color:var(--muted);
@@ -499,6 +510,55 @@ h1 {
   min-height:0;
   scroll-behavior:smooth;
 }
+#files-view {
+  flex:1;
+  min-height:0;
+  overflow:auto;
+  padding:14px clamp(12px, 2vw, 27px);
+  font-size:12px;
+  line-height:1.6;
+}
+.file-toolbar, .file-counts, .file-change-heading {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:4px 12px;
+}
+.file-toolbar, .file-change-heading { justify-content:space-between; margin-bottom:10px; }
+.file-toolbar input {
+  background:var(--surface);
+  color:var(--ink);
+  border:1px solid var(--line);
+  border-radius:5px;
+  padding:6px 10px;
+  max-width:100%;
+}
+.file-row { border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.file-row > summary { padding:10px 4px; cursor:pointer; }
+.file-row > summary:hover { background:var(--hover); }
+.file-row bdi { font:600 12px/1.6 var(--mono); white-space:pre-wrap; }
+.file-counts { margin-left:16px; font-size:11px; font-variant-numeric:tabular-nums; }
+.file-change { padding:12px 4px; border-top:1px dashed var(--line); }
+.file-change p, .file-evidence { color:var(--muted); }
+.file-evidence > summary { cursor:pointer; padding:5px 0; }
+.file-change pre {
+  font:12px/1.65 var(--mono);
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  color:var(--ink);
+  background:var(--wash);
+  padding:8px;
+  max-height:45vh;
+  overflow:auto;
+}
+.file-change .file-patch { padding:0; tab-size:4; }
+.file-patch span { display:block; padding:0 10px; }
+.file-success, .file-add { color:var(--success); }
+.file-add { background:var(--success-bg); }
+.file-unknown { color:var(--muted); }
+.file-failure, .file-warning, .file-remove { color:var(--warning); }
+.file-remove, .file-warning { background:var(--warning-bg); }
+.file-warning { padding:8px 10px; }
 .event {
   margin-bottom:24px;
 }
@@ -1146,6 +1206,24 @@ dialog { background: var(--surface); }
 .tool-result > summary::after { content: 'View result'; }
 .tool[open] > summary::after { content: 'Collapse'; }
 .tool[open] > summary { border-bottom: 1px solid var(--line); }
+.tool-preview {
+  margin-inline-start:10px;
+  font-weight:600;
+  overflow-wrap:anywhere;
+}
+.tool-preview:is(.preview-command,.preview-target) {
+  display:block;
+  margin:4px 0 0 14px;
+  color:var(--ink);
+  white-space:pre-wrap;
+  font:12px/1.55 var(--mono);
+}
+.tool[data-preview] > summary::after { content:none; }
+.tool[data-preview="unknown"] { border-left-color:var(--muted); }
+.tool[data-preview="failure"] { border-left-color:var(--error-line); }
+.preview-unknown { color:var(--muted); }
+.preview-success { color:var(--success); }
+.preview-failure { color:var(--warning); }
 .payload-label { font-size: 10px; letter-spacing: .7px; text-transform: uppercase; font-weight: 650; color: var(--muted); padding: 14px 12px 8px; }
 
 /* A larger tour card and an interactive example, isolated from real sessions. */
