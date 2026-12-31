@@ -5,29 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func initReviewRepo(t *testing.T) (repoDir string, sessionRoot string) {
 	t.Helper()
+	isolatedGitHome(t)
 	repoDir = t.TempDir()
-	runGit := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=Test",
-			"GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=Test",
-			"GIT_COMMITTER_EMAIL=test@example.com",
-		)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	runGit("init", "-b", "main")
+	fixtureGit(t, repoDir, "init", "-b", "main")
 	wfDir := filepath.Join(repoDir, ".github", "workflows")
 	if err := os.MkdirAll(wfDir, 0755); err != nil {
 		t.Fatal(err)
@@ -38,8 +26,8 @@ func initReviewRepo(t *testing.T) (repoDir string, sessionRoot string) {
 	if err := os.WriteFile(filepath.Join(repoDir, "app.py"), []byte("x = 1\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	runGit("add", ".")
-	runGit("commit", "-m", "initial")
+	fixtureGit(t, repoDir, "add", ".")
+	fixtureGit(t, repoDir, "commit", "-m", "initial")
 
 	sessionRoot = t.TempDir()
 	return repoDir, sessionRoot
@@ -138,6 +126,27 @@ func TestReviewCleanCheckoutWithPassingCheck(t *testing.T) {
 	}
 	if report.Verdict != "clean" || report.Verification.PassingAfterEdit != 1 {
 		t.Fatalf("expected clean verdict with 1 passing check, got %+v", report)
+	}
+}
+
+func TestReviewFilterConfigPreventsCleanVerdict(t *testing.T) {
+	repoDir, sessionRoot := initReviewRepo(t)
+	writeCodexPytestSession(t, sessionRoot, "sess-filter", repoDir, false)
+	fixtureGit(t, repoDir, "config", "filter.demo.clean", "cat")
+
+	var out, errOut bytes.Buffer
+	code := run(t.Context(), []string{
+		"review", "--repo", repoDir, "--agent", "codex", "--dir", sessionRoot, "--include-content", "--json", "--require-clean",
+	}, &out, &errOut)
+	if code != 3 {
+		t.Fatalf("expected exit 3 for incomplete coverage, got %d: %s %s", code, &errOut, &out)
+	}
+	var report reviewReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Verdict != "check" || !slices.Contains(report.Workspace.Gaps, "filter_config") || report.Verification.PassingAfterEdit != 1 {
+		t.Fatalf("expected filter gap despite passing check, got %s", &out)
 	}
 }
 
