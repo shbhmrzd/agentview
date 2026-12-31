@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/shbhmrzd/agentview/internal/observe"
+	"github.com/shbhmrzd/agentview/internal/verify"
 )
 
 type historyRead struct {
@@ -132,6 +133,7 @@ func (h *historyRead) entry(e observe.Event) (Entry, bool) {
 		}
 	}
 	if e.ContentCaptured && !e.PartialRecord && !e.Inherited && (e.Kind == "tool.requested" || e.Kind == "tool.result") {
+		entry.TestEvidence = verify.RecordedTestEvidence(&e)
 		switch e.Agent {
 		case "codex":
 			entry.ContextCWD = h.codexContext.cwd

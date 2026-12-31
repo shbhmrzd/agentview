@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/shbhmrzd/agentview/internal/observe"
+	"github.com/shbhmrzd/agentview/internal/verify"
 )
 
 const (
@@ -22,6 +23,8 @@ const (
 )
 
 type Entry struct {
+	TestEvidence *verify.TestEvidence `json:"test_evidence,omitempty"` // Opt-in frozen history only.
+
 	// Only present on opt-in history reads for context investigations.
 	Usage         *observe.TokenUsage `json:"usage,omitempty"`
 	UsageBasis    string              `json:"usage_basis,omitempty"`

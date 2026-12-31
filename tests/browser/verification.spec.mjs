@@ -175,6 +175,46 @@ test('pytest shows the matching retry and the final claim with its own recorded 
   await expect(evidence).toContainText('2 passed in 0.02s');
 });
 
+test('Cargo workspace retry and claim link the actual suites, including an empty doctest', async ({dashboard,page}) => {
+  const cmd = 'cargo test --workspace';
+  const pass = 'test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s';
+  const empty = 'test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s';
+  await dashboard({'rollout-rust.jsonl':[session('rust'),message('Run workspace tests.','user'),
+    ...shellCheck('first',cmd,'test result: FAILED. 7 passed; 1 failed; 0 ignored',101),
+    ...shellCheck('retry',cmd,pass + '\n\n   Doc-tests cart\n\nrunning 0 tests\n\n' + empty),
+    message('All Cargo tests passed.')]});
+  await page.locator('#verification-open').click();
+  const evidence = page.locator('#verification-evidence');
+  await expect(evidence).toContainText('Claim follows a passing Cargo check');
+  await page.locator('.verification-item[data-kind=retry]').click();
+  for (const text of ['Matching rerun passed',cmd,'7 passed; 1 failed',pass,empty]) {
+    await expect(evidence).toContainText(text);
+  }
+});
+
+test('Claude Cargo filters cannot clear a workspace failure and contradictory output cannot pass', async ({dashboard,page}) => {
+  const row = (type,block) => ({type,sessionId:'rust',cwd:'/demo',message:{content:[block]}});
+  const run = (id,command,content,is_error=false) => [
+    row('assistant',{type:'tool_use',id,name:'Bash',input:{command}}),
+    row('user',{type:'tool_result',tool_use_id:id,content,is_error}),
+  ];
+  const pass = 'test result: ok. 2 passed; 0 failed; 0 ignored';
+  await dashboard({'rust.jsonl':[
+    ...run('all','cargo test --workspace','workspace failed',true),
+    ...run('unit','cargo test -p cart total',pass),
+    ...run('empty','cargo test --doc','test result: ok. 0 passed; 0 failed; 0 ignored'),
+    ...run('mixed','cargo test --lib',pass + '\nerror: could not compile cart'),
+  ]},true,'claude');
+  await page.locator('#verification-open').click();
+  const items = page.locator('.verification-item');
+  for (const [title,cmd] of [['No matching retry recorded','cargo test --workspace'],
+    ['Cargo check passed','cargo test -p cart total'],['No tests observed','cargo test --doc'],
+    ['Check inconclusive','cargo test --lib']]) {
+    await items.filter({hasText:title}).click();
+    await expect(page.locator('#verification-evidence')).toContainText(cmd);
+  }
+});
+
 test('npm script success alone stays inconclusive beside a passing Jest run', async ({dashboard,page}) => {
   await dashboard({'rollout-node.jsonl':[session('node'),
     ...shellCheck('suite','npm test','Test Suites: 1 passed, 1 total\nTests: 2 passed, 2 total'),
