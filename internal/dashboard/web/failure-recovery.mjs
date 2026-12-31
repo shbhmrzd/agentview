@@ -2,22 +2,53 @@ import {requestEvidence} from './repeated-work.mjs';
 import {nativeOutcome} from './check-evidence.mjs';
 
 const token = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
-const boundary = e => e.kind === 'message.user' || e.kind === 'context.compacted' ||
-  e.kind.startsWith('turn.') || e.kind.startsWith('agent.');
-
-// Task boundaries are in source order. Callers must check the offsets of
-// adjacent blocks, which can share a native record with a prompt.
-export function failureWindow(events, index) {
-  let begin = 0, end = events.length, turn;
+// A changed turn can first appear on the request itself. An explicit
+// marker, in contrast, is not part of either task.
+function* taskBoundaries(events) {
+  let turn;
   for (const [i,e] of events.entries()) {
-    if (boundary(e) || (turn && e.turn_id && e.turn_id !== turn)) {
-      if (i > index) { end = i; break; }
-      begin = boundary(e) ? i + 1 : i;
+    const explicit = e.kind === 'message.user' || e.kind === 'context.compacted' ||
+      e.kind?.startsWith('turn.') || e.kind?.startsWith('agent.');
+    if (explicit || (turn && e.turn_id && e.turn_id !== turn)) {
+      yield {index:i, explicit};
       turn = null;
     }
     if (e.turn_id) turn = e.turn_id;
   }
+}
+
+// Task boundaries are in source order. Callers must check the offsets of
+// adjacent blocks, which can share a native record with a prompt.
+export function failureWindow(events, index) {
+  let begin = 0, end = events.length;
+  for (const {index:i, explicit} of taskBoundaries(events)) {
+    if (i > index) { end = i; break; }
+    begin = explicit ? i + 1 : i;
+  }
   return {begin, end};
+}
+
+// Index one ordered read once, not once per pair of matching attempts.
+export function retryBoundary(events) {
+  const task = new Int32Array(events.length);
+  const shared = new Map();
+  let last = -1;
+  for (const {index, explicit} of taskBoundaries(events)) {
+    task.fill(last, Math.max(0,last), index);
+    last = index;
+    const offset = events[index].source.offset;
+    if (explicit || events[index-1]?.source.offset === offset) shared.set(offset,index);
+  }
+  task.fill(last, Math.max(0,last));
+  return (failed, next) => {
+    for (const {request,result} of [failed,next]) {
+      const end = result ?? request;
+      const marker = shared.get(events[request].source.offset) ?? shared.get(events[end].source.offset);
+      if (marker != null) return {index:marker, uncertain:true};
+      if (task[request] !== task[end]) return {index:task[end], uncertain:true};
+    }
+    if (task[failed.request] !== task[next.request]) return {index:task[next.request], uncertain:false};
+  };
 }
 
 // History's reader and generation are local to the new read. Never compare

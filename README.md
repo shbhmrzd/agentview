@@ -309,7 +309,7 @@ Select a Codex or Claude Code transcript and open **Verification**. This works e
 
 | Question | Evidence to inspect |
 |---|---|
-| Did a failed check recover? | Open **Retry** and compare the failed result with the matching rerun. A narrower test or a different directory argument stays separate. Other tool retries match exact tool and input text and report tool outcomes only. |
+| Did a failed check recover? | Open **Retry** and compare the failed result with the matching rerun. A match across a new prompt, compaction, turn or agent boundary shows both outcomes without claiming recovery. A narrower test or a different directory argument stays separate. Other tool retries match exact tool and input text and report tool outcomes only. |
 | Was there an edit after a passing check? | Open **Edit** to compare the check, successful edit tool return and any later matching run. A recorded edit cannot establish which workspace revision was tested. |
 | What supports the final reply? | Open **Completion claim** to compare a standalone reply such as “Done.” or “All tests passed.” with checks after the latest user message. Earlier tasks cannot support it. A missing check means verification was not observed in the supported formats. |
 

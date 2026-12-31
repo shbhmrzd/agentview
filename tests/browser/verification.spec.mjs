@@ -160,6 +160,31 @@ const shellCheck = (call_id,cmd,output,exit_code=0) => [
   item({type:'function_call_output',call_id,output:JSON.stringify({exit_code,output})}),
 ];
 
+test('Verification separates later-task matches from retries and links the intervening prompt', async ({dashboard,page}) => {
+  await dashboard({'rollout-tasks.jsonl':[session('tasks'),
+    ...check('first',1,'FAIL  first  0.05s'), ...shellCheck('lint','npm run lint','lint failed',1),
+    message('Now check the other branch.','user'),
+    ...check('second',0,'ok  second  0.04s'), ...shellCheck('again','npm run lint','lint clean')]});
+  await expect(page.locator('#timeline')).toContainText('lint clean');
+  await page.locator('#verification-open').click();
+  const retries = page.locator('.verification-item[data-kind=retry]');
+  await expect(retries).toHaveCount(2);
+  const evidence = page.locator('#verification-evidence');
+  for (const [subject, order, before, after] of [
+    ['check',['1','2','5','6','7'],'FAIL  first','ok  second'],
+    ['tool call',['3','4','5','8','9'],'lint failed','lint clean'],
+  ]) {
+    const match = retries.filter({hasText:`Matching ${subject} across a task boundary`});
+    await expect(match).toHaveAttribute('data-tone','warning');
+    await match.click();
+    await expect(evidence.locator('.verification-order')).toHaveText(order);
+    await expect(evidence).toContainText(before);
+    await expect(evidence).toContainText(after);
+    await evidence.getByText('Task boundary',{exact:true}).click();
+    await expect(evidence.getByText('Now check the other branch.',{exact:true})).toBeVisible();
+  }
+});
+
 test('pytest shows the matching retry and the final claim with its own recorded results', async ({dashboard,page}) => {
   const cmd = 'python3 -m pytest -q tests/test_cart.py';
   await dashboard({'rollout-cart.jsonl':[session('cart'),message('Test checkout.','user'),
