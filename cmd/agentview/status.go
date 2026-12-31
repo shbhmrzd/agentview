@@ -14,7 +14,7 @@ import (
 	"github.com/shbhmrzd/agentview/internal/workspace"
 )
 
-const statusUsage = "agentview status [--repo DIR] [--base REF] [--all] [--paths] [--json] [--help]"
+const statusUsage = "agentview status [--repo DIR] [--base REF] [--all] [--paths] [--fingerprint] [--json] [--help]"
 
 const statusHelp = `Usage: ` + statusUsage + `
 
@@ -26,6 +26,8 @@ Show Git changes and local commit distances across a repository's worktrees.
   --all        Show every checkout in text (default: current plus up to four
                siblings with actions)
   --paths      Include absolute checkout paths
+  --fingerprint  Read tracked and non-ignored untracked files in the current
+                 checkout twice. Print a private input key or fail if incomplete.
   --json       Print one versioned JSON report with every checkout
   --help       Show this help
 
@@ -68,7 +70,7 @@ func parseStatusOptions(args []string) (statusOptions, error) {
 			} else {
 				opts.Base = value
 			}
-		case "--all", "--paths", "--json", "--help":
+		case "--all", "--paths", "--fingerprint", "--json", "--help":
 			if assigned {
 				return opts, invalid
 			}
@@ -77,6 +79,8 @@ func parseStatusOptions(args []string) (statusOptions, error) {
 				opts.all = true
 			case "--paths":
 				opts.IncludePaths = true
+			case "--fingerprint":
+				opts.Fingerprint = true
 			case "--json":
 				opts.json = true
 			case "--help":
@@ -138,6 +142,9 @@ func renderStatusText(out *bytes.Buffer, report workspace.Report, all bool) {
 		base = statusLabel(*report.Base.Ref) + " @ " + shortStatusOID(*report.Base.OID)
 	}
 	fmt.Fprintf(out, "%s · local base %s · %s\n", statusCount(report.Total, "worktree", "worktrees"), base, report.Coverage)
+	if report.InputFingerprint != "" {
+		fmt.Fprintf(out, "Current checkout input fingerprint: %s\n", report.InputFingerprint)
+	}
 	gaps := make(map[string]int)
 	var shown, hiddenActionable, hiddenQuiet, known int
 	for _, row := range report.Worktrees {
