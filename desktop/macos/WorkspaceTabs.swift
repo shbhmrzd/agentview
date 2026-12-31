@@ -15,7 +15,7 @@ struct WorkspaceTabs: Codable {
         guard data.count <= 2048, let state = try? JSONDecoder().decode(Self.self, from: data),
               state.tabs.count <= 9, Set(state.tabs.map(\.key)).count == state.tabs.count,
               state.tabs.allSatisfy({ Snapshot.hex($0.key, length: 32) &&
-                  ["history", "agents", "live", "metrics"].contains($0.mode) }),
+                  ["history", "agents", "live", "metrics", "files"].contains($0.mode) }),
               state.active.isEmpty || state.tabs.contains(where: { $0.key == state.active })
         else { return nil }
         return try? JSONEncoder().encode(state)
