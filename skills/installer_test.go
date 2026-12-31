@@ -229,3 +229,30 @@ func TestRemovalRechecksSavedFiles(t *testing.T) {
 		t.Fatalf("lost edit: %s %v", data, err)
 	}
 }
+
+func TestStatusStates(t *testing.T) {
+	for _, agent := range []string{"claude", "codex"} {
+		t.Run(agent, func(t *testing.T) {
+			isolatedHome(t)
+			if _, st := Status(agent); st != "not_installed" {
+				t.Fatalf("absent status: %q", st)
+			}
+			dir, _, err := Install(agent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p, st := Status(agent); st != "current" || p != dir {
+				t.Fatalf("current status: %q %q", st, p)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("stale copy"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, st := Status(agent); st != "outdated" {
+				t.Fatalf("outdated status: %q", st)
+			}
+		})
+	}
+	if _, st := Status("unknown-provider"); st != "invalid" {
+		t.Fatalf("unknown provider status: %q", st)
+	}
+}

@@ -57,6 +57,8 @@ func coordination(name, arguments string) *Coordination {
 // such as Codex source {"subagent":{"other":"guardian"}}.
 type AgentContext struct {
 	HistoryStartOrdinal *uint64 `json:"history_start_ordinal,omitempty"`
+	CLIVersion          string  `json:"cli_version,omitempty"`
+	GitBranch           string  `json:"git_branch,omitempty"`
 	Model               string  `json:"model,omitempty"`
 	Effort              string  `json:"effort,omitempty"`
 	Name                string  `json:"name,omitempty"`
@@ -67,6 +69,41 @@ type AgentContext struct {
 	ParentThreadID      string  `json:"parent_thread_id,omitempty"`
 	ForkedFromID        string  `json:"forked_from_id,omitempty"`
 	ContextWindow       *int64  `json:"context_window,omitempty"`
+}
+
+// CodexHidesSpawnMetadata reports whether cliVersion is Codex 0.137.0 or newer,
+// where spawn-agent lineage metadata can be hidden by default.
+func CodexHidesSpawnMetadata(cliVersion string) bool {
+	v := strings.TrimPrefix(strings.TrimSpace(cliVersion), "v")
+	if v == "" {
+		return false
+	}
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
+	parts := strings.Split(v, ".")
+	if len(parts) < 2 {
+		return false
+	}
+	parse := func(s string) (int, bool) {
+		if s == "" {
+			return 0, false
+		}
+		n := 0
+		for _, r := range s {
+			if r < '0' || r > '9' {
+				return 0, false
+			}
+			n = n*10 + int(r-'0')
+		}
+		return n, true
+	}
+	major, ok1 := parse(parts[0])
+	minor, ok2 := parse(parts[1])
+	if !ok1 || !ok2 {
+		return false
+	}
+	return major > 0 || minor >= 137
 }
 
 // Nil counters mean unavailable, not zero. Input token semantics are native:

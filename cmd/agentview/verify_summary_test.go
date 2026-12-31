@@ -83,3 +83,24 @@ func TestVerifySummarySuppressesPrivateInput(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifySummaryPreservesMultiLanguageTools(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rollout-py.jsonl")
+	content := strings.Join([]string{
+		`{"timestamp":"2026-12-31T10:00:00Z","type":"session_meta","payload":{"id":"py-1","cwd":"/demo"}}`,
+		`{"timestamp":"2026-12-31T10:00:01Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"c1","arguments":"{\"cmd\":\"pytest\"}"}}`,
+		`{"timestamp":"2026-12-31T10:00:02Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"{\"exit_code\":0,\"output\":\"=== 4 passed in 0.08s ===\"}"}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw := runVerifyCase(t, 0, "--agent", "codex", "--include-content", "--summary", "--json", "--file", path)
+	var report verifySummary
+	if err := json.Unmarshal([]byte(raw), &report); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Parent.Checks) != 1 || report.Parent.Checks[0].Tool != "pytest" || report.Parent.Checks[0].Outcome != "pass" {
+		t.Fatalf("expected pytest pass in summary (not unclassified), got: %s", raw)
+	}
+}
