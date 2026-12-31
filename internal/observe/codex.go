@@ -46,6 +46,10 @@ func (n *codexDecoder) payload(base Event, typ string, raw json.RawMessage) []Ev
 		AgentNickname  string          `json:"agent_nickname"`
 		AgentRole      string          `json:"agent_role"`
 		AgentPath      string          `json:"agent_path"`
+		CLIVersion     string          `json:"cli_version"`
+		Git            *struct {
+			Branch string `json:"branch"`
+		} `json:"git"`
 		Model          string          `json:"model"`
 		Effort         string          `json:"effort"`
 		ResponseID     string          `json:"response_id"`
@@ -81,6 +85,12 @@ func (n *codexDecoder) payload(base Event, typ string, raw json.RawMessage) []Ev
 		n.workingDirectory = payload.Cwd
 		n.debug.ParentThreadID, n.debug.ForkedFromID = payload.ParentThreadID, payload.ForkedFromID
 		n.debug.Name, n.debug.Role, n.debug.AgentPath = payload.AgentNickname, payload.AgentRole, payload.AgentPath
+		if payload.CLIVersion != "" {
+			n.debug.CLIVersion = payload.CLIVersion
+		}
+		if payload.Git != nil && payload.Git.Branch != "" {
+			n.debug.GitBranch = payload.Git.Branch
+		}
 		var source struct {
 			Subagent struct {
 				ThreadSpawn struct {

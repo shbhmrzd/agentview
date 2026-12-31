@@ -74,6 +74,9 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if mode == "review" {
 		return runReview(ctx, args[1:], out, errOut)
 	}
+	if mode == "doctor" {
+		return runDoctor(ctx, args[1:], out, errOut)
+	}
 	if mode == "serve" {
 		return runServe(ctx, args[1:], out, errOut)
 	}

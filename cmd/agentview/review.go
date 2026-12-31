@@ -119,8 +119,10 @@ type reviewPolicy struct {
 
 type reviewVerification struct {
 	Status            string                `json:"status"` // analyzed, content_disabled, no_session, ambiguous_sessions, error
-	Agent             string                `json:"agent,omitempty"`
-	SessionID         string                `json:"session_id,omitempty"`
+	Agent              string         `json:"agent,omitempty"`
+	CLIVersion         string         `json:"cli_version,omitempty"`
+	CodexLineageHidden bool           `json:"codex_lineage_hidden,omitempty"`
+	SessionID          string         `json:"session_id,omitempty"`
 	Candidates        []verifyChoice        `json:"candidates,omitempty"`
 	TotalChecks       int                   `json:"total_checks,omitempty"`
 	PassingAfterEdit  int                   `json:"passing_after_edit,omitempty"`
@@ -507,9 +509,17 @@ func evaluateSessionVerification(ctx context.Context, checkoutDir string, opts r
 	summary := summarizeVerification(files, sources)
 	parentFull := verify.Analyze(sources[0])
 
+	cliVersion := ""
+	for _, ev := range sources[0] {
+		if ev.AgentContext.CLIVersion != "" {
+			cliVersion = ev.AgentContext.CLIVersion
+			break
+		}
+	}
 	v := reviewVerification{
 		Status:           "analyzed",
 		Agent:            parent.Agent,
+		CLIVersion:       cliVersion,
 		SessionID:        parent.ID,
 		ScopeTransitions: len(parentFull.ScopeTransitions),
 		DelegationsTotal: len(summary.Delegations),
@@ -519,6 +529,12 @@ func evaluateSessionVerification(ctx context.Context, checkoutDir string, opts r
 		if d.Status != "returned" {
 			v.DelegationsOpen++
 		}
+		if parent.Agent == "codex" && observe.CodexHidesSpawnMetadata(cliVersion) && d.Child == 0 {
+			v.CodexLineageHidden = true
+		}
+	}
+	if parent.Agent == "codex" && observe.CodexHidesSpawnMetadata(cliVersion) && len(summary.Related) == 0 && summary.Parent.Gaps["delegated_agent"] > 0 {
+		v.CodexLineageHidden = true
 	}
 	allSources := append([]sourceSummary{summary.Parent}, summary.Related...)
 	for _, src := range allSources {
@@ -648,6 +664,9 @@ func addVerificationFindings(r *reviewReport) {
 			Code:     "unresolved_delegation",
 			Summary:  fmt.Sprintf("%s without a confirmed matching return", statusCount(v.DelegationsOpen, "delegated worker", "delegated workers")),
 		})
+	}
+	if v.CodexLineageHidden {
+		r.CoverageGaps = append(r.CoverageGaps, fmt.Sprintf("delegation: Codex %s hides spawn-agent lineage metadata by default; child worker tree may be incomplete", v.CLIVersion))
 	}
 }
 
