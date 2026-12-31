@@ -105,6 +105,13 @@ func TestIndexRejectsAmbiguousInputs(t *testing.T) {
 	invokeIndex(t, 2, store, "search", "--limit", "501")
 	invokeIndex(t, 2, store, "search", "--context", "-1")
 	invokeIndex(t, 2, store, "search", "--since", "invalid")
+	invokeIndex(t, 2, store, "search", "--failures", "--command", "make ci")
+	invokeIndex(t, 2, store, "search", "--include-content", "--command", "make ci")
+	invokeIndex(t, 2, store, "search", "--failures", "--include-content")
+	invokeIndex(t, 2, store, "search", "--failures", "--include-content", "--command=")
+	invokeIndex(t, 2, store, "search", "--failures", "--include-content", "--command", "make ci", "--archived")
+	invokeIndex(t, 2, store, "search", "--failures", "--include-content", "--command", "make ci", "--agent", "copilot")
+	invokeIndex(t, 2, store, "search", "--failures", "--include-content", "--command", "make ci", "--kind", "message.user")
 	invokeIndex(t, 1, store, "search")
 	if _, err := os.Stat(store); !os.IsNotExist(err) {
 		t.Fatal("created a store on invalid input")
