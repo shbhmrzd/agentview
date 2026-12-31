@@ -435,6 +435,17 @@ h1 {
   letter-spacing:-.5px;
   margin:7px 0 8px;
 }
+.session-identity { min-width:0; overflow-wrap:anywhere; }
+#detail-title, #detail-branch {
+  margin-bottom:6px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#detail-title { font-size:13px; font-weight:500; }
+.session-resume { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+#resume-feedback:not(:empty) { margin-top:6px; color:var(--muted); font-size:11px; }
+#resume-feedback code { color:var(--ink); user-select:all; }
 .mono {
   font:10px var(--mono);
   color:var(--muted);

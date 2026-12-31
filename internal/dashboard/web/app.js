@@ -1,6 +1,6 @@
 import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, spawnInstruction, toolEvidence, parentFollowupTarget, titleSourceLabel, splitDiagnostics, providerName, providerIcon} from './helpers.mjs';
 import {createTour} from './tour.mjs';
-import {groupConversations, visibleConversations, conversationActivity, shortID} from './conversations.mjs';
+import {groupConversations, visibleConversations, conversationActivity, shortID, resumeCommand} from './conversations.mjs';
 import {createInvestigation} from './investigation.mjs';
 import {createWorkFindings} from './work-findings.mjs';
 import {createFilesPanel} from './files-panel.mjs';
@@ -479,6 +479,42 @@ function selectConversation(conversation) {
   selectSession(conversation.primary.id, !['copilot','rovo'].includes(conversation.primary.agent) && (conversation.source_count > 1 || conversation.main_missing) ? 'agents' : undefined);
 }
 
+let resumeTarget = null;
+
+function renderSessionIdentity(s) {
+  const supported = s.agent === 'codex' || s.agent === 'claude';
+  const showContent = supported && snapshot.include_content === true;
+  const title = showContent ? s.title : '';
+  const branch = showContent ? s.context?.git_branch : '';
+  $('detail-title').hidden = !title;
+  $('detail-title').textContent = title || '';
+  $('detail-title').title = title ? titleSourceLabel(s.title_source) : '';
+  $('detail-branch').hidden = !branch;
+  $('detail-branch').textContent = branch ? `Recorded branch: ${branch}` : '';
+
+  const command = resumeCommand(s, connected ? snapshot : null);
+  if (resumeTarget?.command === command && resumeTarget.id === s.id && resumeTarget.generation === s.generation) return;
+  resumeTarget = {id:s.id, generation:s.generation, command};
+  $('copy-resume').hidden = !command;
+  $('copy-resume').title = command;
+  $('resume-feedback').replaceChildren();
+}
+
+$('copy-resume').onclick = async () => {
+  const target = resumeTarget;
+  if (!target?.command || target.id !== selected ||
+      target.command !== resumeCommand(session(), connected ? snapshot : null)) return;
+  const feedback = $('resume-feedback');
+  try {
+    await navigator.clipboard.writeText(target.command);
+    if (resumeTarget === target && selected === target.id)
+      feedback.textContent = 'Copied. Run in the original project directory.';
+  } catch {
+    if (resumeTarget !== target || selected !== target.id) return;
+    feedback.replaceChildren('Copy manually: ', element('code','',target.command));
+  }
+};
+
 function renderHeading() {
   reveal.refresh();
   const source = snapshot.sessions.find(row => row.id === selected);
@@ -507,6 +543,7 @@ function renderHeading() {
   $('detail-provider').textContent = providerName(s.agent).toUpperCase();
   $('detail-project').textContent = s.project;
   $('detail-id').textContent = s.session_id || 'Session identity pending';
+  renderSessionIdentity(s);
   const changed = $('failure-changed');
   if (changed && currentHistory?.failureIndex?.target !== snapshot.sessions.find(row => row.id === selected)?.menu_target) {
     changed.hidden = false;

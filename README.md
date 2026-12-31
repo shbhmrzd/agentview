@@ -214,6 +214,12 @@ clean filter. Exit code 0 means a report was emitted, even with gaps or
 conflicts. Exit code 1 indicates a scan or output failure, and 2 indicates
 invalid input.
 
+## Return to a recorded session
+
+Select a Claude Code or Codex session in the dashboard and choose **Copy resume command** beside the session ID. Paste the command in a terminal in the original project directory. AgentView copies only `claude --resume UUID` or `codex resume UUID`; it never starts the agent. If clipboard access is unavailable, copy the displayed command manually.
+
+The control requires a unique, available main session with a full UUID in the current inventory. It is hidden for workers and ambiguous or unsupported IDs. An exported transcript may not exist in your CLI's local session store. With `--include-content`, the heading also shows the title and recorded branch when the observer provides them. That branch is historical, not a check of your current checkout.
+
 ## Hand off a checkout to another agent
 
 Run `agentview resume` from inside a checkout to get a copyable brief with its
