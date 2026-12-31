@@ -64,7 +64,7 @@ test('unfiltered read crosses pages and preserves filters while inspecting exact
   });
   await open.click();
   await expect(dialog).toContainText('exec_command × 2');
-  expect(requests).toEqual([['id'],['id','cursor']]);
+  expect(requests).toEqual([['id','usage'],['id','cursor']]);
   await expect(dialog).toContainText('1 source diagnostic omitted');
   const record = dialog.locator('article');
   await expect(record).toContainText('go test ./...');

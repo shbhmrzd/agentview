@@ -2,6 +2,30 @@ import {sessionActivity} from './helpers.mjs';
 
 const timestamp = value => Date.parse(value) || 0;
 export const shortID = value => !value ? 'identity pending' : value.length > 16 ? `${value.slice(0,8)}…${value.slice(-4)}` : value;
+
+// Native IDs are transcript input, not shell arguments. Accept only a UUID,
+// never a title, path, abbreviated ID, or a flag supplied by a transcript.
+const sessionUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function worker(source) {
+  const ctx = source.context || {};
+  return source.parent_evidence || ctx.parent_thread_id || ctx.agent_id || ctx.subagent_kind ||
+    ctx.history_start_ordinal != null || (ctx.agent_path && ctx.agent_path !== '/root');
+}
+
+export function resumeCommand(source, snapshot) {
+  if (!source || !snapshot || !['codex','claude'].includes(source.agent) ||
+      source.capture_mode !== 'file_observation' || source.status !== 'watching' ||
+      snapshot.desktop_indexing?.[source.agent] || worker(source)) return '';
+  const id = source.session_id;
+  if (typeof id !== 'string' || !sessionUUID.test(id)) return '';
+  // Claude workers can share the parent session ID. Only a second possible
+  // main transcript is a duplicate, and only within the same provider.
+  const matches = snapshot.sessions.filter(s => s.agent === source.agent && !worker(s) &&
+    typeof s.session_id === 'string' && s.session_id.toLowerCase() === id.toLowerCase());
+  if (matches.length !== 1 || matches[0].id !== source.id ||
+      matches[0].generation !== source.generation || matches[0].status !== 'watching') return '';
+  return (source.agent === 'codex' ? 'codex resume ' : 'claude --resume ') + id;
+}
 const searchFields = s => [s.title, s.project, s.session_id, s.path, s.directory, s.agent, s.context?.agent_path, s.context?.agent_id, s.context?.name, s.context?.subagent_kind, s.context?.parent_thread_id];
 
 // Linear-size union/find index: only explicit provider-scoped identifiers

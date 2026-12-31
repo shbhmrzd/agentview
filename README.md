@@ -1,16 +1,52 @@
 # AgentView
 
-A local browser for investigating coding-agent sessions: inspect tool failures, follow delegated work, and trace each observation back to its source. Attach to existing Claude Code and Codex transcripts, including sessions that started before AgentView. No agent-side SDK or instrumentation is required for the supported file formats.
+**Local evidence and debugging cockpit for delegated coding-agent work.**
 
-**Status: local browser preview.** Browse Claude Code and Codex sessions, navigate recorded agent relationships, inspect history or live activity, and examine available token and tool metrics. Saved Rovo snapshots appear automatically from both the current and legacy session folders. [Copilot CLI sessions](docs/dashboard.md) are available with `--include-copilot`, including participant filters for interleaved events. [Grok Build](docs/grok.md) supports explicit CLI files. The optional CLI index saves searchable JSONL metadata locally. AgentView leaves agent processes independent.
-
-AgentView is useful when a long transcript makes it hard to connect a command to its result, a child agent's work, or the parent's next reply. It suits developers debugging their own agent-assisted work and maintainers investigating supported transcript formats. AgentView works offline by default and leaves agent processes independent. An explicit `audit --reconstruct --github-pr` lookup can read one PR from GitHub.com.
+AgentView reads your local **Claude Code**, **Codex**, **Rovo**, and **Copilot CLI** transcripts directly—no SDKs, no cloud uploads, no agent instrumentation—so you can review a checkout before opening a PR, debug tool failures and delegated workers, and check whether tests actually passed after the last edit.
 
 ![AgentView showing a failed test result, its matched input payload, and links to the full request and following reply.](docs/images/debugging-failure.png)
 
-*Bundled synthetic demo: inspect the failed command and its input without running an agent or making a model call.*
+## 60-Second Quickstart (on your own repo)
 
-## Does the result support the claim?
+Requires Go 1.25+ and Git (2.50+ recommended).
+
+```sh
+git clone https://github.com/shbhmrzd/agentview.git
+cd agentview
+make build
+```
+
+1. **Check local session discovery & parse health:**
+   ```sh
+   ./bin/agentview doctor
+   ```
+2. **Run a 1-screen pre-PR review inside any Git repository** (composes Git worktrees + CI/test policy drift against your local base ref + multi-language session checks & delegations):
+   ```sh
+   ./bin/agentview review --include-content --latest
+   ```
+   Recognized check runners: **Go** (`go test/build/vet`), **Python** (`pytest`), **Rust** (`cargo test/check/clippy`), **JS/TS** (`npm`/`pnpm`/`yarn` test, `node --test`, `vitest`, `jest`, `playwright`), and **JVM** (`mvn`, `gradle`). Exit code `0` alone never counts as a pass without a runner summary.
+3. **Open the live browser cockpit** (or macOS menu-bar companion with `make desktop && open bin/AgentView.app`):
+   ```sh
+   ./bin/agentview serve --include-content
+   ```
+4. **Let Claude Code or Codex run verification before a PR:**
+   ```sh
+   ./bin/agentview skills install --agent claude   # use /agentview-verify
+   ./bin/agentview skills install --agent codex    # use $agentview-verify
+   ```
+
+### Daily vs Forensic Commands
+
+- **Daily**: `review` (unified pre-PR verdict) · `serve` (live browser dashboard) · `status` (Git worktrees) · `resume` (copyable handoff brief) · `verify` (session checks after last edit) · `doctor` (store & format-drift check) · `skills` (Claude/Codex skill installer)
+- **Forensic & advanced**: `audit` (delegation & authority reconstruction) · `policy` (standalone tree/CI policy diff) · `compare` (JUnit/Go-JSON rerun diff) · `investigate` (offline claim verification & HTTPS collection) · `custody` (signed evidence chain) · `index` / `search` (local SQLite metadata index) · `inspect` / `follow` (normalized event streams) · `serve --traces-only` (local OTLP trace explorer)
+
+Run `agentview --help` or `agentview <command> --help` for full flags. AgentView is local, read-only, and metadata-only by default (pass `--include-content` explicitly to display prompts, commands, outputs, or file paths).
+
+---
+
+## Forensic Deep Dives & Walkthroughs
+
+### Does the result support the claim?
 
 [Try an offline investigation](docs/investigations.md) with a query, the expected datasets and time window, an exported run record and a one-row CSV. The example shows why seven rejections in the last hour cannot establish the count for an entire day. AgentView checks the supplied artifacts without executing the query.
 
@@ -88,6 +124,8 @@ Open **Needs attention → View failures** in a Claude Code or Codex session. Ch
 
 The Mac companion can compare exact recorded inputs without displaying them. Start the dashboard with `--include-content` to inspect payloads, follow confirmed child links and check possible completion claims. [Walk through a failure investigation](docs/debugging.md#follow-a-failure).
 
+In **History** and **Live activity**, collapsed Codex and Claude Code tool cards show recorded exits or tool outcomes. With `--include-content`, supported requests also preview the command or file target. Previews stop at 120 characters and mark line breaks with `↵`. Expand a card for the payload or choose **Inspect** for its linked result. Exit 0 alone does not prove that tests passed.
+
 A worker failed and the main agent says “All tests passed.” Choose **Agent tree → Failure tree** or **Trace across agents** on the failed result to compare retries, delivered answers and ancestor claims. [Try the four-agent example](docs/debugging.md#trace-a-failure-across-agents).
 
 ## Investigate across sessions
@@ -119,6 +157,7 @@ Open the printed URL or choose **Trace explorer** in the regular dashboard. [Wal
 | “Did the answer include the expected finding?” | Trace explorer → select a model call → Check answer | Local exact or substring comparison against a complete text answer |
 | “Which tools overlapped across providers?” | Trace explorer → Open OTLP file | Recorded parent links, tool intervals, overlap and missing evidence |
 | “Did that test or tool call fail?” | History → Failures → Search session | Supported failure flags/exit codes, input payload, result and following reply |
+| “Which files did this agent try to change?” | Files & Diffs → expand a path | Requested patches, repeated edits, tool outcomes and original records |
 | “Did the worker recover before the parent reported completion?” | Agent tree → Failure tree | Exact retries by worker, the return path, possible claim conflicts and missing evidence |
 | “Why was this child spawned?” | Agent tree → child → Recorded spawn request & result | Delegation instructions, launch receipt and the child's own reply |
 | “What tools did the child use?” | Agent tree → child → View tools | Calls, recorded results, reported failures and unknown outcomes |
@@ -138,6 +177,14 @@ Each source shows its last failure in record order. A tool, hook or API failure 
 Use **Mark reviewed** to hide a source from **To review**. Choose **Reviewed → Undo review** to restore a tab-local mark. In a dashboard opened from the Mac companion, use **Reopen** for a finding labeled **Mac inbox**. A new failure or source replacement brings the source back. Each conversation can have both reviewed and unreviewed agents. Mac inbox reviews sync with the native app and survive restarts. Other reviews clear on reload, including all marks in standalone `agentview serve`. They leave the transcript untouched and say nothing about whether a failure was fixed.
 
 This works in metadata-only mode. Start the dashboard with `--include-content` to inspect recorded payloads and results.
+
+## Review edits from one session
+
+Run `agentview serve --include-content` on a trusted machine and select a Codex or Claude Code source. Open **Files & Diffs**, filter by filename and expand a path. Each attempt shows its own tool result. Open **Request** to inspect the original input, linked result and transcript positions. **Refresh** reads new activity without changing your History filters.
+
+This is a transcript view, not a Git diff. It groups exact path labels from Codex `apply_patch` and Claude `Edit` and `Write` requests. A failed or unconfirmed request is not evidence of a successful edit. Writes show requested contents, not inferred insertions. Shell edits and other agents' work are not included. No workspace files are opened. Metadata-only mode does not load this evidence.
+
+The view reads up to 25 history pages or 16 MiB of event text, then processes up to 500 file operations or 2 MiB of edit inputs. Check warnings for omitted records and partial reads.
 
 ## Check local Git worktrees
 
@@ -168,6 +215,12 @@ identifies unavailable observations, such as a missing checkout or configured
 clean filter. Exit code 0 means a report was emitted, even with gaps or
 conflicts. Exit code 1 indicates a scan or output failure, and 2 indicates
 invalid input.
+
+## Return to a recorded session
+
+Select a Claude Code or Codex session in the dashboard and choose **Copy resume command** beside the session ID. Paste the command in a terminal in the original project directory. AgentView copies only `claude --resume UUID` or `codex resume UUID`; it never starts the agent. If clipboard access is unavailable, copy the displayed command manually.
+
+The control requires a unique, available main session with a full UUID in the current inventory. It is hidden for workers and ambiguous or unsupported IDs. An exported transcript may not exist in your CLI's local session store. With `--include-content`, the heading also shows the title and recorded branch when the observer provides them. That branch is historical, not a check of your current checkout.
 
 ## Hand off a checkout to another agent
 

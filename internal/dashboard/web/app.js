@@ -1,15 +1,16 @@
-import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, spawnInstruction, toolEvidence, parentFollowupTarget, titleSourceLabel, splitDiagnostics, providerName, providerIcon} from './helpers.mjs';
+import {visibleSessions, prettyContent, age, relatedSessions, resolveTarget, filterEvents, sessionActivity, agentForest, linkedChildren, spawnInstruction, toolEvidence, workerUsage, parentFollowupTarget, titleSourceLabel, splitDiagnostics, providerName, providerIcon} from './helpers.mjs';
 import {createTour} from './tour.mjs';
-import {groupConversations, visibleConversations, conversationActivity, shortID} from './conversations.mjs';
+import {groupConversations, visibleConversations, conversationActivity, shortID, resumeCommand} from './conversations.mjs';
 import {createInvestigation} from './investigation.mjs';
 import {createWorkFindings} from './work-findings.mjs';
+import {createFilesPanel} from './files-panel.mjs';
 import {createReplay} from './replay-panel.mjs';
 import {createVerification, supportsVerification} from './verification-panel.mjs';
 import {createAttention, failureLabel, failureTime} from './attention.mjs';
 import {createFailureTrail} from './failure-trail.mjs';
 import {createFailureTree} from './failure-tree-panel.mjs';
 import {createReveal} from './reveal.mjs';
-import {createInspector} from './inspector.mjs';
+import {createInspector, toolCardPreview} from './inspector.mjs';
 import {createActiveWork} from './active-work.mjs';
 import {createWorkspace} from './workspace.mjs';
 import {createOutline} from './outline.mjs';
@@ -37,6 +38,7 @@ let tourStorage, everConnected = false;
 try { tourStorage = localStorage; } catch { /* Private browser settings may disable storage. */ }
 const tour = createTour({document, storage: tourStorage, getContext: () => ({sessions: snapshot.sessions.length, includeContent: snapshot.include_content, agent: session()?.agent, hasRovo: snapshot.roots.some(root => root.agent === 'rovo')})});
 const outline = createOutline({document, api, onJump: anchor => loadHistory('', anchor)});
+const filesPanel = createFilesPanel({api, pane:$('files-view'), provenance});
 
 const verification = createVerification({api, inventory: () => connected ? snapshot : null,
   selected: () => selected, provenance, replay: source => replay.open(source)});
@@ -114,6 +116,7 @@ function setOverview(show) {
     // Stop detail reads and revoke private content on return to the overview.
     sessionLink = null;
     reveal.hide();
+    filesPanel.clear();
     inspector.close();
     historyController?.abort();
     historyVersion++;
@@ -466,7 +469,7 @@ function renderList() {
   // A filter must not leave an unrelated, hidden selection in the detail pane.
   if (!rows.some(ownsSelection)) {
     if (rows.length && allowDefaultSelection) { if (grouped) selectConversation(rows[0]); else selectSession(rows[0].id); }
-    else { reveal.hide(); inspector.close(); selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; workspace.refresh(); }
+    else { reveal.hide(); filesPanel.clear(); inspector.close(); selected = ''; outline.update('', false); historyController?.abort(); historyVersion++; $('empty-detail').hidden = false; $('selected-detail').hidden = true; workspace.refresh(); }
   }
 }
 
@@ -476,8 +479,54 @@ function selectConversation(conversation) {
   selectSession(conversation.primary.id, !['copilot','rovo'].includes(conversation.primary.agent) && (conversation.source_count > 1 || conversation.main_missing) ? 'agents' : undefined);
 }
 
+let resumeTarget = null;
+
+function renderSessionIdentity(s) {
+  const supported = s.agent === 'codex' || s.agent === 'claude';
+  const showContent = supported && snapshot.include_content === true;
+  const title = showContent ? s.title : '';
+  const branch = showContent ? s.context?.git_branch : '';
+  $('detail-title').hidden = !title;
+  $('detail-title').textContent = title || '';
+  $('detail-title').title = title ? titleSourceLabel(s.title_source) : '';
+  $('detail-branch').hidden = !branch;
+  $('detail-branch').textContent = branch ? `Recorded branch: ${branch}` : '';
+
+  const command = resumeCommand(s, connected ? snapshot : null);
+  if (resumeTarget?.command === command && resumeTarget.id === s.id && resumeTarget.generation === s.generation) return;
+  resumeTarget = {id:s.id, generation:s.generation, command};
+  $('copy-resume').hidden = !command;
+  $('copy-resume').title = command;
+  $('resume-feedback').replaceChildren();
+}
+
+$('copy-resume').onclick = async () => {
+  const target = resumeTarget;
+  if (!target?.command || target.id !== selected ||
+      target.command !== resumeCommand(session(), connected ? snapshot : null)) return;
+  const feedback = $('resume-feedback');
+  try {
+    await navigator.clipboard.writeText(target.command);
+    if (resumeTarget === target && selected === target.id)
+      feedback.textContent = 'Copied. Run in the original project directory.';
+  } catch {
+    if (resumeTarget !== target || selected !== target.id) return;
+    feedback.replaceChildren('Copy manually: ', element('code','',target.command));
+  }
+};
+
 function renderHeading() {
   reveal.refresh();
+  const source = snapshot.sessions.find(row => row.id === selected);
+  if (mode === 'files' && source && !supportsVerification(source)) mode = 'history';
+  const files = mode === 'files';
+  $('files-tab').hidden = !supportsVerification(source);
+  $('files-tab').classList.toggle('active', files);
+  $('files-tab').setAttribute('aria-pressed', String(files));
+  $('files-view').hidden = !files;
+  $('timeline').hidden = files;
+  if (files) filesPanel.show(connected ? source : null, snapshot.include_content);
+  else filesPanel.clear();
   workspace.refresh();
   const s = session(); if (!s) return;
   // A jump belongs to the History view that initiated it.
@@ -494,6 +543,7 @@ function renderHeading() {
   $('detail-provider').textContent = providerName(s.agent).toUpperCase();
   $('detail-project').textContent = s.project;
   $('detail-id').textContent = s.session_id || 'Session identity pending';
+  renderSessionIdentity(s);
   const changed = $('failure-changed');
   if (changed && currentHistory?.failureIndex?.target !== snapshot.sessions.find(row => row.id === selected)?.menu_target) {
     changed.hidden = false;
@@ -519,10 +569,10 @@ function renderHeading() {
   $('trace-search').placeholder = isSnapshot ? 'Filter this snapshot window' : 'Find in this trace';
   $('history-tab').classList.toggle('active', mode === 'history');
   $('live-tab').classList.toggle('active', mode === 'live');
-  $('refresh-history').hidden = mode !== 'history';
+  $('refresh-history').hidden = mode !== 'history' && !files;
   $('metrics-tab').classList.toggle('active', mode === 'metrics');
   $('agents-tab').classList.toggle('active', mode === 'agents');
-  $('trace-filters').hidden = mode === 'metrics' || mode === 'agents';
+  $('trace-filters').hidden = mode === 'metrics' || mode === 'agents' || files;
   outline.update(selected, mode === 'history' && snapshot.include_content && !isSnapshot && s.agent !== 'copilot', s.generation);
   $('clear-session-search').hidden = !Object.keys(historyQuery).length;
   $('clear-session-search').textContent = historyQuery.anchor ? 'Show from beginning' : 'Clear session search';
@@ -577,6 +627,12 @@ function failedToolSummary(e) {
 
 function renderTimeline(force = false) {
   renderHeading();
+  if (mode === 'files') {
+    lastTimeline = '';
+    inspector.reset([], selected, mode);
+    $('view-note').textContent = 'Recorded edit requests, not a Git diff. Tool results do not prove what is on disk. Shell commands are excluded. Refresh for new edits.';
+    return;
+  }
   const text = $('trace-search').value;
   // The server already matched the submitted text. Only preview subsequent edits locally.
   const pageFilter = mode === 'history' && text === currentHistory?.submittedText ? '' : text;
@@ -672,6 +728,11 @@ function renderTimeline(force = false) {
       details.open = treeExpansion.get(details.dataset.key) || false;
       if (failures) details.classList.add('failure-card');
       const summary = failures ? failedToolSummary(e) : element('summary', '', `${e.kind === 'tool.requested' ? '↗ Tool call' : e.kind === 'tool.started' ? 'Tool execution started' : '↙ Tool result'} · ${e.tool || e.call_id || 'tool'}${e.error ? ' · error' : ''}${e.duration_ms != null ? ` · ${e.duration_ms} ms recorded gap` : ''}`);
+      const preview = !failures && toolCardPreview(e, session()?.agent, snapshot.include_content);
+      if (preview) {
+        summary.append(element('bdi', `tool-preview preview-${preview.kind}`, preview.label));
+        details.dataset.preview = preview.kind;
+      }
       const hidden = !$('reveal-open').hidden ? 'Payload hidden. Choose Reveal session content to inspect this source.' :
         failures ? 'Payload hidden. Run agentview serve --include-content separately to inspect it.' :
         'Payload hidden. Restart with --include-content to inspect it.';
@@ -874,6 +935,31 @@ function selectSession(id, view, recordedFailures = false) {
   if (mode === 'history') loadHistory(); else if (mode === 'agents') loadAgentTree(); else loadLive().catch(error => notice(error.message, 'live'));
 }
 
+function appendWorkerUsage(source, evidence, body, expansion) {
+  const report = workerUsage(source);
+  if (!report) return;
+  const total = report.total == null ? 'Token total unavailable' :
+    `${number(report.total)} ${source.agent === 'codex' ? 'cumulative' : 'reported'} tokens`;
+  evidence.append(element('span', 'tree-token-total', total));
+  if (report.available && report.inherited)
+    evidence.append(element('span', 'evidence-gap', 'May include inherited usage'));
+  if (!report.available && report.estimate == null) return;
+
+  const panel = element('details', 'tree-inspect tree-usage');
+  panel.dataset.key = `usage:${source.id}`;
+  panel.open = expansion.get(panel.dataset.key) || false;
+  panel.append(element('summary', '', 'Inspect usage'));
+  if (report.available) {
+    panel.append(element('p', 'muted', `${report.basis}. ${report.note}`));
+    for (const [label,value] of report.counters) panel.append(metricRow(`${label} tokens`, number(value)));
+  }
+  if (report.estimate != null) {
+    panel.append(metricRow('Provider estimate (USD)', String(report.estimate)),
+      element('p', 'muted', 'Cumulative estimate recorded here, not a bill or a cost attributed to this worker.'));
+  }
+  body.append(panel);
+}
+
 function renderAgentTree(pane, expansion) {
   if (session()?.agent === 'rovo') {
     $('view-note').textContent = 'Rovo relationship evidence is unavailable.';
@@ -881,6 +967,9 @@ function renderAgentTree(pane, expansion) {
   }
   $('view-note').textContent = 'Recorded parent → child links and tool counts per source. Latest replies can be progress updates. Group membership alone cannot identify a parent.';
   if (!currentTree || currentTree.error) { pane.append(element('p', 'muted', currentTree?.error || 'Loading agent relationships and message excerpts…')); return; }
+  const showUsage = currentTree.sessions.some(s => s.metrics?.usage || s.metrics?.reported_stats?.estimated_cost_usd != null);
+  if (showUsage)
+    pane.append(element('p', 'muted', 'Token reports are per source. Parent and worker counts can overlap. Do not add them together.'));
   if (currentTree.limited) pane.append(element('p', 'notice', 'Showing at most 100 related sources. Some parents or children may be outside this view.'));
   if (!snapshot.include_content) pane.append(element('p', 'muted', !$('reveal-open').hidden ?
     'Reveal session content applies to the selected source only. Open another agent to inspect its records.' :
@@ -927,6 +1016,7 @@ function renderAgentTree(pane, expansion) {
     details.append(heading);
     const body = element('div', 'tree-body');
     if (node.note) body.append(element('p', 'tree-caution', node.note));
+    if (showUsage) appendWorkerUsage(s, evidence, body, expansion);
     const information = element('details', 'tree-inspect'); information.dataset.key = `inspect:${s.id}`;
     information.open = expansion.get(information.dataset.key) || false;
     information.append(element('summary', '', 'Inspect messages & provenance'));
@@ -1036,6 +1126,7 @@ $('window').addEventListener('change', () => {
 });
 $('recent-summary').addEventListener('click', () => { provider = 'all'; $('search').value = ''; $('window').value = 'updates'; showUpdatedActivity(); });
 $('history-tab').addEventListener('click', () => { mode = 'history'; if (!currentHistory) loadHistory(); else renderTimeline(true); });
+$('files-tab').addEventListener('click', () => { mode = 'files'; renderTimeline(true); });
 $('metrics-tab').addEventListener('click', () => { mode = 'metrics'; renderTimeline(true); });
 $('agents-tab').addEventListener('click', () => { mode = 'agents'; renderTimeline(true); loadAgentTree(); });
 $('event-type').addEventListener('change', () => renderTimeline(true));
@@ -1072,6 +1163,7 @@ $('clear-session-search').addEventListener('click', () => searchSession({}));
 $('cancel-history').addEventListener('click', () => { historyController?.abort(); });
 
 $('refresh-history').addEventListener('click', () => {
+  if (mode === 'files') { filesPanel.clear(); renderTimeline(true); return; }
   outline.reset();
   loadHistory();
 });

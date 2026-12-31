@@ -94,6 +94,8 @@ Claude coverage includes distinct message IDs with a valid usage snapshot. Messa
 
 Metrics are per source generation, not exact cross-agent accounting. Forked/inherited/replayed records can include prior work. There is no summed multi-agent token bill, exact active-context reconstruction, automatic quality score, or semantic deduplication across sources. Indexing and record omissions are visible in status and diagnostics.
 
+In **Agents**, compare the token reports beside each source, including collapsed workers. Open a source and choose **Inspect usage** for its recorded input, cache and output counters. For example, a Codex parent reporting 100 tokens and a worker reporting 120 does not establish either 220 combined tokens or 20 worker-only tokens. The worker may include prior usage, and the parent's current count is not a baseline at launch. Claude's provider estimate, when present, is cumulative and isn't allocated to individual workers. Missing counters stay unavailable. This view uses the existing tree metadata and works without `--include-content`.
+
 **View diagnostics** counts problems: invalid or oversized records, unavailable, replaced or rewritten sources, and limits. These can hide evidence. The dialog lists unrecognized record types separately. They are record types this adapter version does not interpret, which is expected as agent formats change, so they are counted but not reported as errors.
 
 Conversation titles use, in order: the session name set in Claude Code (`custom-title`), the title Claude Code generated (`ai-title`), then an excerpt of the first recorded user request. Hover a title to see its source. Codex subagents that were not created by `spawn_agent`, such as `guardian`, are labelled with that recorded type.
