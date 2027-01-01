@@ -22,6 +22,20 @@ Rovo window/page regressions check 600-message histories, private-only and empty
 
 On 2026-12-18, the window/page implementation was also checked by read-only inspection of the disposable Rovo `202612.18.1` snapshot saved by the earlier successful native run. Three pages at limit 5 exposed all 13 non-private parts; a recent window at limit 3 included the expected latest assistant answer. Overlapping views retained occurrence IDs, recursive metadata-only checks passed, and the source hash and mode were unchanged. This reused a saved native file without another model call; large-history and concurrent replacement coverage remains synthetic. Raw native content and the local validation report remain private.
 
+## Local check history tests
+
+Run `go test -race ./internal/checkledger`. The tests use temporary, private
+directories and a separate SQLite database, not the transcript index. Child
+processes exit before, during and after a result write. A committed start
+without a committed result must remain unfinished, even if an earlier check
+passed. It does not establish whether a process is still running.
+
+The tests also cover competing completions, distinct checkout and check
+histories, owner-only permissions, rejected links, and read-only queries
+limited to 100 attempts. The internal store accepts fingerprints, timestamps,
+fixed check names, process outcomes and summary counts, not raw output. No
+existing command creates this history.
+
 ## Git worktree status tests
 
 ```sh
