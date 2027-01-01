@@ -448,14 +448,15 @@ store="$(mktemp -d)"
 
 Each match has a file path, generation, byte offset and block number. The Claude failure points back to its recorded tool request. With positive [`--context`](docs/index-context.md), a recorded request or result can include its unique counterpart even when it falls outside the neighboring events. Use `--tool bash`, `--session <session_key>`, `--project <directory>`, `--kind tool.result`, or RFC3339 `--since` and `--until` filters. The lower time bound is inclusive and the upper bound is exclusive. Time filters exclude records without a source timestamp. Results are metadata only. A missing failure flag does not establish success.
 
-For your own transcripts, pick a private directory outside your repository on a local filesystem. Rerun the index command to pick up retained changes. Each run scans once and replays saved prefixes to restore request pairing. Recovery time grows with the number of bytes already indexed.
+For your own transcripts, `--default-store` reuses `~/.agentview-index` across shells. It is the same directory as `--store "$HOME/.agentview-index"`. Use `--store DIR` instead to keep projects separate or if your home is on a shared filesystem. Neither command chooses a store implicitly.
 
 ```sh
-store="$HOME/.agentview-index"
-./bin/agentview index --store "$store" --agent codex --dir "${CODEX_HOME:-$HOME/.codex}/sessions"
-./bin/agentview index --store "$store" --agent claude --dir "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
-./bin/agentview search --store "$store" --failures --limit 10
+./bin/agentview index --default-store --agent codex --dir "${CODEX_HOME:-$HOME/.codex}/sessions"
+./bin/agentview index --default-store --agent claude --dir "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+./bin/agentview search --default-store --failures --limit 10
 ```
+
+Only `index` with an explicit source creates a missing store. Rerun it to pick up retained changes. Each run scans once and replays saved prefixes to restore request pairing. Recovery time grows with the number of bytes already indexed. There is no background scan.
 
 Claude and Codex support directory discovery. Copilot accepts explicit JSONL files. Rovo replacement documents remain available through the existing observer. The browser dashboard, `inspect` and `follow` continue to work independently of this index.
 
@@ -465,7 +466,7 @@ Claude and Codex support directory discovery. Copilot accepts explicit JSONL fil
 - Coverage counts current sources for the selected provider, including size changes and unavailability. Size alone cannot detect rewrites. With `--verify`, AgentView rereads the stored prefix of matched current files. A matching prefix may still have newer unindexed data. Existing rows remain searchable after a file disappears.
 - A changed prefix starts a new generation. Use `--archived` to include earlier generations. Identical prefixes across file replacement can look like appends. Copied files are separate observations. Session counts and inherited records cannot establish unique executions.
 - Paths, hashes, structured tool categories, source times, failure evidence and event links are sensitive. The store excludes prompts, commands and tool payloads. Unknown tools map to `other`. Query output contains local paths. Keep the directory private and avoid sharing it.
-- To clear all generations in the selected index, run `./bin/agentview index --store "$store" --clear`. This removes the searchable rows. Physical erasure of storage pages and backups is outside its scope. To rebuild, index the desired sources again. Clearing loses retained metadata for missing originals. For a reversible rebuild, use a new directory and check the coverage first.
+- To clear all generations in the selected index, run `./bin/agentview index --default-store --clear` or `./bin/agentview index --store "$store" --clear`. This removes the searchable rows. Physical erasure of storage pages and backups is outside its scope. To rebuild, index the desired sources again. Clearing loses retained metadata for missing originals. For a reversible rebuild, use a new directory and check the coverage first.
 
 ## Run the experiment
 
