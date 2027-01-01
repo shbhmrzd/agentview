@@ -29,6 +29,10 @@ func SupportsProvider(name string) bool {
 // resume verifies the committed bytes while rebuilding the decoder and call
 // tracker. Freeze bounds this pass even if the agent keeps appending records.
 func resume(ctx context.Context, src Source, cp Checkpoint) (*observe.Reader, *observe.Normalizer, error) {
+	return replay(ctx, src, cp, nil)
+}
+
+func replay(ctx context.Context, src Source, cp Checkpoint, visitContent func(observe.Event)) (*observe.Reader, *observe.Normalizer, error) {
 	if !SupportsProvider(src.Provider) {
 		return nil, nil, fmt.Errorf("indexing requires a JSONL provider")
 	}
@@ -40,12 +44,14 @@ func resume(ctx context.Context, src Source, cp Checkpoint) (*observe.Reader, *o
 		return nil, nil, err
 	}
 	r.Freeze()
-	n, err := observe.NewNormalizerWithOptions(src.Provider, observe.NormalizerOptions{Scope: src.Scope})
+	n, err := observe.NewNormalizerWithOptions(src.Provider, observe.NormalizerOptions{
+		Scope: src.Scope, IncludeContent: visitContent != nil,
+	})
 	if err != nil {
 		return nil, nil, err
 	}
 	if cp.Generation != 0 {
-		if err := r.ReplayPrefix(ctx, cp.Through, cp.Digest, n); err != nil {
+		if err := r.VisitPrefix(ctx, cp.Through, cp.Digest, n, visitContent); err != nil {
 			n.Close()
 			return nil, nil, err
 		}

@@ -19,7 +19,16 @@ import (
 func runIndex(ctx context.Context, mode string, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet(mode, flag.ContinueOnError)
 	flags.SetOutput(errOut)
-	dir := flags.String("store", "", "dedicated private index directory (required)")
+	var dir string
+	flags.Func("store", "dedicated private index `directory` (instead of --default-store)", func(value string) error {
+		// Never let an empty path silently redirect --clear to the default store.
+		if value == "" || value == "--default-store" || value == "-default-store" {
+			return errors.New("expected a directory after --store")
+		}
+		dir = value
+		return nil
+	})
+	useDefault := flags.Bool("default-store", false, "use ~/.agentview-index instead of --store")
 	agent := flags.String("agent", "", "claude, codex or copilot")
 	var file, root string
 	var clearStore bool
@@ -37,8 +46,8 @@ func runIndex(ctx context.Context, mode string, args []string, out, errOut io.Wr
 		}
 		return 2
 	}
-	if *dir == "" || flags.NArg() != 0 {
-		fmt.Fprintln(errOut, "provide --store with a dedicated private directory and no positional arguments")
+	if flags.NArg() != 0 || (dir != "") == *useDefault {
+		fmt.Fprintln(errOut, "provide exactly one of --store DIR or --default-store and no positional arguments")
 		return 2
 	}
 	if *agent != "" || (mode == "index" && !clearStore) {
@@ -49,18 +58,34 @@ func runIndex(ctx context.Context, mode string, args []string, out, errOut io.Wr
 	}
 	if mode == "index" {
 		if clearStore && (file != "" || root != "" || *agent != "") || !clearStore && (file == "") == (root == "") {
-			fmt.Fprintln(errOut, "use --agent with one of --file or --dir, or use --clear alone with --store")
+			fmt.Fprintln(errOut, "use --agent with one of --file or --dir, or use --clear alone with the selected store")
 			return 2
 		}
 	} else if err := search.validate(*agent); err != nil {
 		fmt.Fprintln(errOut, err)
 		return 2
 	}
-	path, err := filepath.Abs(*dir)
+	if *useDefault {
+		home, err := os.UserHomeDir()
+		if err != nil || !filepath.IsAbs(home) {
+			fmt.Fprintln(errOut, "cannot locate the default index; provide --store DIR")
+			return 1
+		}
+		if info, err := os.Stat(home); err != nil || !info.IsDir() {
+			fmt.Fprintln(errOut, "cannot locate the default index; provide --store DIR")
+			return 1
+		}
+		dir = filepath.Join(home, ".agentview-index")
+	}
+	path, err := filepath.Abs(dir)
 	if err == nil && (mode == "search" || clearStore) {
 		_, err = os.Lstat(filepath.Join(path, "index.sqlite"))
 	}
 	if err != nil {
+		if *useDefault && errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintln(errOut, "no default index yet; run agentview index --default-store --agent <adapter> --file <source> first")
+			return 1
+		}
 		fmt.Fprintf(errOut, "cannot locate index %q\n", err.Error())
 		return 1
 	}
@@ -138,6 +163,8 @@ type searchOptions struct {
 	since, until, project string
 	radius                int
 	verify                bool
+	includeContent        bool
+	command               *string
 }
 
 func (s *searchOptions) bind(f *flag.FlagSet) {
@@ -148,8 +175,13 @@ func (s *searchOptions) bind(f *flag.FlagSet) {
 	f.StringVar(&s.since, "since", "", "inclusive RFC3339 source timestamp")
 	f.StringVar(&s.until, "until", "", "exclusive RFC3339 source timestamp")
 	f.BoolVar(&s.q.FailuresOnly, "failures", false, "only recorded failures")
+	f.BoolVar(&s.includeContent, "include-content", false, "allow --command to compare original requests locally")
+	f.Func("command", "exact shell `command` to match with --failures --include-content", func(value string) error {
+		s.command = &value
+		return nil
+	})
 	f.BoolVar(&s.q.IncludeArchived, "archived", false, "include earlier generations")
-	f.IntVar(&s.q.Limit, "limit", 20, "maximum matches (1-500)")
+	f.IntVar(&s.q.Limit, "limit", 20, "maximum matches before command filtering (1-500)")
 	f.IntVar(&s.radius, "context", 0, "neighboring events per side plus a paired request or result (1-20, 0 disables context)")
 	f.BoolVar(&s.verify, "verify", false, "reread each matched current transcript to verify the indexed prefix")
 }
@@ -157,6 +189,15 @@ func (s *searchOptions) bind(f *flag.FlagSet) {
 func (s *searchOptions) validate(provider string) error {
 	s.q.Provider = provider
 	s.q.Tool = strings.ToLower(s.q.Tool)
+	if s.command != nil || s.includeContent {
+		if s.command == nil || strings.TrimSpace(*s.command) == "" || !s.includeContent || !s.q.FailuresOnly || s.q.IncludeArchived {
+			return errors.New("use --command with nonempty text, --failures and --include-content, without --archived")
+		}
+		if provider == "copilot" || (s.q.Kind != "" && s.q.Kind != "tool.result") {
+			return errors.New("--command supports Claude and Codex tool results only")
+		}
+		s.q.Kind = "tool.result"
+	}
 	if s.q.Limit < 1 || s.q.Limit > 500 || s.radius < 0 || s.radius > 20 {
 		return errors.New("limit must be 1-500 and context must be 0-20")
 	}
@@ -193,9 +234,10 @@ type searchMatch struct {
 }
 
 type searchResult struct {
-	Coverage index.Coverage `json:"coverage"`
-	AtLimit  bool           `json:"at_limit"`
-	Matches  []searchMatch  `json:"matches"`
+	Coverage        index.Coverage         `json:"coverage"`
+	CommandCoverage *index.CommandCoverage `json:"command_coverage,omitempty"`
+	AtLimit         bool                   `json:"at_limit"`
+	Matches         []searchMatch          `json:"matches"`
 }
 
 func (s *searchOptions) run(ctx context.Context, store *index.Store, enc *json.Encoder) error {
@@ -203,18 +245,29 @@ func (s *searchOptions) run(ctx context.Context, store *index.Store, enc *json.E
 	if err != nil {
 		return err
 	}
-	hits, err := store.Search(ctx, s.q)
+	result := searchResult{Coverage: coverage, Matches: []searchMatch{}}
+	var hits []index.Hit
+	if s.command != nil {
+		var counts index.CommandCoverage
+		hits, counts, err = store.SearchCommand(ctx, s.q, *s.command)
+		result.CommandCoverage = &counts
+		result.AtLimit = counts.Candidates == s.q.Limit
+	} else {
+		hits, err = store.Search(ctx, s.q)
+		result.AtLimit = len(hits) == s.q.Limit
+	}
 	if err != nil {
 		return err
 	}
-	result := searchResult{Coverage: coverage, AtLimit: len(hits) == s.q.Limit, Matches: make([]searchMatch, 0, len(hits))}
 	verified := make(map[index.Source]string)
 	for _, h := range hits {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		m := searchMatch{Hit: h, Verification: "unchecked"}
-		if h.Archived {
+		if s.command != nil {
+			m.Verification = "prefix_matches"
+		} else if h.Archived {
 			m.Verification = "archived"
 		} else if s.verify {
 			if _, ok := verified[h.Source]; !ok {
