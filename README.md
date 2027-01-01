@@ -460,6 +460,19 @@ Only `index` with an explicit source creates a missing store. Rerun it to pick u
 
 Claude and Codex support directory discovery. Copilot accepts explicit JSONL files. Rovo replacement documents remain available through the existing observer. The browser dashboard, `inspect` and `follow` continue to work independently of this index.
 
+### Where else did this command fail?
+
+To compare the exact shell command in recent indexed failures, explicitly allow a local reread of the original transcripts:
+
+```sh
+./bin/agentview search --store "$store" --failures --include-content \
+  --command 'go test ./...' --context 2 --limit 100
+```
+
+AgentView checks the indexed prefix of each candidate source and compares the command text of paired Claude `Bash` and Codex `exec_command` requests. Quotes and whitespace in the recorded command matter. It does not run the command, compare environments or infer a common cause. Use `--project` to narrow the search. The index and results stay metadata-only. Avoid secrets in `--command`: your shell history and process list can expose arguments.
+
+`--limit` bounds the failure candidates **before** comparison. `at_limit` means older evidence may be outside the window. Check `command_coverage` for counts of candidates compared, changed, unavailable or unsupported (including unpaired results and request arguments clipped beyond 1,024 bytes). No match does not rule out a failure in skipped records. Archived generations cannot be searched by command.
+
 ### Check coverage and retention
 
 - Search covers previously indexed sources. A partial final line waits for a newline. A scan error returns a nonzero exit code. Files that never reached a checkpoint can be absent from coverage. Review index output for errors and pending tails.
