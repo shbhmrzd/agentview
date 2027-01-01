@@ -117,3 +117,67 @@ func TestIndexRejectsAmbiguousInputs(t *testing.T) {
 		t.Fatal("created a store on invalid input")
 	}
 }
+
+func TestDefaultIndexIsExplicit(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	store := filepath.Join(home, ".agentview-index")
+	check := func(want int, args ...string) {
+		t.Helper()
+		var out, diag bytes.Buffer
+		if code := run(t.Context(), args, &out, &diag); code != want || out.Len() != 0 || diag.Len() == 0 {
+			t.Fatalf("%q: exit %d, stdout %q stderr %q", args, code, &out, &diag)
+		}
+	}
+	check(2, "search")
+	check(2, "index", "--clear")
+	check(2, "search", "--default-store=false")
+	check(2, "index", "--default-store", "--agent", "claude")
+	check(2, "index", "--default-store", "--clear", "--store=")
+	check(2, "index", "--default-store", "--clear", "--store", store)
+	check(2, "search", "--store", "--default-store")
+	check(2, "search", "--default-store", "--limit", "0")
+	check(1, "search", "--default-store")
+	check(1, "index", "--default-store", "--clear")
+	if _, err := os.Stat(store); !os.IsNotExist(err) {
+		t.Fatal("missing, invalid, search or clear input created the store")
+	}
+	for _, value := range []string{"", "relative", filepath.Join(home, "not-created")} {
+		t.Setenv("HOME", value)
+		check(1, "index", "--default-store", "--agent", "claude", "--file", "../../testdata/claude.synthetic.jsonl")
+	}
+	if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
+		t.Fatal("invalid home created a directory")
+	}
+}
+
+func TestDefaultIndexRefusesUnsafeDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	parent := filepath.Join(home, ".agentview-index")
+	check := func() {
+		t.Helper()
+		var out, diag bytes.Buffer
+		code := run(t.Context(), []string{"index", "--default-store", "--agent", "claude", "--file", "../../testdata/claude.synthetic.jsonl"}, &out, &diag)
+		if code != 1 || out.Len() != 0 {
+			t.Fatalf("unsafe store accepted: %d, %q", code, &diag)
+		}
+		if _, err := os.Stat(filepath.Join(parent, "index.sqlite")); !os.IsNotExist(err) {
+			t.Fatal("wrote into unsafe directory")
+		}
+	}
+	if err := os.Symlink(t.TempDir(), parent); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if err := os.Remove(parent); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(parent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(parent, 0755); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}

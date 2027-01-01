@@ -27,6 +27,8 @@ func TestStatusOptionsRejectInvalidArguments(t *testing.T) {
 		{"missing base", []string{"--base", "--json"}},
 		{"repeated base", []string{"--base=" + private, "--base", private}},
 		{"repeated switch", []string{"--all", "--all"}},
+		{"repeated fingerprint", []string{"--fingerprint", "--fingerprint"}},
+		{"assigned fingerprint", []string{"--fingerprint=" + private}},
 		{"unexpected assignment", []string{"--json=" + private}},
 		{"single dash", []string{"-json"}},
 		{"positional delimiter", []string{"--", private}},
@@ -51,7 +53,7 @@ func TestStatusHelpThroughDispatch(t *testing.T) {
 	if code := run(t.Context(), []string{"status", "--help"}, &out, &errOut); code != 0 || errOut.Len() != 0 {
 		t.Fatalf("help code %d, stderr %q", code, &errOut)
 	}
-	for _, text := range []string{"--repo", "--base", "--all", "--paths", "--json", "Ahead and behind", "does not fetch"} {
+	for _, text := range []string{"--repo", "--base", "--all", "--paths", "--fingerprint", "--json", "Ahead and behind", "does not fetch"} {
 		if !strings.Contains(out.String(), text) {
 			t.Fatalf("help missing %q: %s", text, &out)
 		}
