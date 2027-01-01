@@ -11,13 +11,14 @@ import (
 
 // Report describes one bounded observation, not an atomic filesystem snapshot.
 type Report struct {
-	SchemaVersion int        `json:"schema_version"`
-	Kind          string     `json:"kind"`
-	ObservedAt    time.Time  `json:"observed_at"`
-	Base          Base       `json:"base"`
-	Coverage      string     `json:"coverage"`
-	Total         int        `json:"total"`
-	Worktrees     []Worktree `json:"worktrees"`
+	SchemaVersion    int        `json:"schema_version"`
+	Kind             string     `json:"kind"`
+	ObservedAt       time.Time  `json:"observed_at"`
+	Base             Base       `json:"base"`
+	Coverage         string     `json:"coverage"`
+	Total            int        `json:"total"`
+	Worktrees        []Worktree `json:"worktrees"`
+	InputFingerprint string     `json:"input_fingerprint,omitempty"`
 }
 
 type Base struct {
