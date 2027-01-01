@@ -66,8 +66,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 			"  agentview serve [--include-content] [--agent all|claude|codex|copilot|rovo] [--include-rovo=false] [--include-copilot] [--dir <root>] [--listen 127.0.0.1:7433]\n"+
 			"  "+statusUsage+"\n"+
 			"  "+resumeUsage+"\n"+
-			"  agentview verify [--current] [--agent claude|codex] [--session <id>] [--dir <root>] --include-content [--summary] [--json]\n"+
-			"  agentview verify --agent <claude|codex> --file <source> --include-content [--summary] [--related [agent:]file] [--json] [--max-record-bytes N]\n"+
+			"  agentview verify [--current] [--agent claude|codex] [--session <id>] [--dir <root>] --include-content [--summary | --large-summary] [--json]\n"+
+			"  agentview verify --agent <claude|codex> --file <source> --include-content [--summary | --large-summary] [--related [agent:]file] [--json] [--max-record-bytes N]\n"+
 			"  "+doctorUsage+"\n"+
 			"  agentview skills <install|uninstall> --agent <codex|claude>\n\n"+
 			"Forensic & advanced commands:\n"+

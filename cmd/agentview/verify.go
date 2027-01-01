@@ -29,6 +29,7 @@ func runVerify(ctx context.Context, args []string, out, errOut io.Writer) int {
 	scope := flags.String("scope", "local", "session identity namespace for this host/account/source environment")
 	maxRecord := flags.Int("max-record-bytes", observe.DefaultMaxRecordBytes, "maximum complete JSONL record size")
 	summary := flags.Bool("summary", false, "omit private paths, arguments and messages")
+	large := flags.Bool("large-summary", false, "read long sessions in batches for a redacted summary (requires --include-content)")
 	var related []string
 	flags.Func("related", "[claude:|codex:]path to a related source (repeatable, implies --summary)", func(s string) error { related = append(related, s); return nil })
 	if err := flags.Parse(args); err != nil {
@@ -49,11 +50,16 @@ func runVerify(ctx context.Context, args []string, out, errOut io.Writer) int {
 		fmt.Fprintf(errOut, "max record bytes must be between 1 and %d\n", observe.MaxRecordBytes)
 		return 2
 	}
+	if *large && !*content {
+		fmt.Fprintln(errOut, verifyNeedsContent)
+		return 2
+	}
+	selection := verifySelection{agent: *agent, id: *session, dir: *dir, related: related, content: *content, asJSON: *asJSON, maxRecord: *maxRecord, scope: *scope, large: *large}
 	if *current {
-		return (verifySelection{agent: *agent, content: *content, asJSON: *asJSON, maxRecord: *maxRecord, scope: *scope}).current(ctx, flags, out, errOut)
+		return selection.current(ctx, flags, out, errOut)
 	}
 	if *path == "" {
-		return (verifySelection{agent: *agent, id: *session, dir: *dir, related: related, content: *content, asJSON: *asJSON, maxRecord: *maxRecord, scope: *scope}).discover(ctx, out, errOut)
+		return selection.discover(ctx, out, errOut)
 	}
 	if *agent == "" || *session != "" || *dir != "" {
 		fmt.Fprintln(errOut, "--file requires --agent and cannot be combined with --dir or --session")
@@ -63,19 +69,25 @@ func runVerify(ctx context.Context, args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, verifyNeedsContent)
 		return 2
 	}
-	if *summary || len(related) > 0 {
+	if *large || *summary || len(related) > 0 {
 		extra, err := relatedFiles(*agent, related)
 		if err != nil {
 			fmt.Fprintln(errOut, err)
 			return 2
 		}
 		files := append([]verifyFile{{*agent, *path}}, extra...)
-		sources, err := readVerifyGroup(ctx, files, *maxRecord, *scope)
+		sources, err := readSummaryGroup(ctx, files, *maxRecord, *scope, *large)
 		if err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1
 		}
 		report := summarizeVerification(files, sources)
+		if *large {
+			if err := validateLargeSummary(ctx, report); err != nil {
+				fmt.Fprintln(errOut, err)
+				return 1
+			}
+		}
 		if err := writeVerifySummary(out, report, *asJSON); err != nil {
 			fmt.Fprintln(errOut, "cannot write output")
 			return 1
