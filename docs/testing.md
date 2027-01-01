@@ -37,6 +37,20 @@ cleanup when a scan receives a termination signal. A 33-checkout fixture checks
 full report coverage. Before-and-after Git metadata snapshots cover refs and
 index files. Repeated performance measurements are outside the regular suite.
 
+## Fixed local check tests
+
+`go test -race ./internal/localcheck` uses disposable `make` and `npm`
+executables. It does not run the repository suites recursively. The internal
+runner accepts only `make ci` and `npm run test:e2e`. No dashboard or CLI
+command uses it. Either check can execute project code; limiting the inherited
+environment is not a sandbox or permission to run a check.
+
+Tests distinguish process exit from reporter output. A zero exit alone supplies
+no test count. The CI completion line records only that marker; the Playwright
+summary needs a matching positive test count and an unambiguous final line.
+The runner caps combined output at 1 MiB and runtime at 20 minutes. Interrupted
+or over-limit runs return no summary. Results contain no raw output.
+
 ## Optional native smoke tests
 
 ```sh
