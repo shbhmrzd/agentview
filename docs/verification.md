@@ -50,11 +50,37 @@ Exit status: 0 when a report was printed, 1 when the source cannot be read, 2 fo
 
 ## Snapshot and analysis limits
 
-Each file is limited to 32 MiB and 50,000 normalized events. Reading stops with an error on either limit. A partial snapshot could otherwise miss the last edit. A file exactly at either limit is accepted.
+By default each file is limited to 32 MiB and 50,000 normalized events. Reading stops with an error on either limit. A partial snapshot could otherwise miss the last edit. A file exactly at either limit is accepted.
 
 The report supports up to 512 checks, 2,048 edits, 4,096 edit paths, 4,096 gaps and 128 scopes. The same broad check can contribute to multiple narrower scopes. The expanded report can include at most 2,048 check entries across all scopes. An individual shell or script input can contain up to 64 KiB, with at most 64 recognized calls per script. Each check scope is limited to 128 package, filter and environment entries combined and 8 KiB of combined scope keys. The same 8 KiB bound applies to the combined tool name, call ID and working directory on a record.
 
 If analysis exceeds one of these budgets, the report highlights `analysis_limit` and withholds the check and edit rows. Empty rows in this case give no information about what ran. The script scanner treats more than 8,192 tokens or 64 nesting levels as unscannable and records a `nested_exec` gap.
+
+### Long sessions
+
+If the default byte limit stops a review, retry the **same selection** with `--large-summary`. It requires `--include-content` and produces only the redacted summary. It works with `--current`, workspace selection or explicit files:
+
+```sh
+agentview verify --current --agent codex --include-content --large-summary --json
+agentview verify --agent claude --file parent.jsonl --related worker.jsonl \
+  --include-content --large-summary
+```
+
+AgentView reads each frozen source from the beginning in batches of up to 4 MiB, retaining event order and source positions. It discards parent prose and bulky inspection output when the verifier does not need their contents. It keeps check output, edit inputs, launch evidence and worker replies for the same verification and handoff analysis. It never samples a tail, writes a transcript copy or changes the default limits for other commands.
+
+Large mode accepts up to 256 MiB of input per source and 512 MiB combined. It still limits retained event content, paired request excerpts and return text to 32 MiB per source and 64 MiB for the report. Event metadata, decoder buffers and analysis allocations are additional memory. The 50,000 events per source, 100,000 events combined, 32 related sources, record and analysis limits still apply. A large volume of check output can therefore still exceed the budget.
+
+Use stable, newline-terminated JSONL files. A detected source change, incomplete record, unresolved source identity, unrelated supplied worker, cancellation or exhausted budget stops the report. A missing answer from a linked worker remains visible as a handoff gap. File checks do not provide an atomic snapshot across live processes.
+
+To reproduce the synthetic parent and two-worker benchmark on macOS or Linux:
+
+```sh
+go test -tags integration ./tests/integration -run '^$' -bench '^BenchmarkLargeVerification$' -benchtime=1x
+```
+
+The benchmark measures elapsed time and peak resident memory of the built CLI on 8 and 112 MiB of inspection output. It checks that a late passing rerun predates a still later edit, that the worker failure stays separate and that only the matching answer is reported as returned.
+
+One run on an Apple M4 Pro took 0.56 s at 8 MiB (32.9 MiB peak RSS) and 7.11 s at 112 MiB (37.9 MiB peak RSS). These figures describe this synthetic workload, not a memory ceiling. Cancellation is checked between batches and records and before reporting; it does not interrupt an in-flight read or decode.
 
 ## Anchor
 

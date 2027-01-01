@@ -67,8 +67,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 			"  agentview serve --demo [--listen 127.0.0.1:0]   Try a synthetic investigation without personal sessions\n"+
 			"  "+statusUsage+"\n"+
 			"  "+resumeUsage+"\n"+
-			"  agentview verify [--current] [--agent claude|codex] [--session <id>] [--dir <root>] --include-content [--summary] [--json]\n"+
-			"  agentview verify --agent <claude|codex> --file <source> --include-content [--summary] [--related [agent:]file] [--json] [--max-record-bytes N]\n"+
+			"  agentview verify [--current] [--agent claude|codex] [--session <id>] [--dir <root>] --include-content [--summary | --large-summary] [--json]\n"+
+			"  agentview verify --agent <claude|codex> --file <source> --include-content [--summary | --large-summary] [--related [agent:]file] [--json] [--max-record-bytes N]\n"+
 			"  "+doctorUsage+"\n"+
 			"  agentview skills <install|uninstall> --agent <codex|claude>\n\n"+
 			"Forensic & advanced commands:\n"+
@@ -77,8 +77,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 			"  "+compareUsage+"\n"+
 			"  "+investigateUsage+"\n"+
 			"  "+custodyUsage+"\n"+
-			"  agentview index --store <private-dir> --agent <adapter> (--file <source> | --dir <root>)\n"+
-			"  agentview search --store <private-dir> [--failures] [--context 2]\n"+
+			"  agentview index (--store <private-dir> | --default-store) --agent <adapter> (--file <source> | --dir <root>)\n"+
+			"  agentview search (--store <private-dir> | --default-store) [--failures] [--context 2]\n"+
 			"  agentview <inspect|follow> --agent <adapter> (--file <source> | --dir <root>) [--history none|all] [--include-content]\n"+
 			"  agentview serve --traces-only [--listen 127.0.0.1:7433]\n"+
 			"  agentview adapters\n"+

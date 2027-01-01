@@ -28,6 +28,8 @@ make build
    ```
    To locate changed workflow, build, or test files without enabling transcript analysis, run `./bin/agentview review --policy-paths`. The policy scan compares the local checkout to the base, so generated files in ignored directories can appear even when Git reports a clean checkout. Paths are relative to the checkout and hidden by default.
 
+   `--latest` chooses among matching sessions. It cannot resolve duplicate parent IDs. If discovery reaches its byte limit, a selected source changes identity, or more than 32 direct worker candidates match, review reports a coverage gap and withholds session findings. Git and policy findings remain available. `--require-clean` exits 3 for a gap. Narrow discovery with `--agent` and `--dir`, or inspect a specific subset with `verify --file` and `--related`.
+
    Recognized check runners: **Go** (`go test/build/vet`), **Python** (`pytest`), **Rust** (`cargo test/check/clippy`), **JS/TS** (`npm`/`pnpm`/`yarn` test, `node --test`, `vitest`, `jest`, `playwright`), and **JVM** (`mvn`, `gradle`). Exit code `0` alone never counts as a pass without a runner summary.
 3. **Open the live browser cockpit** (or macOS menu-bar companion with `make desktop && open bin/AgentView.app`):
    ```sh
@@ -283,6 +285,8 @@ agentview verify --agent codex --session SESSION_ID --include-content --json
 
 Look for an earlier pass followed by an edit, a child with a launch receipt but no recorded answer, or tests run against a different commit. The summary omits prompts, paths and command arguments. The command reads local records and never launches agents or runs tests. Check recognition in this CLI starts with Go test, build and vet. [See examples, evidence requirements and limits](docs/verification.md).
 
+If the 32 MiB file limit stops verification, retry the same session with [`--large-summary`](docs/verification.md#long-sessions) and `--include-content`. It reads from the beginning so earlier failures and later edits stay in order.
+
 ### Ask your coding agent before a PR
 
 With a recent AgentView on your agent's PATH, install just the skill you want.
@@ -448,16 +452,30 @@ store="$(mktemp -d)"
 
 Each match has a file path, generation, byte offset and block number. The Claude failure points back to its recorded tool request. With positive [`--context`](docs/index-context.md), a recorded request or result can include its unique counterpart even when it falls outside the neighboring events. Use `--tool bash`, `--session <session_key>`, `--project <directory>`, `--kind tool.result`, or RFC3339 `--since` and `--until` filters. The lower time bound is inclusive and the upper bound is exclusive. Time filters exclude records without a source timestamp. Results are metadata only. A missing failure flag does not establish success.
 
-For your own transcripts, pick a private directory outside your repository on a local filesystem. Rerun the index command to pick up retained changes. Each run scans once and replays saved prefixes to restore request pairing. Recovery time grows with the number of bytes already indexed.
+For your own transcripts, `--default-store` reuses `~/.agentview-index` across shells. It is the same directory as `--store "$HOME/.agentview-index"`. Use `--store DIR` instead to keep projects separate or if your home is on a shared filesystem. Neither command chooses a store implicitly.
 
 ```sh
-store="$HOME/.agentview-index"
-./bin/agentview index --store "$store" --agent codex --dir "${CODEX_HOME:-$HOME/.codex}/sessions"
-./bin/agentview index --store "$store" --agent claude --dir "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
-./bin/agentview search --store "$store" --failures --limit 10
+./bin/agentview index --default-store --agent codex --dir "${CODEX_HOME:-$HOME/.codex}/sessions"
+./bin/agentview index --default-store --agent claude --dir "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+./bin/agentview search --default-store --failures --limit 10
 ```
 
+Only `index` with an explicit source creates a missing store. Rerun it to pick up retained changes. Each run scans once and replays saved prefixes to restore request pairing. Recovery time grows with the number of bytes already indexed. There is no background scan.
+
 Claude and Codex support directory discovery. Copilot accepts explicit JSONL files. Rovo replacement documents remain available through the existing observer. The browser dashboard, `inspect` and `follow` continue to work independently of this index.
+
+### Where else did this command fail?
+
+To compare the exact shell command in recent indexed failures, explicitly allow a local reread of the original transcripts:
+
+```sh
+./bin/agentview search --store "$store" --failures --include-content \
+  --command 'go test ./...' --context 2 --limit 100
+```
+
+AgentView checks the indexed prefix of each candidate source and compares the command text of paired Claude `Bash` and Codex `exec_command` requests. Quotes and whitespace in the recorded command matter. It does not run the command, compare environments or infer a common cause. Use `--project` to narrow the search. The index and results stay metadata-only. Avoid secrets in `--command`: your shell history and process list can expose arguments.
+
+`--limit` bounds the failure candidates **before** comparison. `at_limit` means older evidence may be outside the window. Check `command_coverage` for counts of candidates compared, changed, unavailable or unsupported (including unpaired results and request arguments clipped beyond 1,024 bytes). No match does not rule out a failure in skipped records. Archived generations cannot be searched by command.
 
 ### Check coverage and retention
 
@@ -465,7 +483,7 @@ Claude and Codex support directory discovery. Copilot accepts explicit JSONL fil
 - Coverage counts current sources for the selected provider, including size changes and unavailability. Size alone cannot detect rewrites. With `--verify`, AgentView rereads the stored prefix of matched current files. A matching prefix may still have newer unindexed data. Existing rows remain searchable after a file disappears.
 - A changed prefix starts a new generation. Use `--archived` to include earlier generations. Identical prefixes across file replacement can look like appends. Copied files are separate observations. Session counts and inherited records cannot establish unique executions.
 - Paths, hashes, structured tool categories, source times, failure evidence and event links are sensitive. The store excludes prompts, commands and tool payloads. Unknown tools map to `other`. Query output contains local paths. Keep the directory private and avoid sharing it.
-- To clear all generations in the selected index, run `./bin/agentview index --store "$store" --clear`. This removes the searchable rows. Physical erasure of storage pages and backups is outside its scope. To rebuild, index the desired sources again. Clearing loses retained metadata for missing originals. For a reversible rebuild, use a new directory and check the coverage first.
+- To clear all generations in the selected index, run `./bin/agentview index --default-store --clear` or `./bin/agentview index --store "$store" --clear`. This removes the searchable rows. Physical erasure of storage pages and backups is outside its scope. To rebuild, index the desired sources again. Clearing loses retained metadata for missing originals. For a reversible rebuild, use a new directory and check the coverage first.
 
 ## Run the experiment
 
