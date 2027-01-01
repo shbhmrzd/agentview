@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"regexp"
+
+	"github.com/shbhmrzd/agentview/internal/verify"
 )
 
 // Keep the native ID out of both command arguments and diagnostics. In
@@ -50,7 +52,8 @@ func (s verifySelection) current(ctx context.Context, flags *flag.FlagSet, out, 
 	// when the response is intended for a coding agent.
 	code, err := s.runDiscovery(ctx, out)
 	// Only print the matching constant, never the underlying error or its context.
-	for _, limit := range []error{errSourceSize, errSourceEvents, errGroupSize, errGroupEvents, errGroupCount} {
+	for _, limit := range []error{errSourceSize, errSourceEvents, errGroupSize, errGroupEvents, errGroupCount,
+		errLargeSource, errLargeGroup, errGroupContent, errLargeIncomplete, verify.ErrSummaryContent} {
 		if errors.Is(err, limit) {
 			fmt.Fprintf(errOut, "%s. No verification report was produced. Review the checks manually.\n", limit)
 			return code

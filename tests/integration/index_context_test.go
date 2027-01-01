@@ -14,6 +14,24 @@ import (
 	"github.com/shbhmrzd/agentview/internal/index"
 )
 
+func runIndexCLI(t *testing.T, target any, args ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), operationDeadline)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, agentviewBinary, args...)
+	cmd.Dir = t.TempDir()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s failed: %v\n%s", args[0], err, out)
+	}
+	if bytes.Contains(out, []byte(payloadCanary)) || bytes.Contains(out, []byte("call-1")) || bytes.Contains(out, []byte("digest")) {
+		t.Fatal("index output included private data")
+	}
+	if err := json.Unmarshal(out, target); err != nil {
+		t.Fatalf("%s JSON: %v\n%s", args[0], err, out)
+	}
+}
+
 func TestIndexContextAcrossRestarts(t *testing.T) {
 	// Repeated short-lived children need no extra exit delay under the race detector.
 	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
@@ -21,19 +39,7 @@ func TestIndexContextAcrossRestarts(t *testing.T) {
 	path, store := filepath.Join(root, "events.jsonl"), filepath.Join(root, "private")
 	run := func(target any, command string, args ...string) {
 		t.Helper()
-		ctx, cancel := context.WithTimeout(t.Context(), operationDeadline)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, agentviewBinary, append([]string{command, "--store", store}, args...)...)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s failed: %v\n%s", command, err, out)
-		}
-		if bytes.Contains(out, []byte(payloadCanary)) || bytes.Contains(out, []byte("call-1")) || bytes.Contains(out, []byte("digest")) {
-			t.Fatal("index output included private data")
-		}
-		if err := json.Unmarshal(out, target); err != nil {
-			t.Fatalf("%s JSON: %v\n%s", command, err, out)
-		}
+		runIndexCLI(t, target, append([]string{command, "--store", store}, args...)...)
 	}
 	ingest := func(parts ...[]byte) index.Report {
 		t.Helper()
@@ -107,4 +113,50 @@ func TestIndexContextAcrossRestarts(t *testing.T) {
 			t.Fatalf("only the archived generation has an unambiguous result %+v", m)
 		}
 	}
+}
+
+func TestIndexDefaultStoreAcrossShells(t *testing.T) {
+	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := t.TempDir()
+	file := filepath.Join(root, "source.jsonl")
+	data := append(tool("claude", "fixture", false), tool("claude", "fixture", true)...)
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	custom := filepath.Join(root, "custom")
+	var r index.Report
+	runIndexCLI(t, &r, "index", "--default-store", "--agent", "claude", "--file", file)
+	runIndexCLI(t, &r, "index", "--store", custom, "--agent", "claude", "--file", file)
+	search := func(want string, selector ...string) {
+		t.Helper()
+		var result struct {
+			Matches []struct {
+				Verification string
+				Context      []index.Hit
+			}
+		}
+		runIndexCLI(t, &result, append([]string{"search", "--verify", "--failures", "--context", "1"}, selector...)...)
+		got := result.Matches
+		if want == "" && len(got) == 0 {
+			return
+		}
+		if len(got) != 1 || got[0].Verification != want || len(got[0].Context) != 2 {
+			t.Fatalf("%q: want %q, got %+v", selector, want, got)
+		}
+	}
+	search("prefix_matches", "--default-store")
+	search("prefix_matches", "--store", filepath.Join(home, ".agentview-index"))
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	search("unavailable", "--default-store")
+	var cleared struct{ Cleared bool }
+	runIndexCLI(t, &cleared, "index", "--default-store", "--clear")
+	if !cleared.Cleared {
+		t.Fatal("clear not acknowledged")
+	}
+	search("", "--default-store")
+	search("unavailable", "--store", custom)
 }

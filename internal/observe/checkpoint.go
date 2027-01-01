@@ -53,6 +53,12 @@ func (p *lineProgress) consume(data []byte) {
 // Use a fresh checkpoint reader and normalizer with the same projection settings.
 // The next ReadBatch starts at through. Discard both objects on failure.
 func (r *Reader) ReplayPrefix(ctx context.Context, through int64, digest [sha256.Size]byte, n *Normalizer) error {
+	return r.VisitPrefix(ctx, through, digest, n, nil)
+}
+
+// VisitPrefix replays a checkpoint with an optional in-memory projection.
+// Events are provisional: discard all projected results unless it returns nil.
+func (r *Reader) VisitPrefix(ctx context.Context, through int64, digest [sha256.Size]byte, n *Normalizer, visit func(Event)) error {
 	if r.progress == nil || r.identity != nil || n == nil || n.generation != 0 || through < 0 {
 		return fmt.Errorf("prefix replay requires a new checkpoint reader, a fresh normalizer and a nonnegative offset")
 	}
@@ -75,7 +81,12 @@ func (r *Reader) ReplayPrefix(ctx context.Context, through int64, digest [sha256
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			n.Normalize(record, time.Time{})
+			events := n.Normalize(record, time.Time{})
+			if visit != nil {
+				for _, e := range events {
+					visit(e)
+				}
+			}
 		}
 	}
 	if r.lineStart != through || r.progress.digest != digest {
