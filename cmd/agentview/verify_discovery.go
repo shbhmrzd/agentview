@@ -119,16 +119,9 @@ func (s verifySelection) runDiscovery(ctx context.Context, out io.Writer) (int, 
 		return 2, fmt.Errorf("%d matching sessions. Run agentview verify to list candidates, then select --agent and --session or use --file.", len(choices))
 	}
 	parent := choices[0]
-	for _, c := range inventory.Sources {
-		if c.Agent == parent.Agent && !c.IsChild() && c.ID == parent.ID && c.Path != parent.Path {
-			return 2, errors.New("duplicate session identity across roots, select an explicit --file")
-		}
-	}
-	selected := []verify.Candidate{parent}
-	for _, c := range inventory.Sources {
-		if c.ChildOf(parent) {
-			selected = append(selected, c)
-		}
+	selected, err := verificationFamily(parent, inventory.Sources)
+	if err != nil {
+		return 2, fmt.Errorf("%w, select an explicit --file", err)
 	}
 	extra, err := relatedFiles(parent.Agent, s.related)
 	if err != nil {
@@ -168,6 +161,22 @@ func (s verifySelection) runDiscovery(ctx context.Context, out io.Writer) (int, 
 	}
 	return 0, nil
 }
+
+// A worker may refer to the parent by ID alone. Even a parent copy in
+// another checkout makes that reference ambiguous for both verify and review.
+func verificationFamily(parent verify.Candidate, candidates []verify.Candidate) ([]verify.Candidate, error) {
+	selected := []verify.Candidate{parent}
+	for _, c := range candidates {
+		if c.Agent == parent.Agent && !c.IsChild() && c.ID == parent.ID && c.Path != parent.Path {
+			return nil, errors.New("duplicate session identity across roots")
+		}
+		if c.ChildOf(parent) {
+			selected = append(selected, c)
+		}
+	}
+	return selected, nil
+}
+
 func matchesVerifyIdentity(c verify.Candidate, events []observe.Event) bool {
 	found := false
 	for i := range events {

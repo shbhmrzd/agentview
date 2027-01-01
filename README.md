@@ -26,6 +26,8 @@ make build
    ```
    To locate changed workflow, build, or test files without enabling transcript analysis, run `./bin/agentview review --policy-paths`. The policy scan compares the local checkout to the base, so generated files in ignored directories can appear even when Git reports a clean checkout. Paths are relative to the checkout and hidden by default.
 
+   `--latest` chooses among matching sessions. It cannot resolve duplicate parent IDs. If discovery reaches its byte limit, a selected source changes identity, or more than 32 direct worker candidates match, review reports a coverage gap and withholds session findings. Git and policy findings remain available. `--require-clean` exits 3 for a gap. Narrow discovery with `--agent` and `--dir`, or inspect a specific subset with `verify --file` and `--related`.
+
    Recognized check runners: **Go** (`go test/build/vet`), **Python** (`pytest`), **Rust** (`cargo test/check/clippy`), **JS/TS** (`npm`/`pnpm`/`yarn` test, `node --test`, `vitest`, `jest`, `playwright`), and **JVM** (`mvn`, `gradle`). Exit code `0` alone never counts as a pass without a runner summary.
 3. **Open the live browser cockpit** (or macOS menu-bar companion with `make desktop && open bin/AgentView.app`):
    ```sh
