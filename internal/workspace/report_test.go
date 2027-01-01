@@ -129,3 +129,39 @@ func TestPinnedComparison(t *testing.T) {
 		}
 	}
 }
+
+func TestComparisonOnlyProbesAncestryForTwoSidedCounts(t *testing.T) {
+	base, oid := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name, counts string
+		mergeErr     error
+		want         distance
+		probe        bool
+	}{
+		{"ahead", "0\t4\n", nil, distance{ahead: 4}, false},
+		{"behind", "3\t0\n", nil, distance{behind: 3}, false},
+		{"inconsistent", "0\t0\n", nil, distance{gap: "comparison_failed"}, false},
+		{"diverged", "3\t4\n", nil, distance{ahead: 4, behind: 3}, true},
+		{"unrelated", "3\t4\n", errGitMiss, distance{gap: "unrelated"}, true},
+		{"timeout", "3\t4\n", context.DeadlineExceeded, distance{gap: "timeout"}, true},
+		{"failed", "3\t4\n", errGitFailed, distance{gap: "comparison_failed"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			client := instrumented(func(_ context.Context, _ string, args ...string) ([]byte, error) {
+				calls++
+				if calls == 1 && args[0] == "rev-list" {
+					return []byte(tc.counts), nil
+				}
+				if calls != 2 || !tc.probe || args[0] != "merge-base" || args[1] != base || args[2] != oid {
+					t.Fatalf("unexpected call %v", args)
+				}
+				return nil, tc.mergeErr
+			})
+			got := compareCommits(t.Context(), client, ".", base, oid)
+			if got != tc.want || calls == 0 || (calls == 2) != tc.probe {
+				t.Fatalf("got %+v in %d calls", got, calls)
+			}
+		})
+	}
+}

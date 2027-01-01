@@ -20,7 +20,7 @@ import (
 	"github.com/shbhmrzd/agentview/internal/workspace"
 )
 
-const reviewUsage = "agentview review [--repo DIR] [--base REF] [--agent claude|codex] [--session ID] [--latest] [--dir ROOT] [--include-content] [--json] [--require-clean]"
+const reviewUsage = "agentview review [--repo DIR] [--base REF] [--agent claude|codex] [--session ID] [--latest] [--dir ROOT] [--policy-paths] [--include-content] [--json] [--require-clean]"
 
 const reviewHelp = `Usage: ` + reviewUsage + `
 
@@ -36,17 +36,20 @@ Options:
   --session ID        Analyze a specific session ID for this checkout
   --latest            Pick the most recently modified matching session when multiple exist
   --dir ROOT          Custom session directory (requires --agent)
+  --policy-paths      Show relative policy paths without enabling transcript analysis
   --include-content   Inspect transcript checks/edits and show policy file paths
   --json              Print versioned JSON report
   --require-clean     Exit 3 when verdict is hold or check
   --help              Show this help
 
-AgentView never modifies Git, executes tests, or uploads transcripts.
+Policy checks include local files that Git may ignore. AgentView never
+modifies Git, executes tests, or uploads transcripts.
 `
 
 type reviewOptions struct {
 	repo, base, agent, session, dir string
 	latest, content, asJSON, strict bool
+	policyPaths                     bool
 	maxRecord                       int
 }
 
@@ -59,6 +62,7 @@ func (o *reviewOptions) parse(args []string) error {
 	f.StringVar(&o.session, "session", "", "exact session ID")
 	f.StringVar(&o.dir, "dir", "", "custom session root")
 	f.BoolVar(&o.latest, "latest", false, "select newest matching session")
+	f.BoolVar(&o.policyPaths, "policy-paths", false, "show relative policy paths")
 	f.BoolVar(&o.content, "include-content", false, "read transcript content and reveal policy paths")
 	f.BoolVar(&o.asJSON, "json", false, "structured JSON output")
 	f.BoolVar(&o.strict, "require-clean", false, "exit 3 on findings or gaps")
@@ -207,7 +211,7 @@ func buildReview(ctx context.Context, opts reviewOptions) (reviewReport, int, er
 		CoverageGaps:  []string{},
 		Limits: []string{
 			"Local, read-only evidence only. AgentView never runs tests, mutates Git, or establishes overall task correctness.",
-			"Policy comparison checks recognized workflow, build, and test files against the local base ref without executing scripts.",
+			"Policy comparison checks recognized files in the local checkout, including untracked or ignored files, against the local base ref without executing scripts.",
 		},
 	}
 
@@ -290,13 +294,13 @@ func buildReview(ctx context.Context, opts reviewOptions) (reviewReport, int, er
 	}
 
 	// 2. Policy / CI / test-rule drift against local base ref
-	r.Policy = evaluatePolicyDrift(ctx, checkoutDir, r.Workspace.BaseOID, opts.content)
+	r.Policy = evaluatePolicyDrift(ctx, checkoutDir, r.Workspace.BaseOID, opts.content || opts.policyPaths)
 	switch r.Policy.Status {
 	case "changed":
 		for _, ch := range r.Policy.Changes {
 			detail := ch.Kind + " " + ch.Action
 			if ch.Path != "" {
-				detail = ch.Path + " (" + ch.Action + ")"
+				detail = fmt.Sprintf("%q (%s)", ch.Path, ch.Action)
 			}
 			if len(ch.Signals) > 0 {
 				pretty := make([]string, len(ch.Signals))
@@ -678,6 +682,9 @@ func reviewNextAction(r reviewReport) string {
 		case "failing_check", "failing_predates_edit":
 			return "Inspect the failing test output and rerun the full check after fixing."
 		case "policy_changed":
+			if len(r.Policy.Changes) > 0 && r.Policy.Changes[0].Path == "" {
+				return "Rerun with --policy-paths to identify changed files. The local scan can include untracked or ignored files."
+			}
 			return "Inspect the policy/CI diff against base and confirm the original checks still cover this change."
 		case "stale_check", "no_check_after_edit", "narrow_after_wider_failure":
 			return "Rerun the full test suite on the current checkout after the last edit."

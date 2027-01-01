@@ -150,6 +150,39 @@ export function toolEvidence(metrics) {
   return evidence;
 }
 
+// Project one source only. A parent's current total isn't a baseline for a
+// worker, and separate transcripts can include the same inherited work.
+export function workerUsage({agent, metrics = {}, context = {}}) {
+  if (agent !== 'codex' && agent !== 'claude') return null;
+  const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
+  const codex = agent === 'codex';
+  const usage = metrics.usage || {};
+  const cost = metrics.reported_stats?.estimated_cost_usd;
+  const estimate = !codex && Number.isFinite(cost) && cost >= 0 ? cost : null;
+  const inherited = codex && Boolean(context.parent_thread_id || context.forked_from_id ||
+    context.history_start_ordinal != null || metrics.inherited_records || context.subagent_kind ||
+    (context.agent_path && context.agent_path !== '/root'));
+  const counters = [
+    ['Input', count(usage.input_tokens)],
+    ['Cache read', count(usage.cached_input_tokens)],
+    [codex ? 'Reasoning output' : 'Cache write', count(codex ? usage.reasoning_output_tokens : usage.cache_write_input_tokens)],
+    ['Output', count(usage.output_tokens)],
+  ];
+  const total = count(usage.total_tokens);
+  const available = total != null || counters.some(([,value]) => value != null);
+  return {
+    available, total, counters, estimate, inherited,
+    basis: ({
+      codex_thread_cumulative:'Codex cumulative thread usage',
+      codex_token_count:'Codex cumulative token count',
+      claude_message_totals:'Claude message totals',
+    })[metrics.usage_basis] || 'Usage basis unavailable',
+    note: codex ?
+      'Input includes cache reads. A cumulative report can include earlier work; it is not a worker-only delta.' :
+      'Input excludes cache reads and writes. Only messages with usage reports contribute.',
+  };
+}
+
 export function parentFollowupTarget(sessions, child, answer) {
   if (!['codex','claude'].includes(child?.agent)) return {reason:'Parent follow-up matching supports Codex agent messages and Claude foreground/background returns. Other return formats are unavailable.'};
   if (!answer?.answer_hash) return {reason:'Parent follow-up matching needs a complete captured answer. Start with --include-content; incomplete records cannot be matched.'};

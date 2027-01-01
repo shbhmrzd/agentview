@@ -24,6 +24,8 @@ make build
    ```sh
    ./bin/agentview review --include-content --latest
    ```
+   To locate changed workflow, build, or test files without enabling transcript analysis, run `./bin/agentview review --policy-paths`. The policy scan compares the local checkout to the base, so generated files in ignored directories can appear even when Git reports a clean checkout. Paths are relative to the checkout and hidden by default.
+
    Recognized check runners: **Go** (`go test/build/vet`), **Python** (`pytest`), **Rust** (`cargo test/check/clippy`), **JS/TS** (`npm`/`pnpm`/`yarn` test, `node --test`, `vitest`, `jest`, `playwright`), and **JVM** (`mvn`, `gradle`). Exit code `0` alone never counts as a pass without a runner summary.
 3. **Open the live browser cockpit** (or macOS menu-bar companion with `make desktop && open bin/AgentView.app`):
    ```sh
@@ -215,6 +217,26 @@ identifies unavailable observations, such as a missing checkout or configured
 clean filter. Exit code 0 means a report was emitted, even with gaps or
 conflicts. Exit code 1 indicates a scan or output failure, and 2 indicates
 invalid input.
+
+### Did the checkout change after tests passed?
+
+Run `agentview status --fingerprint` before a check and again before relying
+on its result. Compare the **current checkout** keys (`input_fingerprint`
+with `--json`). If they differ, rerun the check, even if the commit and
+number of dirty files are unchanged. Keep these keys private.
+
+Only this option reads file contents for fingerprinting. It compares two
+observations of the physical checkout, branch, HEAD, index, tracked files
+and non-ignored untracked files, including paths, permissions and bytes.
+It excludes ignored untracked files, other worktrees, environment variables
+and external dependencies. Matching keys cannot prove that tests ran or
+detect every transient change between reads. AgentView stores no keys.
+
+The command exits 1 without a report if it cannot get a stable key. This
+includes missing HEAD, conflicts, configured clean/process filters, symlinks,
+submodules, unsupported paths or index flags, and exceeded limits. Allow
+up to 10,000 files, 32 MiB per file, 256 MiB per pass and 1 MiB per Git
+file listing. Ordinary `status` does not require a fingerprint.
 
 ## Return to a recorded session
 
