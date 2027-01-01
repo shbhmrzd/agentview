@@ -21,6 +21,7 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 	}
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(errOut)
+	demo := flags.Bool("demo", false, "explore a synthetic test failure and worker reply without reading personal sessions (only --listen may also be set)")
 	tracesOnly := flags.Bool("traces-only", false, "open the local OTLP viewer without reading session directories (only --listen may also be set)")
 	agent := flags.String("agent", "all", "agents: all (claude/codex/rovo), claude, codex, copilot, or rovo")
 	dir := flags.String("dir", "", "custom session root (requires a single --agent)")
@@ -41,16 +42,26 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 		return 2
 	}
 	options := dashboard.Options{TracesOnly: *tracesOnly}
-	if *tracesOnly {
+	if *tracesOnly || *demo {
+		mode := "traces-only"
+		if *demo {
+			mode = "demo"
+		}
 		var conflict string
+		explicitListen := false
 		flags.Visit(func(f *flag.Flag) {
-			if f.Name != "traces-only" && f.Name != "listen" {
+			if f.Name == "listen" {
+				explicitListen = true
+			} else if f.Name != mode {
 				conflict = f.Name
 			}
 		})
 		if conflict != "" {
-			fmt.Fprintf(errOut, "--traces-only cannot be combined with --%s\n", conflict)
+			fmt.Fprintf(errOut, "--%s cannot be combined with --%s\n", mode, conflict)
 			return 2
+		}
+		if *demo && !explicitListen {
+			*listen = "127.0.0.1:0"
 		}
 	} else {
 		if *agent != "all" && *agent != "claude" && *agent != "codex" && *agent != "rovo" && *agent != "copilot" {
@@ -89,7 +100,13 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 		options.Poll = *poll
 		options.MaxRecordBytes = *maxRecord
 	}
-	if err := dashboard.Serve(ctx, *listen, options, out); err != nil {
+	var err error
+	if *demo {
+		err = dashboard.ServeDemo(ctx, *listen, out)
+	} else {
+		err = dashboard.Serve(ctx, *listen, options, out)
+	}
+	if err != nil {
 		fmt.Fprintf(errOut, "dashboard: %q\n", err.Error())
 		return 1
 	}

@@ -64,6 +64,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 			"Daily commands:\n"+
 			"  "+reviewUsage+"\n"+
 			"  agentview serve [--include-content] [--agent all|claude|codex|copilot|rovo] [--include-rovo=false] [--include-copilot] [--dir <root>] [--listen 127.0.0.1:7433]\n"+
+			"  agentview serve --demo [--listen 127.0.0.1:0]   Try a synthetic investigation without personal sessions\n"+
 			"  "+statusUsage+"\n"+
 			"  "+resumeUsage+"\n"+
 			"  agentview verify [--current] [--agent claude|codex] [--session <id>] [--dir <root>] --include-content [--summary | --large-summary] [--json]\n"+

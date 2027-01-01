@@ -25,6 +25,7 @@ import (
 var assets embed.FS
 
 type Options struct {
+	demo           bool
 	TracesOnly     bool
 	Roots          []Root
 	IncludeContent bool
@@ -241,6 +242,7 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/sessions" {
 		snapshot := s.Store.Snapshot()
+		snapshot.Demo = s.options.demo
 		// The first inventory can be empty while root observers are starting.
 		// Derive the landing view from configuration, not the first poll's timing.
 		for _, root := range s.options.Roots {
@@ -364,6 +366,8 @@ func serve(ctx context.Context, address string, options Options, out io.Writer, 
 		notice := "Observing session files only."
 		if options.TracesOnly {
 			notice = "Trace files open in your browser. Session discovery is off."
+		} else if options.demo {
+			notice = "Synthetic demo only. No personal session directories are watched."
 		}
 		fmt.Fprintf(out, "AgentView dashboard: %s\n%s Ctrl-C stops AgentView.\n", view.URL(), notice)
 	}

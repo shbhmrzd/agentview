@@ -8,18 +8,16 @@ See [Replay coordination](coordination-replay.md) to reveal one transcript step 
 
 ## Try the demo
 
-From the repository root, after `make build`:
+With the installed binary, run this from any directory. For a local build use `./bin/agentview` instead of `agentview`.
 
 ```sh
-./bin/agentview serve --agent codex \
-  --dir "$PWD/testdata/debugging-demo" \
-  --include-content --listen 127.0.0.1:0
+agentview serve --demo
 ```
 
-Open the complete URL printed in the terminal. This serves only the bundled synthetic files on an available local port. No agent account is needed, no commands in the transcript run, and no model is called. The example's timestamps are fixed; choose **All history** in the conversation list rather than New activity.
+Open the complete URL printed in the terminal. **Synthetic demo** starts in **All history** on an available loopback port. Only `--listen` can be combined with `--demo`. The dashboard reads two bundled samples with content visible from a private temporary directory, removed on normal shutdown. It does not discover personal sessions, run the recorded commands or contact a model.
 
 1. Select **Investigate the failing discount test…**. Its **Agent tree** contains the main agent and `pricing_review`.
-2. On the **Main agent** card, choose **Open trace →** to open its history. Select **Failures** and click **Search session**.
+2. Open **History** for the main agent. Select **Failures** and click **Search session**.
 3. Expand the `exec_command` result. It records exit code `1` and `got 900 cents, want 800 cents`.
 4. Expand **Matched input payload** to see `go test ./...`. **Open full request** opens the matching request in a fresh history search; **Find result** takes you back to its result. Expand that result again and use **Find following reply** to read the parent's next recorded response.
 5. Open **Agent tree**, expand `pricing_review`, then **Recorded spawn request & result**. The input shows the review instructions. The result contains a child reference. **Open linked child →** opens the reviewer's source.
